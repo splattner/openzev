@@ -1,9 +1,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { fetchAppSettings } from './api/auth'
 import { queryKeys } from './api/queryKeys'
 import { useAuth } from './auth'
-import { BUSINESS_TIME_ZONE, formatMonthName, zonedParts } from './dates'
+import { BUSINESS_TIME_ZONE, compareTimestamps, formatMonthName, zonedParts } from './dates'
 import type { AppSettings, DateTimeFormat, LongDateFormat, ShortDateFormat } from '../types/api'
 
 const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -36,6 +36,9 @@ export const DATE_TIME_FORMAT_OPTIONS: Array<{ value: DateTimeFormat; label: str
 
 interface AppSettingsContextValue {
     settings: AppSettings
+    /** Defaults are safe for formatting, but must never seed an editable form. */
+    hasSettings: boolean
+    query: Pick<UseQueryResult<AppSettings>, 'data' | 'isFetching' | 'isFetched' | 'isPaused' | 'refetch'>
     isLoading: boolean
     isError: boolean
     applySettings: (data: AppSettings) => boolean
@@ -173,16 +176,31 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     const value = useMemo<AppSettingsContextValue>(
         () => ({
             settings: settingsQuery.data ?? DEFAULT_APP_SETTINGS,
+            hasSettings: settingsQuery.data != null,
+            query: {
+                data: settingsQuery.data,
+                isFetching: settingsQuery.isFetching,
+                isFetched: settingsQuery.isFetched,
+                isPaused: settingsQuery.isPaused,
+                refetch: settingsQuery.refetch,
+            },
             isLoading: enabled ? settingsQuery.isPending : false,
             isError: enabled ? settingsQuery.isError : false,
             // Every PATCH returns admin-only fields. Ignore late saves after a session change.
             applySettings(data) {
                 if (!isCurrentSession()) return false
-                queryClient.setQueryData(queryKeys.auth.appSettings(), data)
+                const queryKey = queryKeys.auth.appSettings()
+                queryClient.setQueryData<AppSettings>(queryKey, current =>
+                    current && compareTimestamps(current.updated_at, data.updated_at) > 0 ? undefined : data,
+                )
+                // An overlapping GET could predate this save or include a newer one.
+                // Restart only that read so the latest server state wins.
+                void queryClient.refetchQueries({ queryKey, exact: true, fetchStatus: 'fetching' })
                 return true
             },
         }),
-        [enabled, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isPending, settingsQuery.isError],
+        [enabled, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isPending, settingsQuery.isError,
+            settingsQuery.isFetching, settingsQuery.isFetched, settingsQuery.isPaused, settingsQuery.refetch],
     )
 
     return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>

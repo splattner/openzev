@@ -54,7 +54,7 @@ class AuditQueryTool(Tool):
     allowed_url_names = frozenset({"audit-event-list"})
 
     def run(self, ctx: ToolContext, arguments: dict) -> dict:
-        limit = arguments.get("limit", 20)
+        limit = int(arguments.get("limit", 20))
         params = {}
         if arguments.get("zev_id"):
             params["zev"] = arguments["zev_id"]

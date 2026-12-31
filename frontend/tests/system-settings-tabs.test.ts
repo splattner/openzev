@@ -1,23 +1,27 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { AdminSystemSettingsPage } from '../src/pages/AdminSystemSettingsPage'
-import { createOAuthProviderConfig, fetchInstallationStatisticsPreview, fetchOAuthProviderConfigs, updateAppSettings } from '../src/lib/api/auth'
+import { createOAuthProviderConfig, fetchAppSettings, fetchInstallationStatisticsPreview, fetchOAuthProviderConfigs, updateAppSettings } from '../src/lib/api/auth'
 import { queryKeys } from '../src/lib/api/queryKeys'
-import type { InstallationStatisticsPreview } from '../src/types/api'
+import { AppSettingsProvider } from '../src/lib/appSettings'
+import type { AppSettings, InstallationStatisticsPreview } from '../src/types/api'
 import { renderWithDataRouter, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 const flagApi = vi.hoisted(() => ({ fetchFeatureFlags: vi.fn(), updateFeatureFlag: vi.fn() }))
+const pushToast = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string, options?: Record<string, unknown>) => (options?.variable ? `${key}:${options.variable}` : key) }),
 }))
-vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
+vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true, isCurrentSession: () => true }) }))
 vi.mock('../src/lib/api/auth', () => ({
     createOAuthProviderConfig: vi.fn(),
     deleteOAuthProviderConfig: vi.fn(),
+    fetchAppSettings: vi.fn(),
     fetchFeatureFlags: flagApi.fetchFeatureFlags,
     fetchInstallationStatisticsPreview: vi.fn(),
     fetchOAuthProviderConfigs: vi.fn().mockResolvedValue([]),
@@ -26,27 +30,6 @@ vi.mock('../src/lib/api/auth', () => ({
     updateFeatureFlag: flagApi.updateFeatureFlag,
     updateOAuthProviderConfig: vi.fn(),
 }))
-vi.mock('../src/lib/appSettings', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../src/lib/appSettings')>()
-    return {
-        ...actual,
-        useAppSettings: () => ({
-            settings: {
-                date_format_short: 'dd.MM.yyyy',
-                date_format_long: 'd. MMMM yyyy',
-                date_time_format: 'dd.MM.yyyy HH:mm',
-                mfa_required: false,
-                mfa_grace_period_days: 14,
-                privacy_notice_en: 'Original',
-                map_tile_url: '',
-                map_tile_attribution: '',
-                updated_at: '2026-01-01T00:00:00Z',
-            },
-            isLoading: false,
-            applySettings: () => true,
-        }),
-    }
-})
 vi.mock('../src/features/settings/VatSettingsSection', () => ({
     VatSettingsSection: () => createElement('section', null, 'vat-stub'),
 }))
@@ -58,21 +41,39 @@ function RoutedPage() {
     const location = useLocation()
     return createElement('div', null,
         createElement('output', null, location.pathname + location.search + location.hash),
+        createElement(Link, { to: '/admin/health' }, 'Exit'),
         createElement(AdminSystemSettingsPage),
     )
 }
 
 const cleanups: (() => void)[] = []
 let lastClient: QueryClient
-beforeEach(() => flagApi.fetchFeatureFlags.mockResolvedValue([]))
+const settings: AppSettings = {
+    date_format_short: 'yyyy-MM-dd',
+    date_format_long: 'd. MMMM yyyy',
+    date_time_format: 'dd/MM/yyyy HH:mm',
+    mfa_required: false,
+    mfa_grace_period_days: 14,
+    privacy_notice_en: 'Original',
+    map_tile_url: '',
+    map_tile_attribution: '',
+    updated_at: '2026-01-01T00:00:00Z',
+}
+beforeEach(() => {
+    vi.clearAllMocks()
+    flagApi.fetchFeatureFlags.mockResolvedValue([])
+    vi.mocked(fetchAppSettings).mockResolvedValue(settings)
+    vi.mocked(updateAppSettings).mockImplementation(async changes => ({ ...settings, ...changes }))
+})
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
 async function render(url: string) {
-    const { client, container } = await renderWithDataRouter(createElement(RoutedPage), cleanups, [url])
+    const page = createElement(AppSettingsProvider, null, createElement(RoutedPage))
+    const { client, container } = await renderWithDataRouter(page, cleanups, [url])
     lastClient = client
-    // Let the empty feature-flag / OAuth queries settle.
-    for (let i = 0; i < 20 && !container.querySelector('form'); i++) {
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    if (tab(container, 'regional').hasAttribute('data-active') || tab(container, 'privacy').hasAttribute('data-active')) {
+        await waitForCondition(() => !!container.querySelector('form, [role="alert"]')
+            || !!container.textContent?.includes('adminSystemSettings.regional.offline'), 'loaded settings or notice')
     }
     return container
 }
@@ -241,6 +242,168 @@ describe('system settings tab strip', () => {
     })
 })
 
+describe('regional settings', () => {
+    function change(select: HTMLSelectElement, value: string) {
+        act(() => {
+            select.value = value
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+    }
+
+    it('explains a paused first load and resumes automatically on reconnect', async () => {
+        onlineManager.setOnline(false)
+        try {
+            const panel = activePanel(await render('/admin/system-settings'))
+            expect(panel.textContent).toContain('adminSystemSettings.regional.offline')
+            expect(panel.querySelector('form')).toBeNull()
+            expect(fetchAppSettings).not.toHaveBeenCalled()
+            await act(async () => { onlineManager.setOnline(true) })
+            await waitForCondition(() => !!panel.querySelector('form'), 'settings after reconnect')
+            expect(panel.querySelector('select')!.value).toBe(settings.date_format_short)
+        } finally {
+            onlineManager.setOnline(true)
+        }
+    })
+
+    it('never offers fallback values for editing and loads all three stored formats on retry', async () => {
+        vi.mocked(fetchAppSettings).mockRejectedValueOnce(new Error('offline'))
+        const container = await render('/admin/system-settings')
+        const panel = activePanel(container)
+        expect(panel.textContent).toContain('adminSystemSettings.regional.loadError')
+        expect(panel.querySelector('form')).toBeNull()
+        expect(updateAppSettings).not.toHaveBeenCalled()
+        const retry = panel.querySelector<HTMLButtonElement>('[role="alert"] button')!
+        const pending = Promise.withResolvers<AppSettings>()
+        vi.mocked(fetchAppSettings).mockReturnValueOnce(pending.promise)
+        retry.focus()
+        await act(async () => retry.click())
+        await waitForCondition(() => retry.disabled, 'busy retry')
+        expect(retry.isConnected).toBe(true)
+        expect(retry.getAttribute('aria-busy')).toBe('true')
+        retry.blur()
+        await act(async () => pending.reject(new Error('still offline')))
+        await waitForCondition(() => !retry.disabled && document.activeElement === retry, 'focus after failure')
+        await act(async () => retry.click())
+        await waitForCondition(() => panel.querySelectorAll('select').length === 3, 'settings after retry')
+        expect(document.activeElement).toBe(panel.querySelector('select'))
+        expect(Array.from(panel.querySelectorAll('select'), el => el.value))
+            .toEqual(['yyyy-MM-dd', 'd. MMMM yyyy', 'dd/MM/yyyy HH:mm'])
+        expect(panel.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+    })
+
+    it('keeps the regional draft across tabs and shares one exit prompt with Privacy', async () => {
+        const container = await render('/admin/system-settings')
+        change(activePanel(container).querySelector('select')!, 'dd/MM/yyyy')
+        const reload = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(reload)
+        expect(reload.defaultPrevented).toBe(true)
+        await act(async () => tab(container, 'privacy').click())
+        await waitForCondition(() => !!container.querySelector('textarea'), 'privacy form')
+        await act(async () => setInputValue(container.querySelector<HTMLInputElement>('[name="map_tile_attribution"]')!, 'Credit'))
+        const leave = () => container.querySelector<HTMLAnchorElement>('a')!.click()
+        await act(async () => leave())
+        expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+        expect(container.textContent).toContain('adminSystemSettings.regional.unsaved')
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-secondary')!.click())
+        await act(async () => tab(container, 'regional').click())
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-danger')!.click())
+        expect(activePanel(container).querySelector('select')!.value).toBe('dd/MM/yyyy')
+        await act(async () => leave())
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-danger')!.click())
+        expect(container.querySelector('output')?.textContent).toBe('/admin/health')
+    })
+
+    it('retains edits through failed and successful refreshes and patches only the edited format', async () => {
+        const panel = activePanel(await render('/admin/system-settings'))
+        const [short, long, dateTime] = panel.querySelectorAll('select')
+        const save = panel.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        change(short, 'dd/MM/yyyy')
+        change(long, 'yyyy-MM-dd')
+        change(long, settings.date_format_long)
+        change(dateTime, 'yyyy-MM-dd HH:mm')
+        vi.mocked(fetchAppSettings).mockRejectedValueOnce(new Error('offline'))
+        await act(async () => lastClient.refetchQueries({ queryKey: queryKeys.auth.appSettings() }))
+        await waitForCondition(() => !!panel.querySelector('[role="status"] button'), 'cached settings warning')
+        expect(short.value).toBe('dd/MM/yyyy')
+        const refreshed: AppSettings = {
+            ...settings, date_format_short: 'MM/dd/yyyy', date_format_long: 'MMMM d, yyyy', date_time_format: 'yyyy-MM-dd HH:mm',
+            updated_at: '2026-01-01T00:00:01Z',
+        }
+        vi.mocked(fetchAppSettings).mockResolvedValueOnce(refreshed)
+        await act(async () => panel.querySelector<HTMLButtonElement>('[role="status"] button')!.click())
+        await waitForCondition(() => long.value === refreshed.date_format_long, 'new stored long date')
+        expect(short.value).toBe('dd/MM/yyyy')
+        vi.mocked(updateAppSettings).mockResolvedValueOnce({
+            ...refreshed, date_format_short: 'dd/MM/yyyy', updated_at: '2026-01-01T00:00:02Z',
+        })
+        await act(async () => save.click())
+        expect(vi.mocked(updateAppSettings).mock.calls[0][0]).toEqual({ date_format_short: 'dd/MM/yyyy' })
+        await waitForCondition(() => save.disabled && !short.disabled, 'accepted regional changes')
+        expect(short.value).toBe('dd/MM/yyyy')
+        expect(dateTime.value).toBe(refreshed.date_time_format)
+    })
+
+    it.each([true, false])('handles a newer read during save (submitted format replaced: %s)', async replaced => {
+        const panel = activePanel(await render('/admin/system-settings'))
+        const [short, long] = panel.querySelectorAll('select')
+        const save = panel.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        change(short, 'dd/MM/yyyy')
+        const pending = Promise.withResolvers<AppSettings>()
+        vi.mocked(updateAppSettings).mockReturnValueOnce(pending.promise)
+        save.focus()
+        await act(async () => save.click())
+        await waitForCondition(() => short.disabled, 'pending save')
+        save.blur()
+        const saved: AppSettings = { ...settings, date_format_short: 'dd/MM/yyyy', updated_at: '2026-01-01T00:01:00.123100Z' }
+        const latest: AppSettings = {
+            ...saved, date_format_short: replaced ? 'MM/dd/yyyy' : saved.date_format_short,
+            date_format_long: 'MMMM d, yyyy', updated_at: '2026-01-01T00:01:00.123900Z',
+        }
+        vi.mocked(fetchAppSettings).mockResolvedValueOnce(latest)
+        await act(async () => lastClient.refetchQueries({ queryKey: queryKeys.auth.appSettings() }))
+        await waitForCondition(() => long.value === latest.date_format_long, 'newer server settings')
+        await act(async () => pending.resolve(saved))
+        await waitForCondition(() => !short.disabled, 'settled save')
+        expect(short.value).toBe(saved.date_format_short)
+        expect(save.disabled).toBe(!replaced)
+        expect(lastClient.getQueryData(queryKeys.auth.appSettings())).toEqual(latest)
+        if (replaced) {
+            expect(pushToast).not.toHaveBeenCalled()
+            expect(panel.textContent).toContain('adminSystemSettings.regional.superseded')
+            expect(document.activeElement).toBe(save)
+            await act(async () => panel.querySelector<HTMLButtonElement>('form [role="status"] button')!.click())
+            expect(short.value).toBe(latest.date_format_short)
+            expect(save.disabled).toBe(true)
+        } else {
+            expect(pushToast).toHaveBeenCalledWith('adminSystemSettings.regional.updated', 'success')
+            expect(panel.textContent).not.toContain('adminSystemSettings.regional.superseded')
+        }
+        expect(document.activeElement).toBe(short)
+    })
+
+    it('clears edits confirmed by a refresh after the save response was lost', async () => {
+        const panel = activePanel(await render('/admin/system-settings'))
+        const short = panel.querySelector('select')!
+        const save = panel.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        change(short, 'dd/MM/yyyy')
+        const pending = Promise.withResolvers<AppSettings>()
+        vi.mocked(updateAppSettings).mockReturnValueOnce(pending.promise)
+        await act(async () => save.click())
+        await waitForCondition(() => short.disabled && save.form?.getAttribute('aria-busy') === 'true', 'saving')
+        expect(save.textContent).toContain('common.saving')
+        await act(async () => pending.reject(new Error('response lost')))
+        await waitForCondition(() => !!panel.querySelector('[role="alert"]'), 'persistent save error')
+        expect(short.value).toBe('dd/MM/yyyy')
+        vi.mocked(fetchAppSettings).mockResolvedValueOnce({ ...settings, date_format_short: 'dd/MM/yyyy' })
+        await act(async () => lastClient.refetchQueries({ queryKey: queryKeys.auth.appSettings() }))
+        await waitForCondition(() => save.disabled && !short.disabled, 'refresh confirmed the save')
+        expect(panel.querySelector('[role="alert"]')).toBeNull()
+        await act(async () => lastClient.refetchQueries({ queryKey: queryKeys.auth.appSettings() }))
+        await waitForCondition(() => short.value === settings.date_format_short, 'subsequent server change')
+        expect(updateAppSettings).toHaveBeenCalledOnce()
+    })
+})
+
 describe('the Functions tab', () => {
     const flag = (overrides: Record<string, unknown> = {}) => ({
         id: 1, name: 'supplementary_energy_data_enabled', description: 'Energy data', enabled: true,
@@ -251,9 +414,7 @@ describe('the Functions tab', () => {
     async function renderFeatures(flags: unknown[]) {
         flagApi.fetchFeatureFlags.mockResolvedValue(flags)
         const container = await render('/admin/system-settings?tab=features')
-        for (let i = 0; i < 20 && !container.querySelector('input[type="checkbox"]'); i++) {
-            await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
-        }
+        await waitForCondition(() => !!switchOf(container), 'feature switches')
         return container
     }
 
@@ -273,9 +434,27 @@ describe('the Functions tab', () => {
         expect(switchOf(container).disabled).toBe(true)
     })
 
-    it('explains the instance-wide price feed in the selected language', async () => {
-        const container = await renderFeatures([flag({ name: 'price_feed_enabled' })])
-        expect(container.textContent).toContain('features.priceFeed')
+    it('uses localized descriptions for all built-ins and preserves unknown flags', async () => {
+        const descriptions = {
+            analytics_tokens_enabled: 'analyticsTokens',
+            feasibility_calculator_enabled: 'feasibilityCalculator',
+            live_energy_data_enabled: 'liveEnergyData',
+            mcp_server_enabled: 'mcpServer',
+            participant_geocoding_enabled: 'geocoding',
+            price_feed_enabled: 'priceFeed',
+            supplementary_energy_data_enabled: 'supplementaryEnergyData',
+            zev_self_registration_enabled: 'selfRegistration',
+        }
+        const flags = Object.keys(descriptions).map((name, id) => flag({ id, name, description: 'Registry text' }))
+        const container = await renderFeatures([...flags, flag({ id: 9, name: 'custom', description: 'Custom description' })])
+        expect(container.textContent).not.toContain('Registry text')
+        const rows = Array.from(container.querySelectorAll('tbody tr'))
+        expect(rows.map(row => row.children[1].textContent))
+            .toEqual([...Object.values(descriptions).map(key => `features.${key}`), 'Custom description'])
+        for (const row of rows) {
+            expect(switchOf(row).getAttribute('aria-label')).toBe(row.children[0].textContent)
+            expect(switchOf(row).getAttribute('aria-describedby')).toBe(row.children[1].id)
+        }
     })
 
     it('invalidates dependent queries after a flag toggle', async () => {
@@ -284,7 +463,7 @@ describe('the Functions tab', () => {
         const invalidate = vi.spyOn(lastClient, 'invalidateQueries')
 
         await act(async () => { switchOf(container).click() })
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+        await waitForCondition(() => invalidate.mock.calls.length > 0, 'feature invalidation')
 
         const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
         for (const expected of [

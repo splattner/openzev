@@ -20,6 +20,44 @@ test.afterEach(async ({ page }) => {
     expect(apiErrors.get(page)).toEqual([])
 })
 
+test('feature switches and server overrides fit their own rows at 400px', async ({ page }) => {
+    const flags = [
+        { id: 1, name: 'analytics_tokens_enabled', enabled: false, controlled_by_env: false },
+        { id: 2, name: 'supplementary_energy_data_enabled', enabled: true, controlled_by_env: true },
+        { id: 3, name: 'mcp_server_enabled', enabled: false, controlled_by_env: false },
+    ]
+    await page.route('**/api/v1/auth/feature-flags/', route => route.fulfill({ json: flags }))
+    await page.route('**/api/v1/auth/feature-flags/1/', route => {
+        flags[0].enabled = route.request().postDataJSON().enabled
+        return route.fulfill({ json: flags[0] })
+    })
+    await page.setViewportSize({ width: 400, height: 900 })
+    await page.goto('/admin/system-settings?tab=features')
+    const table = page.locator('.feature-flags .table-scroll')
+    const switches = table.locator('input[type="checkbox"]')
+    await expect(switches).toHaveCount(flags.length)
+    await expect(table.getByRole('columnheader')).toHaveCount(3)
+    await expect(table.getByRole('row')).toHaveCount(flags.length + 1)
+    await expect(table.getByRole('cell')).toHaveCount(flags.length * 3)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await horizontalOverflow(table)).toBeLessThanOrEqual(0)
+    for (const row of await table.locator('tbody tr').all()) {
+        const control = await row.locator('input').boundingBox()
+        const bounds = await row.boundingBox()
+        const description = await row.locator('td').nth(1).boundingBox()
+        expect(control!.y).toBeGreaterThanOrEqual(description!.y + description!.height)
+        expect(control!.x).toBeGreaterThanOrEqual(0)
+        expect(control!.x + control!.width).toBeLessThanOrEqual(400)
+        expect(control!.y + control!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height)
+    }
+    await expect(switches.nth(1)).toBeDisabled()
+    await expect(switches.nth(1)).toHaveAccessibleDescription(/FEATURE_SUPPLEMENTARY_ENERGY_DATA_ENABLED/)
+    await expect(switches.first()).toHaveAccessibleName(flags[0].name)
+    await switches.first().press('Space')
+    await expect(switches.first()).toBeChecked()
+    await expect(switches.first()).toHaveAccessibleName(flags[0].name)
+})
+
 test('map fields align with wrapped labels and stack at 400px', async ({ page }) => {
     await page.goto('/admin/system-settings?tab=privacy')
     const grid = page.locator('fieldset:has(> label > input[name="map_tile_url"])')

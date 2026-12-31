@@ -1082,6 +1082,7 @@ class VatRateSettingsTests(TestCase):
 		)
 		self.assertEqual(create_resp.status_code, 201)
 		rate_id = create_resp.data["id"]
+		self.assertEqual(create_resp.data["rate"], "0.0810")
 
 		list_resp = self.client.get("/api/v1/auth/vat-rates/")
 		self.assertEqual(list_resp.status_code, 200)
@@ -1098,6 +1099,18 @@ class VatRateSettingsTests(TestCase):
 		delete_resp = self.client.delete(f"/api/v1/auth/vat-rates/{rate_id}/")
 		self.assertEqual(delete_resp.status_code, 204)
 		self.assertFalse(VatRate.objects.filter(pk=rate_id).exists())
+
+		events = AuditEvent.objects.filter(target_type="accounts.VatRate", target_id=str(rate_id))
+		created = events.get(action_type="vat_rate.create")
+		self.assertEqual(created.target_display, "VAT 8.10%")
+		self.assertEqual(created.summary, "Created VAT rate 8.10%.")
+		updated = events.get(action_type="vat_rate.update")
+		self.assertEqual(updated.target_display, "VAT 8.20%")
+		self.assertEqual(updated.summary, "Updated VAT rate 8.20%.")
+		self.assertEqual(updated.changes_json["rate"], {"before": "0.0810", "after": "0.0820"})
+		deleted = events.get(action_type="vat_rate.delete")
+		self.assertEqual(deleted.target_display, "VAT 8.20%")
+		self.assertEqual(deleted.summary, "Deleted VAT rate 8.20%.")
 
 	def test_non_admin_cannot_manage_vat_rates(self):
 		self._auth(self.client, self.owner)

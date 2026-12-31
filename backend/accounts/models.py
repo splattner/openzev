@@ -961,9 +961,8 @@ FeatureFlag.register(
     FeatureFlag.ANALYTICS_TOKENS_ENABLED,
     default=False,
     description=(
-        "Let managers and participants create read-only analytics tokens, so tools such as "
-        "Grafana can read their metering data from /api/v1/analytics/series/. The data leaves "
-        "openZEV to wherever that tool runs."
+        "Read-only analytics tokens let external tools receive meter data. Admins, managers and "
+        "viewers can share a whole community’s data. Participants can share their own."
     ),
 )
 

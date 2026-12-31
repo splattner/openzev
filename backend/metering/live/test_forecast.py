@@ -213,12 +213,15 @@ class ForecastSolarProviderTests(ForecastCase):
                 ForecastSolarProvider().fetch_forecast(source)
 
     def test_a_429_backs_every_source_off(self):
+        PvPlane.objects.create(metering_point=self.pv, label="West", peak_power_kwp=D("4.00"), tilt_deg=20, azimuth_deg=90)
         source = self.forecast_source()
         self.vendor.status = 429
         self.vendor.headers = {"Retry-After": "900"}
         with self.assertRaises(ProviderRateLimited) as caught:
             ForecastSolarProvider().fetch_forecast(source)
         self.assertEqual(caught.exception.retry_after, 900)
+        self.assertEqual(len(self.vendor.requests), 1)
+        self.assertEqual(store.forecast_solar_calls_last_hour(), 2)  # Both planes reserved up front.
         self.assertFalse(store.take_forecast_solar_calls(1))
 
     def test_a_server_error_is_a_provider_error_without_vendor_text(self):

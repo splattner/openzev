@@ -191,9 +191,11 @@ All tools live in `backend/mcp_server/tools/` (one module per tool, a registry i
 
 Input validation: arguments are validated against `input_schema` with `jsonschema`
 (already a dependency) before `run`; UUIDs and dates are validated for format too.
+Integer arguments accept integral JSON numbers such as `2.0` and reject `2.5`.
 
 Output: every tool returns a JSON object. Lists are capped (caps below) and carry
-`"truncated": true` plus the uncapped `total` when a cap bites. Money is returned as a string
+`"truncated": true` when capped. A tool can report an uncapped `total` when known.
+Money is returned as a string
 decimal with two places (as the REST API does), energy as numbers in kWh rounded to 3 decimals.
 
 ### 6.1 `list_zevs`
@@ -287,11 +289,12 @@ Locate invoices before explaining one.
   paging until `limit` matches or the list ends (hard cap 10 pages). `period_start`/`period_end`
   arguments map onto the `period_from`/`period_to` narrow-only filters added to `InvoiceViewSet`
   for this tool (documented in `2026-03-invoice-lifecycle-and-communication.md` §5.1).
-  `participant_query` has no server-side equivalent (it is a case-insensitive substring, not an
-  exact id) and is applied to the returned rows: when it is given, the tool fetches without a
-  `limit` (still capped at 10 pages) so the name filter sees the full candidate set before
-  `limit` truncates the result.
-- Output: `{"invoices": [{"id", "invoice_number", "participant_id", "participant_name", "period_start", "period_end", "status", "total_chf"}], "total"?, "truncated"?}`.
+  Trim `participant_query` and ignore whitespace-only names. A nonempty name substring has no
+  server-side equivalent. Read at most 10 pages, then filter names and apply `limit`.
+  If another page exists, return `truncated: true` and a `note` recommending a narrower
+  period or `participant_id`. Omit `total` because the REST count precedes name filtering.
+  If only the output is capped, `total` is the full matching count.
+- Output: `{"invoices": [{"id", "invoice_number", "participant_id", "participant_name", "period_start", "period_end", "status", "total_chf", "credit_applied_chf", "amount_due_chf", "paid_chf"}], "total"?, "truncated"?, "note"?}`.
   `participant_id` is the raw `InvoiceListSerializer.participant` relation field stringified
   (the un-rendered sub-response leaves FK fields as `uuid.UUID` instances, not strings — every
   tool that reads a relation field converts it explicitly rather than relying on the eventual
@@ -342,9 +345,9 @@ Summarise recent imports and what went wrong.
   (bool, default true: logs with errors or warnings or skipped rows); `limit` (1–20, default 10).
 - Sub-request: `GET /api/v1/metering/import-logs/` — `ImportLogViewSet` has **no** `zev_id`
   query filter, so `zev_id`/`since`/`only_problems` are all applied to the returned rows
-  (already newest-first, `ImportLog.Meta.ordering`), paging until enough rows (hard cap 5 pages).
+  (already newest-first, `ImportLog.Meta.ordering`), reading up to 5 pages even for a small `limit`.
   `row["zev"]` is the raw FK value (a `uuid.UUID`, not a string) and is stringified before
-  comparing against the `zev_id` argument.
+  comparing against the lowercased `zev_id` argument.
 - Output:
   ```json
   {"imports": [{"id", "created_at", "zev_name", "source", "filename", "imported_by",
@@ -353,16 +356,20 @@ Summarise recent imports and what went wrong.
                 "errors": ["…"],          // first 10, deduplicated by message
                 "warnings": ["…"],        // first 10
                 "metering_points": ["<meter ids mentioned in errors/warnings>"]}],
-   "totals": {"imports", "with_errors", "with_warnings", "rows_skipped"},
-   "truncated"?: true}
+   "totals"?: {"imports", "with_errors", "with_warnings", "rows_skipped"},
+   "partial_totals"?: {"imports", "with_errors", "with_warnings", "rows_skipped"},
+   "truncated"?: true, "note"?: string}
   ```
-  `imported_by` is `ImportLogSerializer.imported_by_display` (the human-readable name, not the
-  user id). `error_count`/`warning_count` are `len(errors)`/`len(warnings)` — `ImportLogSerializer`
+  `imported_by` is `ImportLogListSerializer.imported_by_display` (the human-readable name).
+  `error_count`/`warning_count` are `len(errors)`/`len(warnings)` — `ImportLogListSerializer`
   has no such fields. `metering_points` is extracted from the error/warning text with a regex for
   meter-id-shaped tokens (upper-case alphanumeric segments joined by at least two dashes); it is a
-  best-effort read of free text, not a structured field the importer emits. `totals` are computed
-  over every row matching the filters, before the `limit` cap — the ZEV-wide error/warning
-  counts stay meaningful even when `imports` itself is truncated.
+  best-effort read of free text, not a structured field the importer emits. Count matching
+  rows before applying `limit`. A complete scan returns `totals`, including when the output
+  limit sets `truncated: true`. Only if another page exists and every row read is dated
+  on or after `since`, return `partial_totals` instead, set `truncated: true` and include
+  a `note` with the number of imports checked across all accessible communities
+  and a pointer to the import history.
 
 ### 6.6 `consumption_summary`
 
@@ -614,7 +621,7 @@ No new env vars.
 
 ## 10. Tests (`backend/mcp_server/tests/`)
 
-117 tests across five modules (`backend/mcp_server/tests/__init__.py` makes it a package;
+121 cases across five modules (`backend/mcp_server/tests/__init__.py` makes it a package;
 fixtures live in `backend/mcp_server/tests/conftest.py` — an autouse `mcp_server_enabled`
 fixture, `admin_mcp_client`/`owner_mcp_client`, and `rpc`/`call_tool` request helpers built
 on `APIClient`).
@@ -623,7 +630,7 @@ on `APIClient`).
 |---|---|---|---|
 | `test_transport.py` | 28 | `TestFeatureFlagGate`, `TestMethodNotAllowed`, `TestAuthentication`, `TestRole`, `TestOrigin`, `TestBodyParsing`, `TestBatch`, `TestInitialize`, `TestPing`, `TestToolsList`, `TestToolsCall` | flag off → 404 (unauthenticated and with a valid key); `GET`/`DELETE` → 405 (authenticated); no auth → 401 with `WWW-Authenticate`; cookie JWT alone → 401; `Api-Key` and `Bearer` both accepted; revoked/expired key → 401; participant → 403; admin/owner → 200; untrusted `Origin` → 403, no `Origin` passes, trusted `Origin` passes; malformed JSON → `-32700`/400; non-object message → `-32600`; unknown method → `-32601`; batch (mixed request + notification), batch > 10 → `-32600`, notification-only → 202 with empty body; `initialize` version negotiation (requested-and-supported, and fallback for unsupported); `ping`; `tools/list` returns exactly the 11 tools, all `readOnlyHint: true`; unknown tool and invalid arguments → `-32602` with `data.errors` |
 | `test_dispatch.py` | 16 | `TestAllowList`, `TestForcedAuth`, `TestThrottleSkip`, `TestHostPropagation` | non-allow-listed URL raises `DispatchError`; an allow-listed URL succeeds; a sub-request resolves data as the forced user (proves `_force_auth_user`/`_force_auth_token` took effect); `ApiKeyRateThrottle.get_cache_key` returns `None` when `mcp_subrequest` is set and a real cache key otherwise; `test_failed_page_raises_tool_error` and `test_malformed_page_raises_tool_error` cover first/later-page HTTP failures and malformed responses |
-| `test_tools.py` | 54 | `TestListZevs`, `TestListParticipants`, `TestPeriodReadiness`, `TestFindInvoices`, `TestInvoicesWithPdf`, `TestExplainInvoice`, `TestImportTriage`, `TestConsumptionSummary`, `TestConsumptionProfile`, `TestDataGaps`, `TestAuditQuery` | one class per tool: happy-path shape; owner cannot see another owner's ZEV/invoice (`isError` with the view's own message, e.g. "Permission denied.", no data leaked); admin sees any ZEV; invalid arguments → `-32602`; caps/truncation (`find_invoices`, `import_triage`); `explain_invoice` previous-invoice selection skips a cancelled invoice and picks the correct prior period, and `compare_previous: false` skips the lookup, `by_type` kWh equals the invoice totals (several grid lines over the same kWh, fee lines carry no kWh, producer feed-in + HKN counted once with the local sale as `sold_kwh`), lines carry `unit` and fee lines no `quantity_kwh`, and `kwh_delta` follows the totals; `import_triage` extracts meter ids from error text and respects `only_problems`; `consumption_summary` span > 400 days is a `ToolError` (`isError: true`, not `-32602` — see §6.6), the ZEV-wide call returns a per-participant breakdown sorted by consumption with `local_share_pct` and no contact fields, a `participant_id` call is scoped and has no breakdown, a participant without readings gets zeroed totals and a `note` (not the ZEV's totals), `bucket=hour` works within 7 days and is a `ToolError` beyond, and a net-metered participant gets `has_behind_meter_generation: true`, `local_share_pct: null`, and `totals.has_behind_meter_generation: true` (`test_net_metered_participant_has_null_local_share`, SPEC-2026-behind-the-meter-generation); `data_gaps` distinguishes absent and partial readings; `list_participants` returns assignments and none of the contact fields, filters by `query` and `active_on` (and `include_inactive`), caps with `truncated`/`total`, and gives an owner naming another owner's ZEV a tool error with no participant data; `find_invoices` `participant_id` narrows server-side; `consumption_profile` returns 24 rows with the correct peak hour, daily average and local share, `profile: null` plus a note without readings, `-32602` without `participant_id`, a tool error for a participant of another ZEV or another owner's ZEV, and a `ToolError` for a span over 400 days; `test_audit_budget_is_shared_with_browser_and_reported_as_tool_error` proves the shared browser/MCP budget and explicit throttle errors |
+| [`test_tools.py`](../../backend/mcp_server/tests/test_tools.py) | 58 | One class per tool except live energy | Scope, permissions, response fields, calculations, invalid arguments and throttling. Check output limits independently of the 10-page invoice and 5-page import caps, including empty matches and the inclusive import cutoff. |
 | `test_live_energy.py` | 9 | `TestLiveEnergy` | `live_energy`: the exact tier in kW with the points, the `production` tier and tier `none` withhold what they may not state, the forecast drops past hours and uses ISO strings, `forecast_hours` caps the rows (`0` keeps the windows, 500 is `-32602`), an admin sees any ZEV, another owner's ZEV and the flag off are tool errors without figures |
 | `test_audit.py` | 10 | `TestToolCallAudit` | checks MCP source, tool target, key prefix, duration and subrequest count. Only visible ZEVs attach to events. Batch tests cross midnight before the first audit or between calls, with and without continuing direct access. Failures record `failed` or `denied`. `tools/list` and `initialize` write no `mcp.tool.call` event |
 

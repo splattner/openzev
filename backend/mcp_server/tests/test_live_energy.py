@@ -153,7 +153,7 @@ class TestLiveEnergy:
         _forecast(community, (0, 1000), (1, 3000), (2, 3200), (3, 800))
         zev_id = str(community["zev"].pk)
 
-        capped = _structured(call_tool(owner_mcp_client, "live_energy", {"zev_id": zev_id, "forecast_hours": 2}))
+        capped = _structured(call_tool(owner_mcp_client, "live_energy", {"zev_id": zev_id, "forecast_hours": 2.0}))
         none = _structured(call_tool(owner_mcp_client, "live_energy", {"zev_id": zev_id, "forecast_hours": 0}))
 
         assert len(capped["forecast"]["hours"]) == 2

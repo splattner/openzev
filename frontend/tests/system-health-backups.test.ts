@@ -7,7 +7,14 @@ import { MantineProvider } from '@mantine/core'
 import { AdminSystemHealthPanel } from '../src/pages/AdminSystemHealthPanel'
 import type { SystemHealth } from '../src/types/api'
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', () => ({
+    useTranslation: () => ({
+        t: (key: string, params?: Record<string, unknown>) => {
+            if (key.endsWith('.forecasts')) return `${key} ${params?.stale}/${params?.total}`
+            return key
+        },
+    }),
+}))
 vi.mock('../src/lib/appSettings', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../src/lib/appSettings')>()
     return { ...actual, formatDateTime: (value: string) => `at:${value}` }
@@ -121,17 +128,20 @@ describe('the energy data card on the system health tab', () => {
         const c = energyCard(await render({ status: 'unknown' }))
         expect(c.textContent).toContain('pages.adminOverview.health.status.unknown')
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.off')
+        expect(c.textContent).not.toContain('supplementary.forecast')
     })
 
     it('counts the connected sources and points to the Functions tab', async () => {
         const c = energyCard(await render({ status: 'unknown' }, {
             status: 'ok', feature_enabled: true, encryption_key_configured: true,
+            forecast_sources: 0, forecast_stale: 0,
             sources_by_status: { ok: 2, pending: 1 }, stale_sources: 0, oldest_last_success_at: '2026-10-10T08:00:00Z',
         }))
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.sources')
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.oldest')
         expect(c.textContent).not.toContain('pages.adminOverview.health.supplementary.noKey')
         expect(c.textContent).toContain('pages.adminOverview.health.status.ok')
+        expect(c.textContent).not.toContain('supplementary.forecast')
         expect(c.querySelector('a')?.getAttribute('href')).toBe('/admin/system-settings?tab=features')
     })
 
@@ -139,6 +149,23 @@ describe('the energy data card on the system health tab', () => {
         const c = energyCard(await render({ status: 'unknown' }, { status: 'unknown' }))
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.unavailable')
         expect(c.textContent).not.toContain('pages.adminOverview.health.supplementary.off')
+        expect(c.textContent).not.toContain('supplementary.forecast')
+    })
+
+    it.each([
+        [0, 2, 'ok', false],
+        [1, 2, 'ok', false],
+        [1, 2, 'degraded', false],
+        [2, 3, 'degraded', true],
+    ] as const)('shows %i stale forecasts out of %i with status %s', async (stale, total, status, warn) => {
+        const c = energyCard(await render({ status: 'unknown' }, {
+            status, feature_enabled: true, encryption_key_configured: true,
+            stale_sources: status === 'degraded' && !warn ? 1 : 0, sources_by_status: { ok: 7 },
+            forecast_stale: stale, forecast_sources: total, forecast_solar_calls_last_hour: 0,
+        }))
+        expect(c.textContent).toContain(`supplementary.forecasts ${stale}/${total}`)
+        expect(c.textContent?.includes('supplementary.forecastHelp')).toBe(warn)
+        expect(c.textContent).toContain(`pages.adminOverview.health.status.${status}`)
     })
 
     it('flags a missing key and stale sources', async () => {

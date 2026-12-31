@@ -84,6 +84,35 @@ describe('AppSettingsProvider', () => {
         }
     })
 
+    it('restarts an overlapping read so a stale response cannot hide this save or a newer edit', async () => {
+        const { client, context } = await mountProvider(POLICY)
+        const key = queryKeys.auth.appSettings()
+        const saved: AppSettings = { ...POLICY, date_format_short: 'dd/MM/yyyy', updated_at: '2026-01-01T00:01:00.123100Z' }
+        const newer: AppSettings = { ...saved, date_format_long: 'yyyy-MM-dd', updated_at: '2026-01-01T00:01:00.123900Z' }
+        const pending = Promise.withResolvers<AppSettings>()
+        vi.mocked(fetchAppSettings).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(newer)
+        const refresh = client.refetchQueries({ queryKey: key })
+        expect(fetchAppSettings).toHaveBeenCalledOnce()
+        await act(async () => {
+            context().applySettings(saved)
+            expect(client.getQueryData(key)).toEqual(saved)
+            pending.resolve(POLICY)
+            await refresh
+        })
+        await waitForCondition(() => context().settings.updated_at === newer.updated_at, 'latest server settings')
+        expect(fetchAppSettings).toHaveBeenCalledTimes(2)
+        expect(client.getQueryData(key)).toEqual(newer)
+
+        vi.mocked(fetchAppSettings).mockRejectedValueOnce(new Error('refresh failed'))
+        await act(async () => { await client.refetchQueries({ queryKey: key }) })
+        await waitForCondition(() => context().isError, 'failed refresh')
+        const state = client.getQueryState(key)
+        act(() => { context().applySettings(saved) })
+        expect(client.getQueryData(key)).toEqual(newer)
+        expect(client.getQueryState(key)).toBe(state)
+        expect(fetchAppSettings).toHaveBeenCalledTimes(3)
+    })
+
     it('exposes an authenticated fetch failure and recovers after a successful refetch', async () => {
         vi.mocked(fetchAppSettings).mockRejectedValueOnce(new Error('Settings unavailable'))
         const { client, context } = await mountProvider()
@@ -92,6 +121,7 @@ describe('AppSettingsProvider', () => {
         expect(fetchAppSettings).toHaveBeenCalledOnce()
         expect(context().isError).toBe(true)
         expect(context().isLoading).toBe(false)
+        expect(context().hasSettings).toBe(false)
         expect(context().settings.date_format_short).toBe('dd.MM.yyyy')
         expect(context().settings.mfa_required).toBeUndefined()
         expect(context().settings.mfa_grace_period_days).toBeUndefined()
@@ -105,6 +135,7 @@ describe('AppSettingsProvider', () => {
 
         expect(fetchAppSettings).toHaveBeenCalledTimes(2)
         expect(context().settings).toEqual(POLICY)
+        expect(context().hasSettings).toBe(true)
         expect(context().isError).toBe(false)
     })
 
@@ -120,6 +151,7 @@ describe('AppSettingsProvider', () => {
         expect(fetchAppSettings).toHaveBeenCalledOnce()
         expect(context().settings).toEqual(POLICY)
         expect(context().isLoading).toBe(false)
+        expect(context().hasSettings).toBe(true)
         expect(context().isError).toBe(true)
     })
 

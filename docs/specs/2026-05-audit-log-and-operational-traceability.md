@@ -607,6 +607,10 @@ The first implementation slices must instrument these existing modules:
 | `backend/audit/views.py` | `audit.export` records preparation of a nonempty download (§5.7) |
 | `backend/mcp_server/views.py` | `mcp.tool.call` (category `system`, source `mcp`) once per MCP `tools/call` — success/failed/denied; see SPEC-2026-mcp-server §8 |
 
+New VAT rate events show percentages in `target_display` and `summary`
+(e.g. `VAT 8.10%`). The update diff keeps the stored fractions in
+`changes_json`. Existing events are unchanged.
+
 ### 6.4 Async event rules
 
 1. API endpoints that queue async work record a `queued` or `started` event in

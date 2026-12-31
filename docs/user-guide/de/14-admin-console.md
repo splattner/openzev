@@ -397,7 +397,9 @@ Momentaufnahme der Plattforminfrastruktur:
 - **Energiedaten** — ob [eigene Energiedaten](20-energy-data.md) der Teilnehmer aktiv sind, wie
   viele Quellen konfiguriert sind (inkl. getrennter), ob der Verschlüsselungsschlüssel gesetzt ist
   und Quellen ohne Synchronisation seit längerem; `unknown` bedeutet entweder ausgeschaltet oder
-  fehlgeschlagene Prüfung (die Karte nennt den Grund)
+  fehlgeschlagene Prüfung (die Karte nennt den Grund).
+  Die Prüfung berücksichtigt nur Prognosequellen mit geplanten Aktualisierungen.
+  Bei forecast.solar sind standardmässig bis zu vier Stunden zwischen Aktualisierungen normal.
 
 Die Momentaufnahme wird beim Öffnen des Tabs erstellt und nicht automatisch aktualisiert.
 Auch wenn eine einzelne Prüfung fehlschlägt, zeigt die Seite die übrigen Ergebnisse an.
@@ -718,6 +720,8 @@ Backend und Frontend lesen denselben Feature-Flag-Status.
 | `feasibility_calculator_enabled` | `false` | Zeigt den [Wirtschaftlichkeitsrechner](13-feasibility-calculator.md) für die Rollen Admin, Verwaltung und Einsicht |
 | `participant_geocoding_enabled` | `false` | Sucht Gebäudeumrisse auf OpenStreetMap für die [Teilnehmer-Karte](03-participant-management.md#karte); sendet Gebäudeadressen an den öffentlichen Nominatim-Dienst |
 | `supplementary_energy_data_enabled` | `true` sobald `INTEGRATION_ENCRYPTION_KEYS` gesetzt ist, sonst `false` | Erlaubt Teilnehmern mit PV-Anlage hinter dem Zähler, ihre [eigenen Energiedaten](20-energy-data.md) zu verbinden (Solar Manager, Push oder Datei) — nur für Statistiken, nie für die Abrechnung; Solar-Manager-Quellen rufen die Hersteller-Cloud auf und benötigen `INTEGRATION_ENCRYPTION_KEYS`. Hier ausgeschaltet bleibt es unabhängig vom Schlüssel aus |
+| `live_energy_data_enabled` | `false` | Aktiviert Live-Energie, Produktionsprognosen und von der Gemeinschaft verwaltete Quellen. Erfordert `supplementary_energy_data_enabled`. Die Daten haben keinen Einfluss auf die Abrechnung. |
+| `analytics_tokens_enabled` | `false` | Schreibgeschützte [Analyse-Tokens](21-analytics-and-grafana.md) geben externen Anwendungen Zugriff auf Messdaten. Admins und Personen mit Verwaltung oder Einsicht können die Daten der ganzen Gemeinschaft freigeben, Teilnehmer ihre eigenen. |
 | `price_feed_enabled` | `false` | Erlaubt Mitgliedern jeder aktiven Gemeinschaft, schreibgeschützte [Strompreis-Feed-Tokens](23-price-feed.md) für eine Gemeinschaft auszustellen. Ausschalten blockiert Erstellung und Nutzung. Bestehende Tokens bleiben sichtbar und widerrufbar. |
 | `mcp_server_enabled` | `false` | Erlaubt KI-Assistenten, openZEV-Daten über den [MCP-Endpunkt](19-ai-assistants.md) mit dem API-Schlüssel eines Benutzers zu lesen; Antworten werden an den LLM-Anbieter des Assistenten gesendet |
 

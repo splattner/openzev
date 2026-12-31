@@ -423,6 +423,8 @@ lettura dell’infrastruttura della piattaforma:
   numero di fonti configurate (comprese quelle scollegate), se è impostata la chiave di cifratura e
   quali fonti non sono sincronizzate da tempo. Lo stato `unknown` indica che la funzione è
   disattivata o che non è stato possibile eseguire il controllo. La scheda ne indica il motivo.
+  Il controllo riguarda solo le fonti di previsioni con aggiornamenti pianificati.
+  Con le impostazioni predefinite, tra due aggiornamenti di forecast.solar possono passare fino a quattro ore.
 
 La pagina rileva lo stato all’apertura della scheda, senza aggiornamenti automatici. Se un singolo
 controllo non riesce, gli altri risultati restano disponibili.
@@ -747,7 +749,7 @@ l’intera istanza. Le impostazioni valgono sia per l’interfaccia sia per l’
 | `participant_geocoding_enabled` | `false` | Cerca i perimetri degli edifici su OpenStreetMap per la [mappa dei partecipanti](03-participant-management.md#mappa). Invia gli indirizzi degli edifici al servizio pubblico Nominatim. |
 | `supplementary_energy_data_enabled` | `true` se è impostata `INTEGRATION_ENCRYPTION_KEYS`, altrimenti `false` | I partecipanti con un impianto fotovoltaico a valle del contatore possono collegare i [dati energetici personali](20-energy-data.md) tramite Solar Manager, invio diretto o file. I dati servono solo a fini statistici e non incidono sulla fatturazione. Solar Manager accede al cloud del fornitore e richiede la chiave di cifratura. |
 | `live_energy_data_enabled` | `false` | Abilita i dati in tempo reale, le previsioni di produzione e le fonti gestite dalla comunità. Richiede anche `supplementary_energy_data_enabled`. Questi dati non incidono sulla fatturazione. |
-| `analytics_tokens_enabled` | `false` | Consente ai gestori e ai partecipanti di creare e usare [token di analisi](21-analytics-and-grafana.md) in sola lettura. I dati di misura vengono trasmessi allo strumento collegato, ad esempio Grafana. |
+| `analytics_tokens_enabled` | `false` | I [token di analisi](21-analytics-and-grafana.md) in sola lettura trasmettono dati di misura a strumenti esterni. Gli amministratori e chi ha accesso in gestione o consultazione possono condividere i dati dell’intera comunità. I partecipanti possono condividere i propri. |
 | `price_feed_enabled` | `false` | Consente ai membri delle comunità abilitate di creare [token per il flusso dei prezzi](23-price-feed.md) in sola lettura per una comunità. Disattivando la funzione, ne blocca la creazione e l’uso. Può ancora vedere e revocare i token esistenti. |
 | `mcp_server_enabled` | `false` | Permette agli assistenti IA di leggere i dati di openZEV tramite l’[endpoint MCP](19-ai-assistants.md) con la chiave API di un utente. Le risposte vengono inviate al fornitore del modello linguistico (LLM) dell’assistente. |
 

@@ -24,6 +24,23 @@ for (const [name, path] of [
       await table.scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath(`table-${width}.png`) })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page overflow at ${width}px`).toBe(true)
+      if (name === 'features' && await scroll.evaluate(element =>
+        element.clientWidth <= 48 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+      )) {
+        await expect(table.locator('tbody tr').first()).toHaveCSS('display', 'grid')
+        // Stacked flags scroll with the page and keep their switches below their descriptions.
+        expect(await scroll.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+        const last = table.locator('tbody tr').last()
+        await last.locator('input').scrollIntoViewIfNeeded()
+        await expect(last.locator('input')).toBeInViewport()
+        await expect(scroll).toHaveCSS('overflow-y', 'visible')
+        expect(await last.evaluate(row => {
+          const description = row.querySelectorAll('td')[1].getBoundingClientRect()
+          const control = row.querySelector('input')!.getBoundingClientRect()
+          return control.top >= description.bottom && control.bottom <= row.getBoundingClientRect().bottom
+        })).toBe(true)
+        continue
+      }
       if (name !== 'features') {
         expect(await table.evaluate(element => {
           const card = element.closest('.table-card')!

@@ -35,7 +35,10 @@ def _extract_meter_ids(messages: list[str]) -> list[str]:
 class ImportTriageTool(Tool):
     name = "import_triage"
     title = "Import triage"
-    description = "Summarise recent metering imports and what went wrong in them."
+    description = (
+        "Summarise recent metering imports and what went wrong. If the search cannot cover "
+        "the requested period, partial_totals replaces totals."
+    )
     input_schema = {
         "type": "object",
         "properties": {
@@ -49,24 +52,30 @@ class ImportTriageTool(Tool):
     allowed_url_names = frozenset({"importlog-list"})
 
     def run(self, ctx: ToolContext, arguments: dict) -> dict:
-        zev_id = arguments.get("zev_id")
+        zev_id = arguments.get("zev_id", "").lower()
         only_problems = arguments.get("only_problems", True)
-        limit = arguments.get("limit", 10)
+        limit = int(arguments.get("limit", 10))
         since_raw = arguments.get("since")
         since = date.fromisoformat(since_raw) if since_raw else date.today() - timedelta(days=30)
 
         # ImportLogViewSet has no zev_id query filter (SPEC-2026-mcp-server
         # §6.5 — the endpoint does not support it), so scoping to one ZEV and
         # the "only recent" window both happen on the returned rows.
-        rows, _, _ = ctx.get_all(
+        rows, scan_truncated, _ = ctx.get_all(
             "/api/v1/metering/import-logs/",
             {},
             allowed_url_names=self.allowed_url_names,
             max_pages=5,
         )
 
+        # History is newest first. Only a row strictly before the inclusive
+        # cutoff proves that the remaining pages cannot contain matches.
+        cutoff = since.isoformat()
         filtered = []
         for row in rows:
+            if row["created_at"][:10] < cutoff:
+                scan_truncated = False
+                break
             # ``row["zev"]`` is the raw FK value from the (un-rendered)
             # sub-response — a ``uuid.UUID`` instance, not the string the
             # real HTTP JSON would carry — so it is stringified before
@@ -74,16 +83,10 @@ class ImportTriageTool(Tool):
             row_zev_id = row.get("zev")
             if zev_id and (row_zev_id is None or str(row_zev_id) != zev_id):
                 continue
-            created_at = row.get("created_at") or ""
-            if created_at[:10] < since.isoformat():
-                continue
             if only_problems and not (row.get("errors") or row.get("warnings") or row.get("rows_skipped")):
                 continue
             filtered.append(row)
 
-        # Newest first — the endpoint already orders by -created_at
-        # (ImportLog.Meta), preserved through filtering.
-        truncated = len(filtered) > limit
         page = filtered[:limit]
 
         imports = []
@@ -115,7 +118,15 @@ class ImportTriageTool(Tool):
             "rows_skipped": sum(row.get("rows_skipped") or 0 for row in filtered),
         }
 
-        result = {"imports": imports, "totals": totals}
-        if truncated:
+        result = {"imports": imports}
+        if scan_truncated:
+            result["partial_totals"] = totals
+            result["note"] = (
+                f"Checked the newest {len(rows)} imports across all communities you can access. "
+                "Older matches may be missing. Check the import history in openZEV."
+            )
+        else:
+            result["totals"] = totals
+        if scan_truncated or len(filtered) > limit:
             result["truncated"] = True
         return result

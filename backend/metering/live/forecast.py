@@ -20,7 +20,7 @@ from allocation.validity import civil_date, period_start_dt
 from zev import access
 from zev.models import MeteringPoint, Zev
 
-from ..models import ProductionForecastPoint, SupplementaryProvider, SupplementarySource
+from ..models import ProductionForecastPoint, SupplementaryProvider, SupplementarySource, SupplementaryStatus
 from ..supplementary.providers import PROVIDERS
 from .forecast_hours import ForecastHour, floor_hour, sum_hours
 
@@ -166,8 +166,34 @@ def next_peak(zev: Zev, *, now: datetime | None = None) -> dict | None:
     return None
 
 
+def scheduled_sources():
+    """Sources eligible for scheduled refresh while live energy is enabled."""
+    return SupplementarySource.objects.filter(
+        enabled=True, provides_forecast=True, zev__disabled_at__isnull=True,
+    ).exclude(status=SupplementaryStatus.RECONNECT_REQUIRED)
+
+
 def latest_fetch(source_ids) -> dict:
     """Newest ``fetched_at`` per source, for health and staleness."""
     return dict(
         ProductionForecastPoint.objects.filter(source_id__in=source_ids).values_list("source_id").annotate(m=Max("fetched_at"))
     )
+
+
+def forecast_health() -> tuple[int, int]:
+    """Count scheduled sources and those overdue for a successful refresh."""
+    sources = list(scheduled_sources().values_list("pk", "provider", "created_at"))
+    fetched = latest_fetch([pk for pk, _, _ in sources])
+    now = timezone.now()
+    interval = timedelta(seconds=settings.FORECAST_REFRESH_INTERVAL_S)
+    cutoff = now - 3 * interval
+    # After a successful forecast.solar fetch, the first eligible beat tick
+    # can be a full interval after the provider's minimum refresh interval.
+    solar_cutoff = min(cutoff, now - timedelta(seconds=settings.FORECAST_SOLAR_MIN_REFRESH_S) - interval)
+    stale = 0
+    for pk, provider, created in sources:
+        last = fetched.get(pk)
+        deadline = solar_cutoff if last and provider == SupplementaryProvider.FORECAST_SOLAR else cutoff
+        if (last or created) < deadline:
+            stale += 1
+    return len(sources), stale

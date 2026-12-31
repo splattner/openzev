@@ -431,8 +431,8 @@ Account and dynamic-source overflow use an ellipsis.
 
 **File:** `frontend/src/lib/appSettings.tsx`
 
-- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. Pending password setup disables fetching and loading/error indicators. For other authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
-- Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` before writing the admin response to `queryKeys.auth.appSettings()`. A late response after a session change returns `false` and leaves the new session's cache untouched.
+- `useAppSettings()` provides `{ settings, hasSettings, query, isLoading, isError, applySettings }`. `hasSettings` is true when the query holds server data. Otherwise `settings` supplies display defaults. `query` exposes `data`, `isFetched`, `isFetching`, `isPaused` and `refetch` for load and retry notices. Pending password setup disables fetching and loading/error indicators. For other authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` and caches the admin response under `queryKeys.auth.appSettings()` unless the cached `updated_at` is newer, even within the same millisecond. Skipping that write preserves any refresh error. Restart an overlapping GET to pick up other edits and prevent an older read from undoing the save. A late response after a session change returns `false` and leaves the new session's cache untouched.
 - `DEFAULT_APP_SETTINGS`: `date_format_short: 'dd.MM.yyyy'`, `date_format_long: 'd MMMM yyyy'`, `date_time_format: 'dd.MM.yyyy HH:mm'`. Defaults omit MFA policy fields.
 - `SHORT_DATE_FORMAT_OPTIONS`, `LONG_DATE_FORMAT_OPTIONS`, `DATE_TIME_FORMAT_OPTIONS` — arrays of `{ value, label }` for dropdowns.
 - `formatDateByPattern(value, pattern)` — Formats ISO dates using the configured pattern. Month names use the app's Swiss locale.
@@ -514,6 +514,7 @@ platform-wide scope.
   with a separate [offline check](2026-12-stored-credentials.md) for row readability).
   The Backups card shows the
   unencrypted warning only when plaintext creation is permitted.
+- The Energy data card shows `supplementary.status` and [scheduled forecast health](2026-10-live-energy-data.md#65-operations).
 - Backend: `GET /api/v1/auth/system-health/` (admin-only; see the access spec
   §10.1). Probes are best-effort — an unreachable broker reports
   `status: "unknown"`, never a 500, mirroring the readiness cockpit's
@@ -531,27 +532,31 @@ are configured outside AppSettings and the health response.
 - Renders one standard Mantine `Tabs` strip (`.app-tabs` contract, bare under the
   page header — no wrapping card, no strip-level description) with one
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
-  panel is full-width and carries its own title and description.
+  panel is full-width and carries its own title.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the shared discard prompt, regional load recovery, partial and superseded saves, built-in and custom flag descriptions and query invalidation after toggles.
 - **Regional tab:**
-    - Loads current settings from `useAppSettings()`.
+    - Show the form only with server settings. Explain a paused initial load and resume when back online. An initial failure offers **Retry**. A failed refresh keeps the form and draft visible with a warning and **Retry**.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
     - Live preview section showing formatted output for a sample date (`2026-03-18`) and datetime (`2026-03-18T14:35:00Z`).
-    - Saves via `updateAppSettings` and applies the response through the provider (§9.1).
+    - Overlay edits on the latest settings. Remove reverted or confirmed edits. Preserve drafts across tab switches and guard unsaved changes and pending saves on navigation away or reload.
+    - Disable save without edits. Freeze the form and show progress during submission. PATCH only edited fields via `updateAppSettings` and apply the response through the provider (§9.1). Show an inline error on failure.
+    - If newer settings superseded any submitted values, retain only those edits and warn instead of announcing success. **Discard** shows the current settings. Saving again submits the remaining edits. Unrelated newer values do not prevent confirmation.
+    - If focus is lost during retry or save, return it to the action when still available, otherwise to the first format.
 - **Privacy tab** (#796, #1034)
     - `InstallationStatisticsSection` follows the settings form. Opening its lazy `Disclosure` loads `queryKeys.auth.installationStatisticsPreview()` and shows total and enabled ZEVs, total and current participations and the complete JSON. The preview has no save or enable action.
-    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
+    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. Share a navigation guard with Regional, warning before a tab change loses a privacy draft. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
     - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT). Mark the text's language. Show a localized placeholder if all four fields are blank. Request failures offer a retry in the page language without blocking the document.
     - `PrivacyPage` at `/privacy` is public with a language selector. Both the login footer and the signed-in sidebar account menu link to it. Invitation and invoice links render the notice inline, including invalid links.
 - **Features tab:**
     - Uses `fetchFeatureFlags` with query key `queryKeys.auth.featureFlags()` (`['auth', 'feature-flags']`).
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
+    - At up to 48rem of card content width, stack each flag's name, description and switch. Use the flag name as a stable switch label and associate the description and override hint. Localize all eight built-in descriptions in English, German, French and Italian. Unknown flags retain the server description or a dash when blank. `admin-form-grid.spec.ts` covers the 400px layout, keyboard toggle and server override.
     - A flag whose row has `follows_default` (a flag with a computed default, such as `supplementary_energy_data_enabled`, until an admin chooses) shows its current effective value and a hint that it follows the instance's default; toggling it stores a choice (`follows_default` becomes `false`). Every flag reads as its effective value, so a flag whose `controlled_by_env` is true (a `FEATURE_<NAME>` variable is set) shows the variable's name and a disabled switch. See [ADR 0033](../adr/0033-energy-data-flag-follows-the-integration-key.md).
     - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, account and admin credential queries, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
     - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens, price feed tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
     - `price_feed_enabled` (default off) gates [price feed token](2026-12-price-feed.md) creation and authentication. Users can still list and revoke their own tokens, and admins can list and revoke all of them.
-    - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2); its description comes from the backend registry.
+    - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2).
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
     - Displays configured providers in a table with enabled badges and compact Edit/Delete actions. Load states follow the catalogue (§10.2): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`adminSystemSettings.oauth.loadError`) with **Retry**, and an `EmptyState` titled `adminOAuth.emptyTitle` when none is configured (the **Add provider** button stays in the section header).
@@ -932,7 +937,7 @@ Changing date formats does NOT retroactively modify already-generated PDF files 
 **`VatRateSettingsTests`** (4 tests — `setUp` clears the migration-installed defaults so the class owns its VAT fixtures):
 | Test | Asserts |
 |---|---|
-| `test_admin_can_crud_vat_rates` | POST → 201, GET list → 1 result, PATCH rate → 200 with updated value, DELETE → 204 + not exists |
+| `test_admin_can_crud_vat_rates` | POST → 201, GET list → 1 result, PATCH rate → 200 with updated value, DELETE → 204 and row gone. Check audit text and the rate diff. |
 | `test_non_admin_cannot_manage_vat_rates` | ZEV owner GET → 403, POST → 403 |
 | `test_vat_rate_ranges_cannot_overlap` | Pre-existing 2024–2025 rate. POST overlapping 2025-12–2026-12 → 400, error contains "overlap" |
 | `test_vat_rate_valid_to_must_be_after_valid_from` | POST with valid_to < valid_from → 400, error contains "valid_to" |
@@ -988,7 +993,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - AdminSystemSettingsPage: tab selector switches between regional settings, feature flags, OAuth providers, and VAT rates. Regional format selector renders all 4 options per format type, preview updates live, and save mutation calls `updateAppSettings`.
 - `frontend/tests/analytics-privacy-section.test.ts` (11 tests): platform default as placeholder and the floor as `min`, a stored value, save payload, clearing sends `null`, six out-of-range inputs refused client-side without a request, disabled until the admin settings load. The card sits under the Security tab below the two-factor policy.
 - `frontend/tests/mfa-policy-section.test.ts` (5 cases): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key or malformed-key warning with disabled controls.
-- `frontend/tests/app-settings-provider.test.ts` covers four cases including late admin saves after a session change, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
+- `frontend/tests/app-settings-provider.test.ts` covers six cases including late admin saves after a session change, paused initial loading, stale reads and same-millisecond saves, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
 - VatSettingsSection (VAT tab): the dialog validates percentage 0–100, converts
   to a fraction, and retains the draft on save errors. Edit pre-fills the rate.
 - `frontend/tests/settings-load-states.test.ts` covers the VAT list's load
@@ -1000,16 +1005,17 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   and Italian. The annual and monthly energy labels include the community abbreviation
   used by the field reference (ZEV in German and English, RCP in French and Italian).
 - `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
-- `accounts/test_system_health.py` (19 tests, 25 cases): 401 unauthenticated,
+- `accounts/test_system_health.py` (20 tests, 26 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `credentials` and `mfa` probes
   (unconfigured by default, configured key, malformed key), unknown-broker
   degradation (bounded connection retries and credential-safe diagnostics),
   configured queue selection, empty versus unavailable depth, database and
   zero-worker degradation, Kombu publication failure without reconnect
-  retries, and supplementary, live and forecast sources.
+  retries, and supplementary, live and scheduled forecast sources.
 - `system-health-backups.test.ts` checks the difference between a displayed
   zero queue depth and a hidden unknown reading, and the two-factor and OAuth cards
   for configured, missing and malformed keys.
+  Forecast cases cover missing counts, zero stale, exactly half versus a majority stale and other causes of degradation.
 - `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
   pidbox nodes on the in-memory transport, the Celery ping returns once every
   bound worker answered and waits out the timeout for a bound worker that does

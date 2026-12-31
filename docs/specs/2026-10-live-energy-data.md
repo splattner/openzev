@@ -695,11 +695,16 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
 
 ### 6.5 Operations
 
-- **System health:** the `supplementary` probe gains `live_flag_enabled`, `live_sources`,
-  `live_fresh`, `forecast_sources`, `forecast_stale` (no points fetched for 3 refresh intervals; a source that needs a new key is not counted, and a source that was never fetched counts from its creation) and
-  `forecast_solar_calls_last_hour` (the rolling hour of §6.3). `degraded` additionally when more than half of the enabled
-  forecast sources are stale. Live freshness never degrades health: devices going offline is the
-  participant's matter.
+- **System health:** `live_flag_enabled`, `live_sources` and `live_fresh` describe live devices.
+  Live freshness never degrades health. `forecast_sources` counts sources scheduled for
+  refresh (live energy on, active community, enabled forecast capability, no reconnect required).
+  `forecast_stale` counts those whose latest fetch is older than three refresh intervals.
+  For forecast.solar allow at least `FORECAST_SOLAR_MIN_REFRESH_S` plus one interval
+  after a fetch. Never-fetched sources use three intervals from creation.
+  More than half stale degrades the probe. The Energy data card shows stale and monitored
+  counts when any are scheduled and suggests checking Celery beat and providers if most
+  are stale. `forecast_solar_calls_last_hour` counts reserved slots (§6.3), even when
+  an early failure prevents later calls.
 - **Audit:** `supplementary_source.create/update/delete/disconnect` carry `capabilities`, `target` and
   `held_by` in metadata; the new disconnect reason `personal_holder_assigned`; `pv_plane.*`;
   `building.update` covers the coordinates. No per-sample or per-poll events.
@@ -1330,7 +1335,7 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   **`SolarManagerForecastMapTests`** (2),
   **`ForecastSolarProviderTests`** (8, stubbed host: one call per plane with rounded coordinates and the summed
   result, the key in the path, missing planes or coordinates without a call, the budget defers instead of calling, more
-  planes than the budget can allow, `429` backs every source off, a server error carries no vendor text, the
+  planes than the budget can allow, `429` backs every source off and retains reservations for all planes, a server error carries no vendor text, the
   rolling hour), **`SolarManagerForecastFetchTests`** (2: stored key, bearer token reused), **`RefreshTests`**
   (11: future points replaced and old ones dropped, the horizon cap, forecast-only status ok and error, a source
   with other capabilities keeps its status, auth failure, the minimum interval and `force`, deferred changes
@@ -1368,7 +1373,7 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   models, since the real ones read columns added after the state it migrates to.
 - `metering/test_supplementary_isolation.py` — extended: nothing under `allocation/`, `tariffs/` or the
   invoice modules imports `metering.live`.
-- `accounts/test_system_health.py` — new probe keys (PR 5 adds two tests: forecast counts, staleness above half degrades, a source needing a key is not stale).
+- `accounts/test_system_health.py` — forecast counts, eligibility, first fetch, minimum refresh interval and the majority threshold.
 - `mcp_server/tests/test_live_energy.py` (PR 6: 9 tests) — **`TestLiveEnergy`**: the exact tier in kW with the points and no `own` block; the `production` tier withholds consumption, spare power and share and says why; tier `none` has no figures; the forecast keeps the current hour on and drops past ones, with ISO strings; `forecast_hours` caps the rows and `0` keeps the windows; out-of-range `forecast_hours` is `-32602`; an admin sees any ZEV; another owner's ZEV is a tool error with no figures; the flag off is a tool error.
 
 ### Frontend
