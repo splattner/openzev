@@ -114,5 +114,12 @@ body[data-md-color-scheme] {
   .md-nav--primary > .md-nav__title { display: none; }
 }
 @media (max-width: 59.984375em) {
-  #__search:not(:checked) ~ .md-header .md-search__inner { visibility: hidden; }
+  /* Lock scrolling without fixing the body, so the browser retains each
+     history entry's position and can still follow links from search. */
+  html:has(#__search:checked) { overflow-y: hidden; }
+  body[data-md-scrolllock] { position: static; }
+
+  /* The expanding search backdrop can widen the viewport during a jump. */
+  .md-search__overlay,
+  #__search:not(:checked) ~ .md-header .md-search__inner { display: none; }
 }
