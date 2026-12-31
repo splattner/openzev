@@ -46,18 +46,24 @@ export function notificationLink(notification: Notification): string | null {
             return '/me/documents'
         case 'metering_point':
             return '/me/metering-points'
-        case 'data_quality': {
-            const { period_start, period_end } = notification.payload
-            if (notification.type !== 'metering.gap' || notification.audience !== 'manager' ||
-                typeof period_start !== 'string' || typeof period_end !== 'string' ||
-                !billingRangeFromParams(period_start, period_end)) return null
-            return `/metering/quality?${new URLSearchParams({ zev: notification.zev, period_start, period_end })}`
-        }
         case 'import_log':
-            return '/metering/imports'
+            if ((notification.type !== 'import.finished' && notification.type !== 'import.failed') ||
+                notification.audience !== 'manager' || !notification.zev || !notification.target_id ||
+                notification.payload.import_log_id !== notification.target_id) return null
+            return '/metering/imports?' + new URLSearchParams({ zev: notification.zev, import: notification.target_id })
         case 'period':
-            return '/billing/invoices'
+            if (notification.type !== 'invoices.generated' && notification.type !== 'invoices.generation_failed') return null
+            return periodLink(notification, '/billing/invoices')
+        case 'data_quality':
+            return notification.type === 'metering.gap' ? periodLink(notification, '/metering/quality') : null
         default:
             return null
     }
+}
+
+function periodLink({ audience, zev, payload }: Notification, path: string) {
+    const { period_start, period_end } = payload
+    if (audience !== 'manager' || !zev || typeof period_start !== 'string' || typeof period_end !== 'string' ||
+        !billingRangeFromParams(period_start, period_end)) return null
+    return path + '?' + new URLSearchParams({ zev, period_start, period_end })
 }

@@ -654,8 +654,8 @@ lowercase and omit the default HTTPS port. Preserve the configured trust list.
 bootstraps a mask for each sign-in and logout POST and for unsafe requests to the
 configured API on a different scheme or hostname. Concurrent callers share the in-flight GET only.
 The client never refreshes or replays bootstrap and sign-in requests on 401.
-The login form renders immediately. `SignInRoute` waits for startup identity before
-the OAuth callback. `LinkEntry` removes public credentials from the address bar
+The login form renders immediately. `OAuthCallbackPage` waits for startup identity before
+exchanging the code. After 15 seconds it offers a return to login without spending the code. `LinkEntry` removes public credentials from the address bar
 immediately. `VerifyEmailPage` and `useLinkSignIn` wait for startup identity before
 exchanging them. If the subsequent profile load fails, `SignInProfile` retries
 only the profile for the current link visit and session.
@@ -956,6 +956,15 @@ a failing audit insert rolls back credentials, sessions and links and schedules 
   belongs to is accepted — one it can view (admin, grant) or holds a current
   or past participant row in (`400` "You can only set a community you belong
   to as the default." otherwise).
+
+`ProfileCard` submits only changed name fields. It serializes saves per
+account and displays pending names across remounts. New edits survive a save
+and tab changes. Leaving with edits or a pending save prompts for confirmation.
+Validation errors apply only to unchanged inputs. A failed save after the form
+is hidden or closed shows a toast in the originating session.
+`AuthProvider.saveProfileName` checks the session at dispatch and completion,
+checks the response ID and merges only the returned names, even across a late
+identity refresh. Cancel and invalidate account, team and access list queries.
 
 ### 5.6a Email change
 
@@ -1288,7 +1297,8 @@ fails, local authentication remains cleared and `ProtectedRoute` opens `/login`
 with the normal error toast. On `impersonation_session_expired`, it clears local
 authentication without logout or an identity reload; `ProtectedRoute` opens
 `/login`, and `Layout` shows the translated `auth.adminSessionExpired` toast.
-Other stop-request failures preserve the current identity.
+Other stop-request failures recheck the identity via `/auth/me/` before
+accepting new actions. If verification fails, clear local authentication.
 
 ### 5.7a Frontend query cache lifecycle
 
@@ -1312,7 +1322,10 @@ and MFA completion. `invalidateSessionRequests()` also guards these boundaries
    state, so nothing from the outgoing identity survives for a component
    that stays mounted across the transition to read.
 
-`login` and the impersonation transitions await this before issuing their
+`beginSignIn()` clears the local identity before requesting a new session or
+loading a newly exchanged one. A cancelled passkey prompt precedes this step,
+so the current account can still save edits.
+`login` and the impersonation transitions await the cache reset before issuing their
 network request, so the cache is empty before the new identity's data can
 start loading. `logout` clears synchronously alongside `setUser(null)` and
 fires the reset without awaiting it, matching its existing fire-and-forget
@@ -2151,17 +2164,22 @@ contain overflow and keep the header flush with the sheet.
 
 The app root (`App.tsx`) mounts `AppRoutes` through a data router
 (`createBrowserRouter([{ path: '*', element: <AppRoutes /> }])` +
-`RouterProvider`), not `BrowserRouter`. `ZevSettingsPage` relies on this for
-its in-app dirty-draft guard (`useBlocker`, blocked outside
-`/zev-settings/*`): `useBlocker` throws outside a data router, so tests that
-render `/zev-settings` through `AppRoutes` must use the data-router setup —
-`MemoryRouter` crashes there.
+`RouterProvider`). `ZevSettingsPage` and `AccountProfilePage` use `useBlocker`
+to guard drafts when leaving their pages. Tests that render either page
+also need a data router.
 
 ### 9.1 ProtectedRoute component
 
 `ProtectedRoute({ children, allowedRoles?, allowUnlinked? })`:
 1. If loading → show loading indicator.
-2. If not authenticated → redirect to `/login`.
+2. Redirect signed-out arrivals to `/login`. `signInDestination` keeps only
+   `/me/documents`, `/account?tab=teams` and Data Quality alerts (§9.4).
+   Password, second factor and passkey sign-in use that destination unless
+   a password change is required. Successful sign-in replaces the login
+   history entry so Back cannot reuse it. OAuth consumes a tab-local copy once.
+   It waits up to 15 seconds for the initial identity check before offering
+   a return to sign-in. Signing out also clears any link left in tab storage
+   by an abandoned OAuth flow.
 3. If `must_change_password` and not impersonating and not on `/account`
    (with an optional trailing slash) → redirect to `/account`. On that route render only password setup (§5.8).
 4. Unless `allowUnlinked` is true, if the selected shell role is `none` and
@@ -2373,7 +2391,10 @@ Overview, Energy balance and its Analysis tab (`DashboardPage`), Metering chart 
 Metering points, Billing hub and invoices, Reports, Participants, Tariffs, ZEV
 settings, and the owner audit log (not its `/admin` view). The invoice
 detail page (the invoice's own community), My documents and every `/admin/*`
-page keep a plain eyebrow. The sidebar names no scope: it holds the logo, the
+page keep a plain eyebrow. When a former participation is selected and another
+community is available, My documents offers a separate `CommunitySwitcher`
+action. It changes the saved community without changing document filters.
+The sidebar names no scope: it holds the logo, the
 navigation and the account. On mobile, Escape closes the sidebar drawer and
 returns focus to its menu button. Mobile navigation ignores the saved desktop
 collapse preference. Returning to desktop restores it, closes the drawer and
@@ -2440,6 +2461,9 @@ phones only, label `common.close`), the aside gets `role="dialog"`, `aria-modal`
 browsing out of the page behind the scrim. The close button, Escape and the scrim
 return focus to the menu button. A pathname change closes the drawer before
 `useRouteFocus` moves focus to the new page heading or, if absent, `main`.
+If navigation is blocked, the top dialog closes the drawer and receives focus
+even while the pathname stays the same. `setBackgroundInert` keeps the latest
+responsive state for the sidebar, banner and content during stacked dialogs.
 The Manage action on `/admin/zevs` (`setSelectedZevId` + jump to `/`) is
 how an admin enters a ZEV's working scope from platform scope.
 
@@ -2479,14 +2503,17 @@ every page (`lib/managedZev.tsx`; the names were kept through #761).
   account's `preferred_zev` (if listed) → the first entry by name. The pick
   resets on every account change; until the user switches, the server
   preference wins.
-- [Metering alerts](2026-11-notification-center.md#61-missing-metering-days)
-  resolve `/metering/quality?zev=…&period_start=…&period_end=…` before mounting
-  the guarded page. `MeteringAlertScope` requires a manager membership and a
-  loaded, enabled community. It switches with `persist: false` for this
-  session and consumes `zev`, retaining the dates. Invalid targets return home.
-  If the communities fail to load, it offers a retry and keeps the link.
-  Login preserves the query in navigation state, or in tab session storage
-  for the OAuth round trip. The destination is fixed to Data Quality.
+- [Manager notifications](2026-11-notification-center.md#72-rendering-and-links)
+  supply `zev` with a date range on `/metering/quality` and `/billing/invoices`,
+  or an `import` ID on `/metering/imports`. `CommunityLinkScope` resolves the
+  target before mounting the guarded page. It refreshes memberships and checks
+  the community list for an enabled community with manager access. It selects
+  with `persist: false`, consumes `zev` and retains only the dates or import ID.
+  The history entry stores `notificationScope` (community ID and resulting path
+  with query) for revalidation on reload or Back. A manual switch clears it.
+  Dates must be valid and ordered. Invoice ranges cannot predate the community.
+  Invalid or unavailable targets return home with a notice. A failed request
+  keeps the link and offers a retry or a way home.
 - Switches apply optimistically; `AuthProvider.updatePreferredZev`
   serializes the `PATCH /auth/me/` saves per user so the latest choice wins,
   and session transitions prevent queued saves from dispatching and ignore
@@ -3016,6 +3043,9 @@ prior readings for that community, including rows outside the new seed window.
 - `frontend/screenshots/layout-overflow.spec.ts` — the community menu's
   scrolling and placement across viewport sizes, and focus recovery across
   the mobile breakpoint with browser CSS applied.
+- `frontend/screenshots/community-navigation.spec.ts` covers switching back
+  from former participation, blocked drawer navigation, focus restoration and
+  breakpoint changes with nested dialogs.
 - `frontend/tests/nav-labels.test.ts` — distinct labels within community,
   platform and participant navigation plus the charts-tab-vs-hub guard, in
   all four locales.
@@ -3031,14 +3061,13 @@ prior readings for that community, including rows outside the new seed window.
   resolution order (explicit pick → account preference → first managed),
   optimistic switches, failed-save tolerance, and account-switch isolation
   (no cross-account leakage). `frontend/tests/auth-preferred-zev.test.ts`
-  (3 tests) — serialized `updatePreferredZev` saves (latest wins), logout
-  invalidation of late responses, and cancellation of queued dispatches
-  across session transitions. `frontend/tests/auth-preferred-zev.test.ts`'s
-  second suite (15 tests) — the §5.7a query cache reset on login, logout, and
-  each impersonation edge, plus recovery after refused impersonation.
+  covers serialized preference saves, name updates across older identity and
+  account list reads, and the §5.7a query cache reset on login, logout and
+  impersonation transitions. `frontend/screenshots/profile-name.spec.ts`
+  checks dirty drafts, remounts, field errors and saving during navigation.
   In-flight queries from the outgoing account must not repopulate the cache
   after the switch. Expired impersonation clears local account state without calling
-  logout; a network failure leaves the impersonated account signed in.
+  logout. A failed stop requires a fresh identity check.
   Restoration clears the outgoing identity while it reloads, including on
   failure; late identity responses are ignored after logout, restoration, or
   expiry. The route integration test checks `/login`, the translated recovery

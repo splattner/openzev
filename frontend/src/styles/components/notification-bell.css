@@ -54,6 +54,7 @@
   z-index: 1100; /* Z_POPOVER in lib/zLayers.ts */
   width: min(24rem, calc(100vw - 2rem));
   max-height: min(32rem, 70vh);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border-default);
@@ -76,6 +77,15 @@
   font-size: inherit;
 }
 
+.notification-filter {
+  padding: var(--space-8) var(--space-12);
+  font-size: var(--font-size-14);
+}
+
+.notification-pages {
+  padding-inline: var(--space-12);
+}
+
 .notification-panel-empty {
   margin: 0;
   padding: 1.5rem 1rem;
@@ -85,6 +95,7 @@
 }
 
 .notification-list {
+  min-height: 4rem;
   list-style: none;
   margin: 0;
   padding: 0.25rem;
@@ -103,6 +114,7 @@
   font: inherit;
   font-size: var(--font-size-14);
   text-align: left;
+  overflow-wrap: anywhere;
   position: relative;
 }
 

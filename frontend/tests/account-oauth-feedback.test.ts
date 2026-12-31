@@ -1,4 +1,5 @@
 import { StrictMode, act, createElement, type ReactNode } from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
@@ -39,7 +40,7 @@ describe('OAuth callback feedback', () => {
         const root = createRoot(container)
         try {
             await act(async () => root.render(createElement(StrictMode, null,
-                createElement(QueryClientProvider, { client: new QueryClient(), children: createElement(AccountProfilePage) }),
+                createElement(QueryClientProvider, { client: new QueryClient(), children: createElement(RouterProvider, { router: createMemoryRouter([{ path: '*', Component: AccountProfilePage }]) }) }),
             )))
             expect(state.pushToast.mock.calls).toEqual([[message, kind]])
             expect(state.updateParams).toHaveBeenCalledOnce()

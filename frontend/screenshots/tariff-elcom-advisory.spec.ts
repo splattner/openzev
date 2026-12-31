@@ -71,11 +71,12 @@ test('viewer can compare profiles by keyboard and preview the current overview',
   await dialog.getByRole('button', { name: 'Download PDF' }).click()
   await expect.poll(() => downloads[0]).toEqual({ zev_id: site.id, scope: 'valid', as_of: '2026-10-01' })
   await expect(panel).toContainText('H3 2026 variable')
+  // Download closes the dialog after the note is saved. Wait for that before reopening the menu.
+  await expect(dialog).toHaveCount(0)
   await page.getByRole('button', { name: 'Tariff overview (PDF)' }).click()
   // A click retry during the opening animation can scroll the item under the sticky mobile bar.
   await page.getByRole('menuitem', { name: 'All versions' }).click({ scroll: 'none' })
   await expect.poll(() => downloads[1]).toEqual({ zev_id: site.id, scope: 'all' })
-  await expect(dialog).toHaveCount(0)
 })
 
 test('contract review precedes the first write and can change profile without assigning it', async ({ page }) => {

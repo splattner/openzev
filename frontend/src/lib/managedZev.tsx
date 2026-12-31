@@ -30,7 +30,7 @@ interface ManagedZevContextValue {
     isFetching: boolean
     /** The ZEV list request failed — distinct from "this account has none". */
     isError: boolean
-    refetch: () => void
+    refetch: () => Promise<{ data?: Zev[]; isError: boolean }>
     setSelectedZevId: (zevId: string, options?: { persist?: boolean }) => void
 }
 
@@ -156,9 +156,7 @@ export function ManagedZevProvider({ children }: { children: ReactNode }) {
             isLoading: zevsLoading,
             isFetching: zevsFetching,
             isError: zevsError,
-            refetch: () => {
-                void refetchZevs()
-            },
+            refetch: () => refetchZevs(),
             setSelectedZevId: (zevId, { persist = true } = {}) => {
                 if (!resolution.isAllowedId(zevId)) return
                 // Optimistic switch; the serialized account save follows. A

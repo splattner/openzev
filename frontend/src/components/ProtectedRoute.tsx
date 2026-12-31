@@ -1,8 +1,9 @@
-import type { ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { matchPath, Navigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { InitialPasswordPage } from '../pages/InitialPasswordPage'
 import { useAuth } from '../lib/auth'
+import { signInDestination } from '../lib/signInDestination'
 import { useCommunityAccess, type ShellRole } from '../lib/communityAccess'
 
 export function ProtectedRoute({
@@ -20,14 +21,18 @@ export function ProtectedRoute({
     const { isAuthenticated, isLoading, user, isImpersonating } = useAuth()
     const { shellRole } = useCommunityAccess()
     const location = useLocation()
+    // Only a signed-out arrival is an email link. Never pass an outgoing
+    // session's page to the next account when the user signs out.
+    const [hadSession, setHadSession] = useState(isAuthenticated)
+    useEffect(() => { if (isAuthenticated) setHadSession(true) }, [isAuthenticated])
 
     if (isLoading) {
         return <div className="center-screen">{t('common.loading')}</div>
     }
 
     if (!isAuthenticated) {
-        const state = location.pathname === '/metering/quality' && new URLSearchParams(location.search).has('zev')
-            ? { meteringAlert: location.search } : undefined
+        const destination = hadSession ? '/' : signInDestination(location.pathname + location.search)
+        const state = destination === '/' ? undefined : { destination }
         return <Navigate to="/login" replace state={state} />
     }
 

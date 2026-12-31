@@ -278,18 +278,29 @@ addresses. Delivery is attempted once: a failure is logged and the bell remains.
 - Count: `useQuery({ queryKey: queryKeys.notifications.unreadCount(), queryFn: fetchUnreadNotificationCount, refetchInterval: 60_000, refetchIntervalInBackground: false })`.
 - The unread badge uses `--danger-700` fill and `--surface-card` counter text.
 - Panel: a popover with dialog semantics. Moving focus out or clicking outside closes it. Escape
-  closes it and returns focus to the bell. Opening it loads `queryKeys.notifications.list()`.
-  Each row shows the notification text and its timestamp. Community names appear for gap alerts and when the list spans
+  closes it and returns focus to the bell. Opening it returns to page one with
+  both read and unread rows, and refreshes the count.
+  `queryKeys.notifications.list(page, unreadOnly)` separates the one-based
+  pages and filters. Populated, successfully loaded pages refresh every minute.
+  Above 20 rows, show `TablePaginationFooter` and **Unread only**. Filtering
+  requests `unread=true` from page one. Keep the checkbox while filtering.
+  Page turns retain the count and focus the heading. A 401, 403 or 404 clears
+  the page. An empty or missing (404) later page returns to page one with
+  the same filter. If a refresh removes or disables the focused control,
+  focus moves to the heading.
+  Each row shows text and time. Show the community for managers and on pages spanning
   multiple communities. Activating an unread row marks it read and follows its target, when present.
   Read rows without targets are static. Unknown types use a neutral fallback.
 - Show “Mark all as read” only with unread items. Move focus to the heading on
   activation or if polling removes the focused button. Announce failures and
-  leave the action available.
+  leave the action available. Success cancels outstanding list queries and
+  resets to the unfiltered first page. Failure preserves the page and filter.
 - Offer Retry if loading fails or an empty result conflicts with the unread count.
-  Retain cached rows with a warning on refresh failure. Retry focuses the heading
+  Retain cached rows with a warning on transient refresh failure. Retry focuses the heading
   and refreshes the count and list. Show “Nothing new” only after a successful,
   settled empty result with no unread items.
-- Mutations invalidate `queryKeys.notifications.all`.
+- Marking items read invalidates the count and list queries. After marking
+  all read, refresh only the count and unfiltered first page.
 - On a narrow viewport the panel is full-width under the header.
 
 ### 7.2 Rendering and links
@@ -304,9 +315,18 @@ stays `null`) and `notificationLink(notification)`:
 | `invoice` | `/billing/invoices/<id>` for managers and `/me/documents` for participants, even if the payload has no `document_id` |
 | `document` | `/me/documents` |
 | `metering_point` | `/me/metering-points` |
-| `import_log` | `/metering/imports` |
-| `period` | `/billing/invoices` |
+| `import_log` | `/metering/imports?zev=<id>&import=<log>` for a manager import outcome whose target ID matches the payload. Only open the protocol within that community. |
+| `period` | `/billing/invoices?zev=<id>&period_start=<start>&period_end=<end>` for a manager generation outcome with valid ordered dates. Preserve historical intervals from the community start onward. |
 | `data_quality` | `/metering/quality?zev=<id>&period_start=<start>&period_end=<end>` for a valid manager gap snapshot. [Select community before mounting](2026-03-community-and-access.md) and consume the ZEV parameter. |
+
+Manager links recheck membership and community status before mounting the page.
+The saved preference stays unchanged. Missing or disabled communities, lost
+management access and invoice periods before community start return home with
+a notice. A failed check offers retry. The resolved history entry rechecks
+the source on reload. A manual switch supersedes it.
+Opening a delivery refreshes the personal inbox even on the same page. Bell
+navigation and actions on the retry screen focus the destination heading or
+main unless a dialog or another page control already took focus.
 
 An unknown `type` (for example a newer server) renders `notifications.types.unknown` and no link.
 Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notifications.*`.
@@ -338,7 +358,7 @@ this UI knows how to render (§4.2).
 | A notification leaks data after access ends | High | Visibility decided at read time (§3), one queryset function, tested per role and per ended link |
 | Notification failure breaks a business action | High | `notify()` swallows and logs; runs in `on_commit` |
 | Pile-up from frequent syncs | Medium | Coalescing per metering point per day; retention |
-| Polling load | Low | One indexed count query per minute per open tab; background tabs do not poll |
+| Polling load | Low | One count request per minute per visible tab, plus a list request while a populated, healthy panel is open |
 | Personal data in payloads | Medium | Registry whitelists payload keys; ids and counts only |
 | A new model forgotten in backup coverage | Low | `backups` coverage test fails until it is registered (done in this change) |
 
@@ -370,16 +390,21 @@ this UI knows how to render (§4.2).
 ### Frontend
 
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
-  no second mark for a read one, mark all read, community name only across communities, Escape.
+  no second mark for a read one, mark all read, community names, Escape, pagination,
+  filter reset and retry focus.
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
 - `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys, payloads, date formats, unknown type fallback,
   links, community switching, denied targets and the retry when communities fail to load.
-- `tests/metering-alert-sign-in.test.ts`: a signed-out alert link opens the right community and dates
+- `tests/sign-in-destination.test.ts`: a signed-out alert link opens the right community and dates
   after password and OAuth sign-in without saving the community as the account preference.
+  Document and Teams links survive sign-in, including second-factor, passkey
+  and OAuth error paths. Explicit logout drops the destination.
+- `screenshots/notification-navigation.spec.ts` checks invoice scope on reload
+  and opening a new delivery while already in My documents.
 - `tests/metering-alert-preference.test.ts`, `tests/api-notifications.test.ts` and
   `screenshots/metering-gaps.spec.ts`: loading, saving and failed preference requests, and the layout.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
-  placement, mouse and keyboard access, and panel dismissal on Tab and Escape.
+  placement, paging at 400px, mouse and keyboard access, and panel dismissal on Tab and Escape.
 - `npm run lint`, `lint:style`, hex sweep, `test:unit`, `build`; screenshots at desktop and ~400px.
 
 ### Acceptance criteria

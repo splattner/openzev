@@ -2259,6 +2259,13 @@ for `unsupported_root`; `invalid_timestamp`, `empty_interval`,
 not backfilled. The frontend localizes field labels and known meter types,
 retaining supplied identifiers and values. It never parses English diagnostics.
 
+**Notification links.** A scoped import notification selects its community
+before opening the protocol. `ImportsContent` matches the `import` parameter
+against that community's history when `location.state.notificationScope.path`
+matches the current path and query.
+A missing or mismatched log shows the existing unavailable warning after
+refresh. Ordinary correction links still resolve across all readable logs.
+
 **Correction history** (`CorrectionHistory.tsx`): opening a protocol lazily
 fetches `GET /api/v1/metering/import-logs/{id}/`; the list still omits
 `reading_changes`. The protocol uses the named `xl` dialog size. Detail data stays fresh for one minute and shares the

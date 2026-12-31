@@ -34,9 +34,10 @@ is checked and how to turn on email.
 ## Using the bell
 
 - Selecting an unread notification marks it as read and follows its link, if available.
+- **Unread only** appears when you have more than 20 notifications. Reopening the bell clears the filter.
+- Import and invoice generation notifications open the relevant community without changing your saved preference.
 - **Mark all as read** clears the count. It appears only when you have unread notifications.
-- Each row names its community when the list spans multiple communities. Gap alerts always name their community.
-- If loading fails, select **Retry**. Previously loaded notifications stay visible during a failed refresh.
+- If loading fails, select **Retry**. Previously loaded notifications stay visible during a temporary connection failure.
 - The count updates about once a minute while the page is open.
 
 Notifications disappear when the relevant participation or management access

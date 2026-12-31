@@ -13,6 +13,12 @@ const subscribe = (listener: () => void) => {
     return () => { listeners.delete(listener) }
 }
 const snapshot = () => modals
+const topDialog = () => modals.at(-1)?.node
+
+export function useTopDialog() {
+    return useSyncExternalStore(subscribe, topDialog, topDialog)
+}
+
 function updateStack(next: Modal[]) {
     modals = next
     setActiveDialog(modals.at(-1)?.node ?? null)

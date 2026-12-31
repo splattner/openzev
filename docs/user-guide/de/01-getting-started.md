@@ -1110,6 +1110,10 @@ Häkchen markiert die aktuelle Gemeinschaft. **Einsicht (nur lesen)** weist auf 
 Zugriff hin. Die [Benachrichtigungsglocke](22-notifications.md) erscheint rechts oder auf
 Smartphones in der oberen Leiste.
 
+Nach Ende einer Teilnahme gelangen Sie unter **Meine Dokumente** mit
+**Gemeinschaft wechseln** zurück zu einer anderen Gemeinschaft.
+Ihre Dokumentfilter bleiben erhalten.
+
 Scrollen oder wischen Sie, um ausgeblendete Tabs zu erreichen. Verwenden Sie **Pfeil links** und **Pfeil
 rechts** zwischen den Tabs. In Berichten öffnet **Eingabe** oder **Leertaste** das fokussierte
 Dokument.

@@ -9,16 +9,15 @@ export const queryKeys = {
   teams: (accountId?: number) => ['teams', accountId] as const,
   teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {
-    all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
-    list: () => ['notifications', 'list'] as const,
+    lists: ['notifications', 'list'] as const,
+    list: (page = 1, unreadOnly = false) => ['notifications', 'list', page, unreadOnly] as const,
     meteringEmail: (userId: number, zev: string) => ['notifications', 'metering-email', userId, zev] as const,
   },
   public: {
     privacyNotice: () => ['public', 'privacy-notice'] as const,
   },
   auth: {
-    me: () => ['auth', 'me'] as const,
     appSettings: () => ['auth', 'app-settings'] as const,
     installationStatisticsPreview: () => ['auth', 'installation-statistics', 'preview'] as const,
     systemHealth: () => ['auth', 'system-health'] as const,
@@ -45,7 +44,8 @@ export const queryKeys = {
     gridOperators: () => ['zev', 'grid-operators'] as const,
     gridOperatorSuggestions: (postalCode: string) => ['zev', 'grid-operators', 'suggest', postalCode] as const,
     buildingMapTiles: () => ['zev', 'building-map-tiles'] as const,
-    accessForZev: (zevId: string) => ['zev', 'access', zevId] as const,
+    accessRoot: ['zev', 'access'] as const,
+    accessForZev: (zevId: string) => [...queryKeys.zev.accessRoot, zevId] as const,
     access: (zevId: string, includeEnded = false) => [...queryKeys.zev.accessForZev(zevId), includeEnded] as const,
     parties: (zevId: string) => ['zev', 'parties', zevId] as const,
     buildings: (zevId: string) => ['zev', 'buildings', zevId] as const,

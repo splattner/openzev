@@ -16,15 +16,14 @@ import { useToast } from '../lib/toast'
 import { fetchRegistrationEnabled, fetchOAuthProviders, oauthLoginInitiate, register as apiRegister } from '../lib/api/auth'
 import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
-import { meteringAlertDestination, rememberOAuthAlert } from '../lib/meteringAlertLogin'
+import { consumeOAuthDestination, rememberOAuthDestination, signInDestination } from '../lib/signInDestination'
 import { challengeInput } from '../lib/mfaChallenge'
 import { isPasskeySupported, PasskeyCancelledError } from '../lib/webauthn'
 
 export function LoginPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const alertSearch = useLocation().state?.meteringAlert
-    const destination = meteringAlertDestination(alertSearch)
+    const destination = signInDestination(useLocation().state?.destination)
     const { login, completeMfaChallenge, loginWithPasskey, logoutStatus, checkLogout } = useAuth()
     const { pushToast } = useToast()
     const featureFlagsQuery = useQuery({
@@ -114,8 +113,8 @@ export function LoginPage() {
         setError(translated === key ? t('auth.oauth.errors.generic', { code: oauthError }) : translated)
         const next = new URLSearchParams(searchParams)
         next.delete('oauth_error')
-        setSearchParams(next, { replace: true })
-    }, [searchParams, setSearchParams, t])
+        setSearchParams(next, { replace: true, state: { destination: consumeOAuthDestination(destination) } })
+    }, [destination, searchParams, setSearchParams, t])
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -134,7 +133,7 @@ export function LoginPage() {
                 setPendingMfa({ mfaToken: outcome.mfaToken, methods: outcome.methods })
                 return
             }
-            navigate(outcome.user.must_change_password ? '/account' : destination)
+            navigate(outcome.user.must_change_password ? '/account' : destination, { replace: true })
         } catch (err) {
             if (err instanceof SignInProfileError) setProfileFailed(true)
             else setError(requestFailureMessage(err, t) ?? t('auth.invalid'))
@@ -150,7 +149,7 @@ export function LoginPage() {
         setError(null)
         try {
             const user = await completeMfaChallenge(pendingMfa.mfaToken, mfaCode)
-            navigate(user.must_change_password ? '/account' : destination)
+            navigate(user.must_change_password ? '/account' : destination, { replace: true })
         } catch (err) {
             if (err instanceof SignInProfileError) setProfileFailed(true)
             else setError(requestFailureMessage(err, t) ?? t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
@@ -174,7 +173,7 @@ export function LoginPage() {
         setError(null)
         try {
             const user = await loginWithPasskey(email.trim() || undefined)
-            navigate(user.must_change_password ? '/account' : destination)
+            navigate(user.must_change_password ? '/account' : destination, { replace: true })
         } catch (err) {
             // Dismissing the browser prompt is a choice, not an error.
             if (err instanceof SignInProfileError) setProfileFailed(true)
@@ -189,8 +188,8 @@ export function LoginPage() {
         setError(null)
         try {
             const { redirect_url } = await oauthLoginInitiate(providerSlug)
-            rememberOAuthAlert(alertSearch)
-            window.location.assign(redirect_url)
+            rememberOAuthDestination(destination)
+            window.location.replace(redirect_url)
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t('auth.oauth.errors.initFailed'))
             setOauthLoading(null)
@@ -233,7 +232,7 @@ export function LoginPage() {
                         <h1>{t('auth.pageTitle')}</h1>
                         <SignInProfile
                             failed
-                            onLoaded={user => navigate(user.must_change_password ? '/account' : destination)}
+                            onLoaded={user => navigate(user.must_change_password ? '/account' : destination, { replace: true })}
                             onBackToLogin={() => {
                                 cancelMfaChallenge()
                                 setPassword('')
@@ -355,7 +354,7 @@ export function LoginPage() {
                                 onChange={(e) => setPassword(e.target.value)}
                                 required
                             />
-                            <Link to="/forgot-password" className="text-link">{t('auth.forgot.link')}</Link>
+                            <Link to="/forgot-password" replace={destination !== '/'} state={{ destination }} className="text-link">{t('auth.forgot.link')}</Link>
                         </div>
 
                         {error ? <Notice tone="error">{error}</Notice> : null}

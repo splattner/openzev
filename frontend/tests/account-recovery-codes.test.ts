@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AccountProfilePage } from '../src/pages/AccountProfilePage'
-import { renderWithProviders } from './helpers/render'
+import { renderWithDataRouter } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
 it('regenerates the recovery codes only after the page confirms it, then shows the new ones', async () => {
-    const { container } = await renderWithProviders(createElement(AccountProfilePage), cleanups)
+    const { container } = await renderWithDataRouter(createElement(AccountProfilePage), cleanups)
     const securityTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
         .find((tab) => tab.textContent?.includes('security'))
     if (securityTab) await act(async () => securityTab.click())

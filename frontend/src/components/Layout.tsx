@@ -21,6 +21,8 @@ import { useToast } from '../lib/toast'
 import { useRouteFocus } from '../lib/useRouteFocus'
 import pkg from '../../package.json'
 import { IconSvg, PlugIcon } from './IconSvg'
+import { setBackgroundInert } from './dialogInertness'
+import { useTopDialog } from './useDialogBehavior'
 
 // Keep in sync with the mobile shell breakpoint in styles/layout/responsive.css.
 const MOBILE_MEDIA_QUERY = '(max-width: 768px)'
@@ -93,8 +95,10 @@ export function Layout() {
         }
         return window.localStorage.getItem('openzev.sidebarCollapsed') === 'true'
     })
-    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+    const [menuRequested, setMenuRequested] = useState(false)
+    const topDialog = useTopDialog()
     const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY, undefined, { getInitialValueInEffect: false })
+    const isMobileMenuOpen = isMobile && menuRequested && !topDialog
     const [notificationSlot, setNotificationSlot] = useState<HTMLDivElement | null>(null)
     const bellTarget = isMobile ? null : notificationSlot
     const isNavigationCollapsed = isSidebarCollapsed && !isMobile
@@ -102,6 +106,8 @@ export function Layout() {
     const userMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
     const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null)
     const sidebarRef = useRef<HTMLElement | null>(null)
+    const bannerRef = useRef<HTMLDivElement | null>(null)
+    const contentRef = useRef<HTMLDivElement | null>(null)
     const sidebarCollapseButtonRef = useRef<HTMLButtonElement | null>(null)
     const sidebarCloseButtonRef = useRef<HTMLButtonElement | null>(null)
     const wasMobileMenuOpenRef = useRef(false)
@@ -109,13 +115,19 @@ export function Layout() {
     const lastNavigationFocusRef = useRef<HTMLElement | null>(null)
     const mainRef = useRef<HTMLElement | null>(null)
 
-    useRouteFocus(mainRef, isMobile && isMobileMenuOpen)
+    useRouteFocus(mainRef, isMobileMenuOpen)
 
     // While the mobile drawer is open, keep focus inside it and the rest of the shell inert.
     useLayoutEffect(() => {
-        const open = isMobile && isMobileMenuOpen
+        const open = isMobileMenuOpen
+        setBackgroundInert(sidebarRef.current, isMobile && !open)
+        setBackgroundInert(bannerRef.current, open)
+        setBackgroundInert(contentRef.current, open)
         if (open && !wasMobileMenuOpenRef.current) {
             sidebarCloseButtonRef.current?.focus()
+        } else if (topDialog && wasMobileMenuOpenRef.current) {
+            // A blocked navigation opens its confirmation inside the previously inert page.
+            topDialog.focus()
         } else if (!open && wasMobileMenuOpenRef.current && isMobile) {
             // Inerting the drawer can drop focus on <body>. Route focus runs after this effect.
             if (document.activeElement === document.body || sidebarRef.current?.contains(document.activeElement)) {
@@ -123,15 +135,15 @@ export function Layout() {
             }
         }
         wasMobileMenuOpenRef.current = open
-    }, [isMobile, isMobileMenuOpen])
+    }, [isMobile, isMobileMenuOpen, topDialog, isImpersonating, impersonator])
 
     useEffect(() => {
         window.localStorage.setItem('openzev.sidebarCollapsed', String(isSidebarCollapsed))
     }, [isSidebarCollapsed])
 
     useEffect(() => {
-        setIsMobileMenuOpen(false)
-    }, [location.pathname, isMobile])
+        setMenuRequested(false)
+    }, [location.pathname, isMobile, topDialog])
 
     useLayoutEffect(() => {
         const focused = lastNavigationFocusRef.current
@@ -156,11 +168,11 @@ export function Layout() {
     }, [isMobile])
 
     useEffect(() => {
-        if (!isMobile || !isMobileMenuOpen) return
+        if (!isMobileMenuOpen) return
         const previous = document.body.style.overflow
         document.body.style.overflow = 'hidden'
         return () => { document.body.style.overflow = previous }
-    }, [isMobile, isMobileMenuOpen])
+    }, [isMobileMenuOpen])
 
     useEffect(() => {
         if (isUserMenuOpen) {
@@ -179,7 +191,7 @@ export function Layout() {
             if (event.key === 'Escape') {
                 if (!isMobileMenuOpen && isUserMenuOpen) userMenuTriggerRef.current?.focus()
                 setIsUserMenuOpen(false)
-                setIsMobileMenuOpen(false)
+                setMenuRequested(false)
             }
         }
 
@@ -236,14 +248,14 @@ export function Layout() {
                 onClick={(event) => {
                     event.preventDefault()
                     // The page behind an open drawer is inert until the close has rendered.
-                    flushSync(() => setIsMobileMenuOpen(false))
+                    flushSync(() => setMenuRequested(false))
                     mainRef.current?.focus()
                 }}
             >
                 {t('nav.skipToContent')}
             </a>
             {isImpersonating && impersonator && (
-                <div className="impersonation-banner" role="status" inert={isMobile && isMobileMenuOpen}>
+                <div className="impersonation-banner" role="status" ref={bannerRef}>
                     <span title={impersonationLabel}>
                         {impersonationLabel}
                     </span>
@@ -272,15 +284,14 @@ export function Layout() {
             )}
             <div
                 className={`sidebar-overlay${isMobileMenuOpen ? ' visible' : ''}`}
-                onClick={() => setIsMobileMenuOpen(false)}
+                onClick={() => setMenuRequested(false)}
             />
             <aside
                 ref={sidebarRef}
                 id="app-sidebar"
-                inert={isMobile && !isMobileMenuOpen}
-                role={isMobile && isMobileMenuOpen ? 'dialog' : undefined}
-                aria-modal={isMobile && isMobileMenuOpen ? true : undefined}
-                aria-label={isMobile && isMobileMenuOpen ? t('nav.menu') : undefined}
+                role={isMobileMenuOpen ? 'dialog' : undefined}
+                aria-modal={isMobileMenuOpen || undefined}
+                aria-label={isMobileMenuOpen ? t('nav.menu') : undefined}
                 className={`sidebar${isMobileMenuOpen ? ' mobile-open' : ''}`}
             >
                 {/* Persistent scope context (replaces switcher on platform routes). */}
@@ -308,7 +319,7 @@ export function Layout() {
                             ref={sidebarCloseButtonRef}
                             type="button"
                             className="mobile-sidebar-close"
-                            onClick={() => setIsMobileMenuOpen(false)}
+                            onClick={() => setMenuRequested(false)}
                             aria-label={t('common.close')}
                         >
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -478,14 +489,14 @@ export function Layout() {
                 </div>
             </aside>
 
-            <div className="content" inert={isMobile && isMobileMenuOpen}>
+            <div className="content" ref={contentRef}>
                 <header className="top-nav" hidden={bellTarget !== null}>
                     <div className="mobile-bar">
                         <button
                             ref={mobileMenuButtonRef}
                             type="button"
                             className="mobile-menu-button"
-                            onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+                            onClick={() => setMenuRequested((prev) => !prev)}
                             aria-label={t('nav.menu')}
                             aria-expanded={isMobileMenuOpen}
                             aria-controls="app-sidebar"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isKnownNotificationType, notificationLink, notificationText } from '../src/lib/notifications'
-import { consumeOAuthAlert, meteringAlertDestination, rememberOAuthAlert } from '../src/lib/meteringAlertLogin'
+import { consumeOAuthDestination, rememberOAuthDestination, signInDestination } from '../src/lib/signInDestination'
 import type { AppSettings, Notification } from '../src/types/api'
 
 function make(overrides: Partial<Notification> = {}): Notification {
@@ -49,8 +49,22 @@ describe('notificationLink', () => {
 
     it('maps the other targets', () => {
         expect(notificationLink(make({ type: 'metering.data', target_type: 'metering_point' }))).toBe('/me/metering-points')
-        expect(notificationLink(make({ type: 'import.failed', audience: 'manager', target_type: 'import_log' }))).toBe('/metering/imports')
-        expect(notificationLink(make({ type: 'invoices.generated', audience: 'manager', target_type: 'period' }))).toBe('/billing/invoices')
+    })
+
+    it.each(['import.failed', 'import.finished'])('links %s to its own import and community', type => {
+        const item = make({ type, audience: 'manager', target_type: 'import_log', target_id: 'log-2', payload: { import_log_id: 'log-2' } })
+        expect(notificationLink(item)).toBe('/metering/imports?zev=z1&import=log-2')
+        expect(notificationLink({ ...item, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...item, target_id: 'unrelated' })).toBeNull()
+    })
+
+    it.each(['invoices.generated', 'invoices.generation_failed'])('links %s to the original invoice dates', type => {
+        const item = make({ type, audience: 'manager', target_type: 'period',
+            payload: { period_start: '2026-01-01', period_end: '2026-03-31' } })
+        expect(notificationLink(item)).toBe('/billing/invoices?zev=z1&period_start=2026-01-01&period_end=2026-03-31')
+        expect(notificationLink({ ...item, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...item, type: 'import.finished' })).toBeNull()
+        expect(notificationLink({ ...item, payload: { ...item.payload, period_end: '2026-02-30' } })).toBeNull()
     })
 
     it('has no link for a type or target this build does not know', () => {
@@ -84,11 +98,24 @@ describe('notificationText', () => {
     })
 })
 
-it('keeps a Data Quality link through one OAuth redirect and rejects unrelated destinations', () => {
-    const search = '?zev=z1&period_start=2026-01-01&period_end=2026-01-02'
-    expect(meteringAlertDestination('https://other.example/')).toBe('/')
-    expect(meteringAlertDestination('https://other.example/?zev=z1')).toBe('/')
-    rememberOAuthAlert(search)
-    expect(consumeOAuthAlert()).toBe(`/metering/quality${search}`)
-    expect(consumeOAuthAlert()).toBe('/')
-})
+it.each(['/me/documents', '/account?tab=teams', '/metering/quality?zev=z1&period_start=2026-01-01&period_end=2026-01-02'])(
+    'keeps only the allowed fields of %s through one OAuth redirect', path => {
+        rememberOAuthDestination(path + (path.includes('?') ? '&' : '?') + 'next=https://example.com')
+        expect(consumeOAuthDestination()).toBe(path)
+        expect(consumeOAuthDestination()).toBe('/')
+    },
+)
+
+it.each([
+    '/account?tab=teams?tab=security', '/account?tab=teams&tab=security',
+    '/metering/quality?zev=z1&zev=z2&period_start=2026-01-01&period_end=2026-01-02',
+    '/metering/quality?zev=z1&period_start=2026-01-01&period_end=2026-01-02&period_end=2026-01-03',
+    'https://example.com/me/documents', '//example.com', '/account?tab=security', '/admin', '/metering/quality?zev=z1', '/me/documents/../admin',
+])(
+    'ignores unrecognised navigation and storage values %s', value => {
+        expect(signInDestination(value)).toBe('/')
+        sessionStorage.setItem('openzev.oauth.destination', value)
+        expect(consumeOAuthDestination()).toBe('/')
+        expect(sessionStorage.getItem('openzev.oauth.destination')).toBeNull()
+    },
+)

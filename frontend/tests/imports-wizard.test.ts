@@ -378,6 +378,14 @@ describe('ImportsPage wizard gating', () => {
         expect(location.hash).toBe('')
     })
 
+    it('keeps a bell link scoped even when another readable community has the requested log', async () => {
+        importLogsData = [logRow({ id: 'log-8', zev: 'zev-2' })]
+        renderPage()
+        await act(async () => navigate('/metering/imports?import=log-8', { state: { notificationScope: { zev: '42', path: '/metering/imports?import=log-8' } } }))
+        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(container.textContent).toContain('pages.imports.requestedImportMissing')
+    })
+
     it('opens a linked import from another community the caller can read', async () => {
         // The header filter stays on zev-1; the API history already limits the
         // rows to communities this account can read, so the link still opens.

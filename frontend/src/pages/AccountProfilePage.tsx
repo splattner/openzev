@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { canResumeSignup } from '../lib/communityAccess'
 import { useQueryClient } from '@tanstack/react-query'
@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth'
 import { useToast } from '../lib/toast'
 import { queryKeys } from '../lib/api/queryKeys'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
+import { DraftNavigationContext, useDraftConfirm, useDraftNavigationScope } from '../components/useDraftGuard'
 import { ACCOUNT_TABS, resolveAccountTab, type AccountTab } from '../features/account/accountTabs'
 import { TeamsSection } from '../features/account/TeamsSection'
 import { TokensSection } from '../features/account/TokensSection'
@@ -35,6 +36,15 @@ export function AccountProfilePage() {
     const queryClient = useQueryClient()
     const oauthHandled = useRef(false)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
+
+    const [nameDraft, setNameDraft] = useState({ dirty: false, saving: false })
+    const bypass = useRef(false)
+    const draft = useDraftConfirm({ ...nameDraft, confirm, bypass })
+    const register = useDraftNavigationScope({
+        shouldBlock: ({ currentLocation, nextLocation }) =>
+            currentLocation.pathname !== nextLocation.pathname && !bypass.current && draft.isActive(),
+        ask: draft.ask,
+    })
 
     const activeTab = resolveAccountTab(searchParams)
 
@@ -73,7 +83,7 @@ export function AccountProfilePage() {
         updateParams(params => params.set('tab', tab), { replace: false })
     }
 
-    return (
+    const content = (
         <div className="page-stack">
             <PageHeader title={t('account.title')} description={t('account.titleDescription')}
                 actions={canResumeSignup(user) && (
@@ -103,7 +113,7 @@ export function AccountProfilePage() {
 
                 <AppTabs.Panel value="profile">
                     <div style={{ maxWidth: '520px' }}>
-                        <ProfileCard />
+                        <ProfileCard key={user?.id} onDraft={setNameDraft} />
                     </div>
                 </AppTabs.Panel>
 
@@ -208,4 +218,5 @@ export function AccountProfilePage() {
             )}
         </div>
     )
+    return <DraftNavigationContext.Provider value={register}>{content}</DraftNavigationContext.Provider>
 }

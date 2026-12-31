@@ -353,6 +353,9 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
   Credit notes identify the corrected invoice, amount, remaining credit,
   status and applications. `documentStanding` gives withdrawal precedence
   over invoice cancellation, then supersession.
+- When a former participation is selected, **Switch community** in the header
+  lets the user return to another available role even with no deliveries.
+  It leaves the cross-community list and its filters intact.
 - The toolbar starts with the community selector when the account has participations
   in several communities. The year selector follows when the filtered documents
   span several years. Kind tabs come last.

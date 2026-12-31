@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { resolveAccountTab } from '../src/features/account/accountTabs'
@@ -81,7 +81,7 @@ async function render(url: string) {
     await act(async () => root.render(
         createElement(QueryClientProvider, { client },
             createElement(MantineProvider, null,
-                createElement(MemoryRouter, { initialEntries: [url] }, createElement(RoutedPage)))),
+                createElement(RouterProvider, { router: createMemoryRouter([{ path: '*', Component: RoutedPage }], { initialEntries: [url] }) }))),
     ))
     return container
 }

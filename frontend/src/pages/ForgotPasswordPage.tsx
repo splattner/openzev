@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { requestPasswordReset } from '../lib/api/auth'
@@ -9,6 +9,7 @@ import { Notice } from '../components/Notice'
 /** Keep the success message neutral so it never confirms whether an account exists. */
 export function ForgotPasswordPage() {
     const { t } = useTranslation()
+    const { state } = useLocation()
     const [email, setEmail] = useState('')
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
@@ -56,7 +57,7 @@ export function ForgotPasswordPage() {
                         </button>
                     </>
                 )}
-                <Link to="/login" className="button button-outline">
+                <Link to="/login" replace state={state} className="button button-outline">
                     {t('auth.forgot.back')}
                 </Link>
             </form>

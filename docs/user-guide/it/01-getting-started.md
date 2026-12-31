@@ -1106,6 +1106,10 @@ la comunità attiva. **Consultazione (sola lettura)** indica un accesso limitato
 [campanella delle notifiche](22-notifications.md) si trova a destra, sul telefono nella barra
 superiore.
 
+Al termine di una partecipazione, in **I miei documenti** selezioni
+**Cambia comunità** per tornare a un’altra comunità. I filtri dei documenti
+restano invariati.
+
 Per vedere le schede nascoste faccia scorrere la barra delle schede. Con le frecce **Sinistra** e
 **Destra** può spostare il focus della tastiera da una scheda all’altra. In **Rapporti** prema
 **Invio** o la **barra spaziatrice** per aprire il documento su cui si trova il focus.

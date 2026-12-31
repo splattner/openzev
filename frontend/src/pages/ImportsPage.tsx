@@ -171,10 +171,10 @@ export function ImportsContent() {
 
     const { searchParams, updateParams } = usePageNavigation()
     const requestedImportId = searchParams.get('import')
-    const { hash } = useLocation()
-    // Resolve against all accessible logs, not the selected community.
-    const requestedLog = data?.find((log) => log.id === requestedImportId)
-    const protocolLog = requestedLog ?? null
+    const { hash, pathname, search, state } = useLocation()
+    // Invoice correction links can span communities. A bell link names a specific source.
+    const history = state?.notificationScope?.path === pathname + search ? importLogs : data
+    const protocolLog = history?.find(log => log.id === requestedImportId) ?? null
     const requestedImportMissing = !!requestedImportId && !!data && !protocolLog && !isFetching
     const linkedProtocol = !!protocolLog && hash === '#correction-history'
     const correctionPeriod = billingRangeFromParams(searchParams.get('change_from'), searchParams.get('change_to'))

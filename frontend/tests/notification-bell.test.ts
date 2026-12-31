@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async importOriginal => ({
+    ...await importOriginal<typeof import('react-i18next')>(),
     useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options?.count !== undefined ? `${key}:${options.count}` : key) }),
 }))
 
@@ -32,7 +33,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 function note(overrides: Partial<Notification> = {}): Notification {
     return {
         id: 'n1', type: 'import.failed', audience: 'manager', zev: 'z1', zev_name: 'ZEV One',
-        payload: { rows_skipped: 3, issues: 1 }, target_type: 'import_log', target_id: 'log-1',
+        payload: { import_log_id: 'log-1', rows_skipped: 3, issues: 1 }, target_type: 'import_log', target_id: 'log-1',
         created_at: '2026-03-01T10:00:00Z', read_at: null, ...overrides,
     }
 }
@@ -93,6 +94,26 @@ describe('NotificationBell', () => {
         await waitForCondition(() => container.querySelector('.notification-panel-empty')?.textContent === 'notifications.empty', 'empty state')
         expect(container.querySelector('.notification-panel-empty')!.textContent).toBe('notifications.empty')
         expect(container.querySelector('.notification-panel-header button')).toBeNull()
+    })
+
+    it.each(['empty', 'forbidden', 'offline', 'populated'])('polls only a populated, healthy page (%s)', async state => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+        try {
+            const fetch = vi.mocked(api.fetchNotifications)
+            if (state === 'forbidden') fetch.mockRejectedValue({ isAxiosError: true, response: { status: 403 } })
+            if (state === 'offline') fetch.mockRejectedValue(new Error('offline'))
+            if (state === 'populated') fetch.mockResolvedValue({ count: 1, next: null, previous: null, results: [note()] })
+            await mount()
+            await act(async () => trigger().click())
+            await waitForCondition(() => !!container.querySelector('.notification-item, [role=alert], .notification-panel-empty:not([role])'), 'loaded panel')
+            const retry = container.querySelector<HTMLButtonElement>('[role=alert] button')
+            retry?.focus()
+            await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+            expect(fetch).toHaveBeenCalledTimes(state === 'populated' ? 2 : 1)
+            if (retry) expect(document.activeElement).toBe(retry)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it('keeps read notifications with unknown targets out of the tab order', async () => {
@@ -203,7 +224,70 @@ describe('NotificationBell', () => {
         expect(document.activeElement).toBe(container.querySelector('.notification-panel-header h2'))
     })
 
-    it('names the community only when the list spans more than one', async () => {
+    it('can reach older unread rows by page or by filter and starts on the newest page on reopen', async () => {
+        const older = note({ id: 'older' })
+        const recent = Array.from({ length: 20 }, (_, index) => note({ id: String(index), read_at: '2026-03-02T00:00:00Z' }))
+        vi.mocked(api.fetchUnreadNotificationCount).mockResolvedValue(1)
+        vi.mocked(api.fetchNotifications).mockImplementation(async params => params?.unread
+            ? { count: 1, results: [older], next: null, previous: null }
+            : params?.page === 2
+                ? { count: 21, results: [older], next: null, previous: '?page=1' }
+                : { count: 21, results: recent, next: '?page=2', previous: null })
+        await mount()
+        await act(async () => trigger().click())
+        const next = () => container.querySelector<HTMLButtonElement>('[aria-label="common.pagination.next"]')
+        await waitForCondition(() => !!next(), 'older page available')
+        expect(container.querySelector('.is-unread')).toBeNull()
+        await act(async () => next()!.click())
+        await waitForCondition(() => !!container.querySelector('.is-unread'), 'older unread row')
+        expect(document.activeElement).toBe(container.querySelector('.notification-panel h2'))
+        await act(async () => container.querySelector<HTMLInputElement>('.notification-filter input')!.click())
+        await waitForCondition(() => !!container.querySelector('.is-unread') && !next(), 'unread filter')
+        expect(api.fetchNotifications).toHaveBeenLastCalledWith({ page: undefined, unread: true })
+        await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+        await act(async () => trigger().click())
+        await waitForCondition(() => container.querySelectorAll('.notification-item').length === 20, 'newest page')
+        expect(container.querySelector<HTMLInputElement>('.notification-filter input')!.checked).toBe(false)
+    })
+
+    it('offers retry after an older page fails, retaining focus', async () => {
+        vi.mocked(api.fetchNotifications)
+            .mockResolvedValueOnce({ count: 21, results: [note()], next: '?page=2', previous: null })
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValueOnce({ count: 21, results: [note({ id: 'older' })], next: null, previous: '?page=1' })
+        await mount()
+        await act(async () => trigger().click())
+        const next = () => container.querySelector<HTMLButtonElement>('[aria-label="common.pagination.next"]')
+        await waitForCondition(() => !!next(), 'next')
+        await act(async () => next()!.click())
+        await waitForCondition(() => !!container.querySelector('[role=alert] button'), 'retry')
+        await act(async () => container.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+        await waitForCondition(() => !!container.querySelector('.notification-item'), 'recovered page')
+        expect(api.fetchNotifications).toHaveBeenLastCalledWith({ page: 2, unread: undefined })
+        expect(document.activeElement).toBe(container.querySelector('.notification-panel h2'))
+    })
+
+    it('retains controls during page turns and returns to page one when a page vanishes', async () => {
+        const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.fetchNotifications>>>()
+        vi.mocked(api.fetchNotifications)
+            .mockResolvedValueOnce({ count: 21, results: [note()], next: '?page=2', previous: null })
+            .mockReturnValueOnce(pending.promise)
+            .mockResolvedValueOnce({ count: 1, results: [note()], next: null, previous: null })
+        await mount()
+        await act(async () => trigger().click())
+        const next = () => container.querySelector<HTMLButtonElement>('[aria-label="common.pagination.next"]')
+        await waitForCondition(() => !!next(), 'next')
+        await act(async () => next()!.click())
+        expect(next()).not.toBeNull()
+        expect(container.querySelector('.notification-filter')).not.toBeNull()
+        expect(container.querySelector('.notification-item')).toBeNull()
+        await act(async () => pending.reject({ isAxiosError: true, response: { status: 404 } }))
+        await waitForCondition(() => !!container.querySelector('.notification-item') && !next(), 'first page')
+        expect(container.querySelector('[role=alert]')).toBeNull()
+        expect(document.activeElement).toBe(container.querySelector('.notification-panel h2'))
+    })
+
+    it('names the community when the list spans more than one', async () => {
         vi.mocked(api.fetchNotifications).mockResolvedValue({
             count: 2, next: null, previous: null,
             results: [note(), note({ id: 'n2', zev: 'z2', zev_name: 'ZEV Two' })],
@@ -212,6 +296,93 @@ describe('NotificationBell', () => {
         await act(async () => trigger().click())
         await waitForCondition(() => container.querySelectorAll('.notification-item').length === 2, 'items')
         expect(container.textContent).toContain('ZEV Two')
+    })
+
+    it('keeps focus inside the panel when polling replaces a focused row or page input', async () => {
+        const unknown = note({ type: 'future.type' })
+        const initial = { count: 41, results: [unknown], next: '?page=2', previous: null }
+        vi.mocked(api.fetchNotifications).mockResolvedValue(initial)
+        await mount()
+        await act(async () => trigger().click())
+        await waitForCondition(() => !!container.querySelector('button.notification-item'), 'unread row')
+        const heading = container.querySelector('.notification-panel h2')
+        const read = { ...initial, results: [{ ...unknown, read_at: '2026-03-03T12:00:00Z' }] }
+        container.querySelector<HTMLElement>('.notification-item')!.focus()
+        await act(async () => { client.setQueryData(queryKeys.notifications.list(), read) })
+        await waitForCondition(() => !!container.querySelector('div.notification-item'), 'static row')
+        expect(document.activeElement).toBe(heading)
+        container.querySelector<HTMLInputElement>('.notification-pages input')!.focus()
+        await act(async () => { client.setQueryData(queryKeys.notifications.list(), { ...read, count: 40 }) })
+        await waitForCondition(() => !container.querySelector('.notification-pages input'), 'two-page controls')
+        expect(document.activeElement).toBe(heading)
+    })
+
+    it('discards an unavailable page through an offline retry and restores focus during refetch', async () => {
+        const page = { count: 21, results: [note()], next: null, previous: '?page=1' }
+        vi.mocked(api.fetchNotifications)
+            .mockResolvedValueOnce({ ...page, next: '?page=2', previous: null })
+            .mockResolvedValueOnce(page)
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+        await mount()
+        await act(async () => trigger().click())
+        const next = () => container.querySelector<HTMLButtonElement>('[aria-label="common.pagination.next"]')
+        await waitForCondition(() => !!next(), 'next page')
+        await act(async () => next()!.click())
+        await waitForCondition(() => !!next()?.disabled, 'cached page two')
+        const refresh = () => client.refetchQueries({ queryKey: queryKeys.notifications.list(2) })
+        await act(refresh)
+        await waitForCondition(() => !!container.querySelector('[role=alert] button'), 'unavailable page')
+        expect(container.querySelector('.notification-item')).toBeNull()
+        container.querySelector<HTMLButtonElement>('[role=alert] button')!.focus()
+        const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.fetchNotifications>>>()
+        vi.mocked(api.fetchNotifications).mockReturnValueOnce(pending.promise)
+        let request!: Promise<void>
+        await act(async () => { request = refresh() })
+        await waitForCondition(() => !!container.querySelector('[role=status]'), 'refreshing')
+        expect(document.activeElement).toBe(container.querySelector('.notification-panel h2'))
+        await act(async () => {
+            pending.reject(new Error('offline'))
+            await request
+        })
+        await waitForCondition(() => !!container.querySelector('[role=alert] button'), 'offline')
+        expect(container.querySelector('.notification-item')).toBeNull()
+    })
+
+    it('preserves the filter on mark-all failure and retires unfinished list requests on success', async () => {
+        const unreadPage = { count: 21, results: [note()], next: '?page=2', previous: null }
+        const empty = { count: 0, results: [], next: null, previous: null }
+        vi.mocked(api.fetchUnreadNotificationCount).mockResolvedValue(21)
+        vi.mocked(api.fetchNotifications).mockResolvedValue(unreadPage)
+        vi.mocked(api.markAllNotificationsRead).mockRejectedValueOnce(new Error('offline'))
+        await mount()
+        await act(async () => trigger().click())
+        const filter = () => container.querySelector<HTMLInputElement>('.notification-filter input')
+        const mark = () => container.querySelector<HTMLButtonElement>('.notification-panel-header button')!
+        await waitForCondition(() => !!filter() && !!mark(), 'filter')
+        await act(async () => filter()!.click())
+        await waitForCondition(() => !!container.querySelector('.notification-item'), 'unread only')
+        await act(async () => mark().click())
+        await waitForCondition(() => !!container.querySelector('[role=alert]'), 'mark-all failure')
+        expect(filter()?.checked).toBe(true)
+
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="common.pagination.next"]')!.click())
+        await waitForCondition(() => !!container.querySelector('.notification-item'), 'second unread page')
+        const pending = Promise.withResolvers<typeof unreadPage>()
+        const queryKey = queryKeys.notifications.list()
+        client.removeQueries({ queryKey })
+        const olderRequest = client.prefetchQuery({ queryKey, queryFn: () => pending.promise })
+        vi.mocked(api.fetchUnreadNotificationCount).mockResolvedValue(0)
+        vi.mocked(api.fetchNotifications).mockClear().mockResolvedValue(empty)
+        await act(async () => mark().click())
+        await waitForCondition(() => container.textContent?.includes('notifications.empty') === true, 'all read')
+        await act(async () => {
+            pending.resolve(unreadPage)
+            await olderRequest
+        })
+        expect(client.getQueryData(queryKey)).toEqual(empty)
+        expect(vi.mocked(api.fetchNotifications).mock.calls).toEqual([[{ page: undefined, unread: undefined }]])
+        expect(container.querySelector('.notification-item')).toBeNull()
+        expect(filter()).toBeNull()
     })
 
     it('closes on Escape and returns focus to the bell', async () => {

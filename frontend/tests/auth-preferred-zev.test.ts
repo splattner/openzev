@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client'
 import MockAdapter from 'axios-mock-adapter'
 import { api } from '../src/lib/api/client'
 import { act, createElement, useEffect } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '../src/lib/auth'
@@ -10,6 +10,7 @@ import { AppSettingsProvider, useAppSettings } from '../src/lib/appSettings'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { LoginResult } from '../src/lib/api/auth'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
+import { getPasskey, PasskeyCancelledError } from '../src/lib/webauthn'
 import type { User } from '../src/types/api'
 import { Layout } from '../src/components/Layout'
 import { ProtectedRoute } from '../src/components/ProtectedRoute'
@@ -24,6 +25,7 @@ const apiAuth = vi.hoisted(() => ({
     oauthTokenExchange: vi.fn(),
     impersonateParticipant: vi.fn(),
     login: vi.fn(),
+    passkeyAuthenticateBegin: vi.fn(),
     logout: vi.fn(),
     stopImpersonation: vi.fn(),
     updateProfile: vi.fn(),
@@ -35,9 +37,15 @@ vi.mock('../src/lib/api/auth', () => ({
     oauthTokenExchange: apiAuth.oauthTokenExchange,
     impersonateParticipant: apiAuth.impersonateParticipant,
     login: apiAuth.login,
+    passkeyAuthenticateBegin: apiAuth.passkeyAuthenticateBegin,
     logout: apiAuth.logout,
     stopImpersonation: apiAuth.stopImpersonation,
     updateProfile: apiAuth.updateProfile,
+}))
+
+vi.mock('../src/lib/webauthn', async importOriginal => ({
+    ...await importOriginal<typeof import('../src/lib/webauthn')>(),
+    getPasskey: vi.fn(),
 }))
 
 const baseUser = (preferredZev: string | null): User => ({
@@ -62,7 +70,7 @@ const adminUser: User = {
     preferred_zev: null,
 }
 
-describe('AuthProvider.updatePreferredZev serialization', () => {
+describe('AuthProvider profile and preference saves', () => {
     let container: HTMLDivElement
     let root: ReturnType<typeof createRoot>
 
@@ -142,6 +150,88 @@ describe('AuthProvider.updatePreferredZev serialization', () => {
         } finally {
             mock.restore()
         }
+    })
+
+    it('merges only saved names into this session, including during an older refresh', async () => {
+        const client = new QueryClient()
+        const latest = renderProvider(client)
+        await flush()
+        client.setQueryData(queryKeys.auth.users(), [])
+        const refresh = Promise.withResolvers<User>()
+        apiAuth.fetchMe.mockReturnValueOnce(refresh.promise)
+        const pending = latest.current!.refreshUser()
+        const name = { first_name: 'Alex', last_name: 'Meier' }
+        apiAuth.updateProfile.mockResolvedValue({ ...adminUser, id: 1, ...name })
+        await act(async () => { expect(await latest.current!.saveProfileName(name)).toBe(true) })
+        expect(apiAuth.updateProfile).toHaveBeenCalledWith(name)
+        expect(latest.current!.user).toEqual({ ...baseUser(null), ...name })
+        expect(client.getQueryState(queryKeys.auth.users())?.isInvalidated).toBe(true)
+        await act(async () => {
+            refresh.resolve(baseUser('new-preference'))
+            expect(await pending).toEqual({ ...baseUser('new-preference'), ...name })
+        })
+        expect(latest.current!.user).toEqual({ ...baseUser('new-preference'), ...name })
+    })
+
+    it('replaces an in-flight first account list read after saving', async () => {
+        const client = new QueryClient()
+        const latest = renderProvider(client)
+        await flush()
+        const stale = Promise.withResolvers<User[]>()
+        const saved = { ...baseUser(null), first_name: 'Alex' }
+        const queryFn = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue([saved])
+        const accounts = new QueryObserver(client, { queryKey: queryKeys.auth.users(), queryFn })
+        const unsubscribe = accounts.subscribe(() => undefined)
+        apiAuth.updateProfile.mockResolvedValue(saved)
+        await act(async () => { await latest.current!.saveProfileName({ first_name: saved.first_name }) })
+        stale.resolve([baseUser(null)])
+        await flush()
+        expect(queryFn).toHaveBeenCalledTimes(2)
+        expect(accounts.getCurrentResult().data).toEqual([saved])
+        unsubscribe()
+    })
+
+    it('ignores outgoing profile saves after signing back in, even as the same user', async () => {
+        const client = new QueryClient()
+        const latest = renderProvider(client)
+        await flush()
+        const response = Promise.withResolvers<User>()
+        apiAuth.updateProfile.mockReturnValueOnce(response.promise)
+        const previous = latest.current!
+        const name = { first_name: 'Late', last_name: 'Edit' }
+        const pending = previous.saveProfileName(name)
+        await act(async () => { await previous.login('owner1@example.com', 'password') })
+        await act(async () => {
+            response.resolve({ ...baseUser(null), ...name })
+            expect(await pending).toBe(false)
+            expect(await previous.saveProfileName(name)).toBe(false)
+        })
+        expect(apiAuth.updateProfile).toHaveBeenCalledTimes(1)
+        expect(latest.current!.user).toEqual(baseUser(null))
+    })
+
+    it('keeps profile saves working when the current user dismisses passkey sign-in', async () => {
+        const latest = renderProvider()
+        await flush()
+        apiAuth.passkeyAuthenticateBegin.mockResolvedValueOnce({})
+        vi.mocked(getPasskey).mockRejectedValueOnce(new PasskeyCancelledError())
+        await act(async () => {
+            await expect(latest.current!.loginWithPasskey()).rejects.toBeInstanceOf(PasskeyCancelledError)
+        })
+        const name = { first_name: 'Alex' }
+        apiAuth.updateProfile.mockResolvedValueOnce({ ...baseUser(null), ...name })
+        await act(async () => { expect(await latest.current!.saveProfileName(name)).toBe(true) })
+        expect(latest.current?.user?.first_name).toBe(name.first_name)
+    })
+
+    it('does not leave a retired identity in the shell when a new login fails', async () => {
+        const latest = renderProvider()
+        await flush()
+        apiAuth.login.mockRejectedValueOnce(new Error('Refused'))
+        await act(async () => {
+            await expect(latest.current!.login('other@example.com', 'wrong')).rejects.toThrow('Refused')
+        })
+        expect(latest.current?.user).toBeNull()
     })
 
     it('persists rapid selections in order so the latest choice wins', async () => {
@@ -542,7 +632,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(apiAuth.logout).not.toHaveBeenCalled()
     })
 
-    it('keeps the impersonation after a network error until a subsequent refresh rejects it', async () => {
+    it('enables fresh saves after verifying the session when stopping fails with a network error', async () => {
         const participant = { ...baseUser(null), impersonated_by: adminUser }
         apiAuth.fetchMe.mockResolvedValue(participant)
         const error = new Error('Network unavailable')
@@ -551,14 +641,17 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         await flush()
         const previousSession = latest.current!.isCurrentSession
 
-        await act(async () => {
-            await expect(latest.current!.stopImpersonation()).rejects.toEqual(error)
-        })
-
+        const previous = latest.current!
+        await act(async () => { await expect(previous.stopImpersonation()).rejects.toEqual(error) })
         expect(latest.current?.user).toEqual(participant)
         expect(previousSession()).toBe(false)
         expect(latest.current!.isCurrentSession()).toBe(true)
-        expect(apiAuth.fetchMe).toHaveBeenCalledTimes(1)
+        expect(apiAuth.fetchMe).toHaveBeenCalledTimes(2)
+        expect(apiAuth.logout).not.toHaveBeenCalled()
+        expect(await previous.saveProfileName({ first_name: 'Old' })).toBe(false)
+        apiAuth.updateProfile.mockResolvedValue({ ...participant, first_name: 'Alex' })
+        await act(async () => { expect(await latest.current!.saveProfileName({ first_name: 'Alex' })).toBe(true) })
+        expect(latest.current?.user?.first_name).toBe('Alex')
         queryClient.setQueryData(['private'], 'participant')
         const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
         try {
@@ -575,6 +668,18 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         }
         expect(latest.current?.user).toBeNull()
         expect(queryClient.getQueryData(['private'])).toBeUndefined()
+        expect(apiAuth.logout).not.toHaveBeenCalled()
+    })
+
+    it('clears the local identity if a failed stop cannot be verified', async () => {
+        apiAuth.fetchMe.mockResolvedValueOnce({ ...baseUser(null), impersonated_by: adminUser })
+        const error = new Error('Network unavailable')
+        apiAuth.stopImpersonation.mockRejectedValue(error)
+        const latest = renderProvider()
+        await flush()
+        apiAuth.fetchMe.mockRejectedValueOnce(error)
+        await act(async () => { await expect(latest.current!.stopImpersonation()).rejects.toEqual(error) })
+        expect(latest.current?.user).toBeNull()
         expect(apiAuth.logout).not.toHaveBeenCalled()
     })
 

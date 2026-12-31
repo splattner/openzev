@@ -1,10 +1,10 @@
 import { Children, Suspense, isValidElement, lazy as reactLazy, type ComponentType, type ReactNode } from 'react'
-import { Outlet, Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
+import { Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { LinkEntry } from './LinkEntry'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
-import { MeteringAlertScope } from './MeteringAlertScope'
+import { CommunityLinkScope } from './CommunityLinkScope'
 import { ProtectedRoute } from './ProtectedRoute'
 import { AliasNavigate, InvoiceDetailAlias, MeteringDataAlias } from './RouteAliases'
 import { PageSkeleton } from './PageSkeleton'
@@ -73,11 +73,6 @@ function CommunityRoot({ children }: { children: ReactNode }) {
   )
 }
 
-function SignInRoute() {
-  const { isLoading } = useAuth()
-  return isLoading ? <AuthRouteFallback /> : <Outlet />
-}
-
 const appRoutes = (
       <>
         <Route path="/login" element={<LoginPage />} />
@@ -88,9 +83,7 @@ const appRoutes = (
         {/* Password recovery: public, the emailed token is the authority. */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<LinkEntry field="token"><ResetPasswordPage /></LinkEntry>} />
-        <Route element={<SignInRoute />}>
-          <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
-        </Route>
+        <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
         {/* Public (QR on invoice): no session, no app chrome. */}
         <Route path="/i/:prefix" element={<LinkEntry field="s"><PublicInvoicePage /></LinkEntry>} />
         <Route path="/signin/:token?" element={<LinkEntry field="token"><MagicSignInPage /></LinkEntry>} />
@@ -102,11 +95,11 @@ const appRoutes = (
             <ProtectedRoute allowUnlinked>
               <CommunityRoot>
                 <Suspense fallback={<PageSkeleton variant="page" />}>
-                  <MeteringAlertScope>
+                  <CommunityLinkScope>
                     <ProtectedRoute>
                       <Layout />
                     </ProtectedRoute>
-                  </MeteringAlertScope>
+                  </CommunityLinkScope>
                 </Suspense>
               </CommunityRoot>
             </ProtectedRoute>

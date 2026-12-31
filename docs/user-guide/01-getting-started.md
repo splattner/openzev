@@ -1100,6 +1100,9 @@ A check mark identifies the current community. **Viewer (read only)** indicates 
 access. The [notification bell](22-notifications.md) appears on the right
 or in the top bar on phones.
 
+After a participation ends, use **Switch community** on **My documents**
+to return to another community. Your document filters stay the same.
+
 Scroll or swipe to reveal hidden tabs. Use **Left** and **Right** between
 tabs. In Reports, **Enter** or **Space** opens the focused document.
 
