@@ -108,7 +108,8 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(finish(self.client, challenge, codes[0]).status_code, 200)
         self.assertEqual(self.client.get(USERS).status_code, 200)
         self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 200)
-        self.assertEqual(self.client.post(ME + "sessions/revoke/").status_code, 200)
+        proof = self.client.post(ME + "sessions/inspect/", {"password": "pass1234"}).data["proof"]
+        self.assertEqual(self.client.post(ME + "sessions/revoke/", {"proof": proof}).status_code, 200)
         self.assertEqual(self.client.get(USERS).status_code, 200)
         self.assertEqual(self.client.delete(TOTP).status_code, 409)
         self.assertEqual(finish(self.client, login(self.client, self.admin), codes[0]).status_code, 400)
@@ -120,6 +121,13 @@ class PrivilegedMfaTests(TestCase):
         AppSettings.objects.update(mfa_required=True, mfa_grace_period_days=0)
         login(self.client, self.admin)
         until = AccessToken(self.client.cookies[ACCESS_COOKIE].value)[MFA_SETUP_CLAIM]
+        session = self.admin.browser_sessions.get()
+        with patch("django.utils.timezone.now", return_value=session.deadline - timedelta(seconds=110)):
+            profile = self.client.get(ME).data
+            self.assertEqual(profile["privileged_mfa"], "password")
+            self.assertEqual(profile["session_context"], str(session.handle))
+            self.assertEqual(profile["session_remaining_seconds"], 110)
+            self.assertEqual(profile["memberships"], [])
         self.assert_gated(self.client.post(TOTP))
         changed = self.client.post(ME + "change-password/", {
             "old_password": "pass1234", "new_password": PASSWORD,
@@ -194,8 +202,9 @@ class PrivilegedMfaTests(TestCase):
                 client = APIClient()
                 with patch("accounts.privileged_mfa.SETUP_WINDOW", timedelta(0)):
                     self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}, format="json").status_code, 200)
-                self.assertEqual(client.get(ME).data["privileged_mfa"], "sign_in")
-                self.assert_gated(client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json"))
+                self.assertEqual(client.get(ME).status_code, 401)
+                denied = client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json")
+                self.assertEqual(denied.status_code, 401)
                 before = len(mail.outbox)
                 self.assertEqual(client.post(BASE + "password-reset/", {"email": user.email}).status_code, 202)
                 reset = re.search(r"/reset-password#token=(\S+)", mail.outbox[before].body).group(1)

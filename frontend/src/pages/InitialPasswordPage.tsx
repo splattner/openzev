@@ -16,7 +16,7 @@ import { Notice } from '../components/Notice'
 export function InitialPasswordPage({ signup = false, exchange }: { signup?: boolean; exchange?: ReturnType<typeof useLinkExchange> }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { user, refreshUser, logout, isCurrentSession } = useAuth()
+    const { user, refreshUser, logout, isCurrentSession, sessionExpiring } = useAuth()
     const queryClient = useQueryClient()
     const { errors, read, showFailure } = usePasswordForm()
     const [belongsToSignIn] = useState(captureSignIn)
@@ -67,6 +67,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
                 <h1 ref={focusOnMount} tabIndex={-1} aria-describedby={signup ? 'verify-step' : undefined}>
                     {t('auth.verify.passwordTitle')}
                 </h1>
+                {sessionExpiring && <Notice tone="warning" role="alert">{t('account.sessions.expiring')}</Notice>}
                 {saved ? <p>{t('account.passwordChangedSuccess')}</p> : <>
                     <p className="muted">{t(user?.has_usable_password
                         ? 'account.passwordChangeRequiredDescription' : 'auth.verify.passwordDescription')}</p>

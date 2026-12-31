@@ -638,6 +638,16 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
         )
 
 
+def _session_fields(token):
+    session = getattr(token, "browser_session", None)
+    if session is None:
+        return {}
+    return {
+        "session_context": str(session.handle),
+        "session_remaining_seconds": max(0, int((session.deadline - timezone.now()).total_seconds())),
+    }
+
+
 def _serialize_me(user, token=None):
     """Serialize the current user with what the shell needs: every community
     it relates to (``memberships``) and whether it may set up a ZEV."""
@@ -645,10 +655,7 @@ def _serialize_me(user, token=None):
     # Whether this account can re-authenticate with a password, which is what
     # the email-change form needs. Passwordless accounts cannot.
     data["has_usable_password"] = user.has_usable_password()
-    session = getattr(token, "browser_session", None)
-    if session:
-        data["session_context"] = str(session.handle)
-        data["session_remaining_seconds"] = max(0, int((session.deadline - timezone.now()).total_seconds()))
+    data.update(_session_fields(token))
     if user.must_change_password:
         # Keep the wire shape, but withhold community data and capabilities.
         data.update(
@@ -687,7 +694,7 @@ def me(request):
             return Response({
                 **UserSerializer(request.user).data, "preferred_zev": None,
                 "memberships": [], "has_usable_password": request.user.has_usable_password(),
-                "privileged_mfa": step, "session_context": str(request.browser_session.handle),
+                "privileged_mfa": step, **_session_fields(request.auth),
             })
         data = _serialize_me(request.user, request.auth)
         token = request.auth

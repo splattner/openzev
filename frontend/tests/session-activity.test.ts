@@ -49,6 +49,17 @@ describe('local session deadline', () => {
         expect(warning).toHaveBeenLastCalledWith(false)
     })
 
+    it('warns and expires setup locally without calling the restricted activity endpoint', async () => {
+        const warning = vi.fn()
+        dispose = observeSession(180, warning, () => false)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(warning).toHaveBeenLastCalledWith(true)
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(120_000)
+        expect(apiMock.history.get).toHaveLength(0)
+        expect(ended).toHaveBeenCalledOnce()
+    })
+
     it('does not add network transit time to an unchanged deadline', async () => {
         apiMock.onGet().replyOnce(() => new Promise<[number, { remaining_seconds: number }]>(resolve => {
             setTimeout(() => resolve([200, { remaining_seconds: 10 }]), 3000)

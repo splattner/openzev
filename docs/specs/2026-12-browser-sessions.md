@@ -82,7 +82,7 @@ password changes preclude inspection and revocation.
 
 | Method and path | Body and response |
 | --- | --- |
-| GET `me/` | JWT sessions add `session_context` (public UUID handle) and `session_remaining_seconds` (integer). PATCH also returns these fields. |
+| GET `me/` | JWT sessions, including restricted setup profiles, add `session_context` (public UUID handle) and `session_remaining_seconds` (integer). Successful PATCH responses include both fields. API keys receive neither. |
 | GET or POST `me/sessions/activity/` | Return `{remaining_seconds}`. Only POST advances last activity, using server time after revalidation. |
 | POST `me/sessions/inspect/` | `InspectionInput` takes `{password}`, or `{begin_passkey:true}` for WebAuthn options then `{credential}`. Successful verification returns `{proof, sessions}`. |
 | POST `me/sessions/{handle}/revoke/` | `RevokeInput` takes `{proof}`. End one owned login and its children. Clear cookies when ending the current login. Return 200 detail or 404 `session_not_found`. |
@@ -118,6 +118,9 @@ Stop and sign-out controls send no activity for the outgoing login.
 An interaction during a visibility check queues one update. Reads on visibility
 and ten seconds before expiry have a five-second timeout and never extend idle
 time. Subtract network time from each answer. Warn with two minutes left.
+During required password or privileged MFA setup, use the deadline from
+`me/` without sending activity requests. Both setup screens show the warning
+before the application shell mounts.
 At the last confirmed deadline, hide private content even offline or with a
 request pending. A suspended tab can require a reload after another tab extends
 the login.

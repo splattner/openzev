@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -198,9 +198,12 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         return () => window.removeEventListener('openzev:session-ended', ended)
     }, [resetQueryCache])
 
+    // Setup can only use the deadline from /me. A policy change while the
+    // page is open must stop activity without restarting the countdown.
+    const canUseActivity = useEffectEvent(() => !user?.must_change_password && !user?.privileged_mfa)
     useEffect(() => {
         if (user?.session_context && user.session_remaining_seconds !== undefined) {
-            return observeSession(user.session_remaining_seconds, setSessionExpiring)
+            return observeSession(user.session_remaining_seconds, setSessionExpiring, () => canUseActivity())
         }
     }, [user?.session_context, user?.session_remaining_seconds])
 

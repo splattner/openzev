@@ -17,6 +17,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from audit.models import AuditEvent
 from testing.helpers import make_user
 from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey
+from testing.reauth import sensitive
 
 from . import mfa
 from .cookies import ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, REFRESH_COOKIE
@@ -171,7 +172,9 @@ class BrowserSessionTests(TestCase):
         other.post(AUTH + "token/", {"username": self.user.username, "password": "pass1234"}, format="json",
                    HTTP_USER_AGENT="private Chrome/123.456")
         self.assertEqual(self.client.post(INSPECT, {"password": "wrong"}).status_code, 403)
-        self.assertEqual(self.client.post(OTHERS).status_code, 403)
+        missing = self.client.post(OTHERS)
+        self.assertEqual(missing.status_code, 403)
+        self.assertEqual(missing.data["code"], "session_proof_expired")
         rows = self.inspect()["sessions"]
         self.assertEqual(len(rows), 2)
         self.assertEqual(sum(row["current"] for row in rows), 1)
@@ -273,13 +276,14 @@ class BrowserSessionTests(TestCase):
             for path in (ACTIVITY, INSPECT, OTHERS, revoke_url(self.session.handle)):
                 self.assertEqual(client.post(path, {"password": "pass1234"}).status_code, 403)
         BrowserSession.objects.all().delete()
-        self.assertEqual(script.get(ME).status_code, 200)
-        self.assertNotIn("session_context", script.get(ME).data)
+        profile = script.get(ME)
+        self.assertEqual(profile.status_code, 200)
+        self.assertNotIn("session_context", profile.data)
+        self.assertNotIn("session_remaining_seconds", profile.data)
 
     def test_replacement_preserves_assurance_start_and_earliest_deadline(self):
         until = int(timezone.now().timestamp()) + 600
-        tokens = make_jwt_for_user(self.user, mfa_verified=True, mfa_setup_until=until, setup_until=until + 30,
-                                   initial_setup_until=until + 60)
+        tokens = make_jwt_for_user(self.user, mfa_verified=True, mfa_setup_until=until)
         self.client = client_for(tokens)
         before = self.user.browser_sessions.latest("started_at")
         self.assertEqual(self.client.post(REFRESH).status_code, 200)
@@ -313,10 +317,15 @@ class BrowserSessionTests(TestCase):
 
     def test_initial_setup_cap_survives_replacement_even_after_setup_finishes(self):
         until = int(timezone.now().timestamp()) + 600
+        self.user.must_change_password = True
+        self.user.save(update_fields=["must_change_password"])
         self.client = client_for(make_jwt_for_user(
             self.user, setup_until=until + 30, initial_setup_until=until, mfa_setup_until=until + 60,
         ))
-        self.assertEqual(self.client.post(OTHERS, {"proof": self.inspect()["proof"]}).status_code, 200)
+        changed = self.client.post(ME + "change-password/", {
+            "old_password": "pass1234", "new_password": "Stronger-Battery-Deck-481",
+        }, format="json")
+        self.assertEqual(changed.status_code, 200, changed.content)
         self.assertEqual(self.client.post(REFRESH).status_code, 200)
         token = RefreshToken(self.client.cookies[REFRESH_COOKIE].value)
         self.assertNotIn("setup_until", token)
@@ -328,7 +337,7 @@ class BrowserSessionTests(TestCase):
         for role in (UserRole.ADMIN, UserRole.USER, UserRole.ADMIN):
             login = make_jwt_for_user(self.user)
             version = self.user.session_version
-            response = operator.patch(AUTH + f"users/{self.user.pk}/", {"role": role}, format="json")
+            response = sensitive(operator, AUTH + f"users/{self.user.pk}/", {"role": role}, method="patch")
             self.assertEqual(response.status_code, 200, response.content)
             self.user.refresh_from_db()
             self.assertEqual(self.user.session_version, version + 1)

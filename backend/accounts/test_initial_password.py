@@ -123,6 +123,7 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(self.client.get(ZEVS).status_code, 403)
         self.assertEqual(self.client.get(ME).status_code, 200)
         self.client.credentials(HTTP_AUTHORIZATION="Api-Key " + raw)
+        self.assertEqual(self.client.get(ME).status_code, 401)
         self.assertEqual(self.client.get(ZEVS).status_code, 401)
         with patch("mcp_server.views.FeatureFlag.is_enabled", return_value=True):
             self.client.credentials(HTTP_AUTHORIZATION="Bearer " + raw)

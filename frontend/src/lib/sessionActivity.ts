@@ -3,7 +3,7 @@ import { api, endLocalSession } from './api/client'
 const path = '/auth/me/sessions/activity/'
 
 /** Only real, foreground interaction sends activity. The server owns both clocks. */
-export function observeSession(seconds: number, onWarning?: (visible: boolean) => void) {
+export function observeSession(seconds: number, onWarning?: (visible: boolean) => void, canUseActivity = () => true) {
     const controller = new AbortController()
     const { signal } = controller
     let nextActivity = 0
@@ -37,6 +37,7 @@ export function observeSession(seconds: number, onWarning?: (visible: boolean) =
     async function update(active: boolean) {
         if (signal.aborted) return
         if (Date.now() >= deadline) return expire()
+        if (!canUseActivity()) return
         // A foreground interaction can arrive while the visibility check is in flight.
         if (pending) {
             if (active) queuedActivity = true

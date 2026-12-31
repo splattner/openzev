@@ -2589,11 +2589,11 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
 | POST | `/register/` | AllowAny | Request a signup link for an account that may set up a ZEV (`may_create_zev`) |
 | POST | `/password-reset/` | AllowAny | Request a one-hour recovery link (§5.6d) |
-| GET / POST | `/me/sessions/activity/` | IsAuthenticated | Read remaining seconds or signal activity |
+| GET / POST | `/me/sessions/activity/` | IsAuthenticated | Read remaining seconds or signal activity. Blocked during required password or privileged MFA setup. |
 | POST | `/me/sessions/inspect/` | IsAuthenticated | Confirm password or passkey, return login list and one approval |
 | POST | `/me/sessions/{handle}/revoke/` | IsAuthenticated | End a selected login with that approval |
 | POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
-| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. Restricted sessions can only read their identity with empty memberships, null preferred ZEV and `privileged_mfa: "enrol" \| "password" \| "sign_in"` |
+| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. Browser sessions include `session_context` and `session_remaining_seconds` even during setup. Privileged MFA restrictions allow only a read with empty memberships, null preferred ZEV and `privileged_mfa: "enrol" \| "password" \| "sign_in"` |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
 | POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
 | POST | `/me/reauth/` | IsAuthenticated | Verify one credential operation (§5.3a) |
