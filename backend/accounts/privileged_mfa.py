@@ -139,6 +139,8 @@ def enforce(request, user, token):
         if method == "GET" and name == "me":
             return  # me returns only the setup profile
         if state in {"enrol", "password"} and method == "POST":
+            if name == "reauth":
+                return  # Confirm the permitted setup operation without upgrading the session.
             if user.must_change_password and name == "change-password":
                 return
             if not user.must_change_password and name in FIRST_FACTOR:

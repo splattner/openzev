@@ -20,6 +20,7 @@ from analytics.testing import DAY, Community, enable_tokens
 from audit.models import AuditEvent
 from testing.factories import AdminFactory
 from testing.helpers import authenticate, make_user
+from testing.reauth import sensitive
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 SERIES = "/api/v1/analytics/series/"
@@ -153,32 +154,32 @@ def test_mfa_cutover_requires_rotation_except_for_own_participation(community, s
     assert series(bearer(own), group_by="zev").status_code == 403
 
 
+def verified_client(user):
+    return bearer(make_jwt_for_user(user, mfa_verified=True)["access"])
+
+
 def test_verified_analytics_credentials_are_revoked_by_reset(community, settings):
     settings.PRIVILEGED_MFA_ENFORCE_AT = None
-
-    def verified_client(user):
-        return bearer(make_jwt_for_user(user, mfa_verified=True)["access"])
-
     response = verified_client(community.manager).post(
         TOKENS, {"name": "Metering", "zev": str(community.zev.pk)}, format="json",
     )
     token = bearer(response.json()["token"])
     assert series(token, group_by="zev").status_code == 200
-    admin = verified_client(AdminFactory())
-    assert admin.delete(f"/api/v1/auth/users/{community.manager.pk}/mfa/").status_code == 200
+    admin = verified_client(make_user("reset_admin", "admin"))
+    assert sensitive(admin, f"/api/v1/auth/users/{community.manager.pk}/mfa/", method="delete").status_code == 200
     assert series(token, group_by="zev").status_code == 401
     assert AuditEvent.objects.get(action_type="auth.mfa.reset").metadata_json["analytics_tokens_revoked"] == 1
 
 
 def test_reset_while_recording_token_usage_stops_the_read(community, settings):
     settings.PRIVILEGED_MFA_ENFORCE_AT = None
-    manager = bearer(make_jwt_for_user(community.manager, mfa_verified=True)["access"])
+    manager = verified_client(community.manager)
     response = manager.post(TOKENS, {"name": "Metering", "zev": str(community.zev.pk)}, format="json")
     token = bearer(response.json()["token"])
-    admin = bearer(make_jwt_for_user(AdminFactory(), mfa_verified=True)["access"])
+    admin = verified_client(make_user("reset_admin", "admin"))
 
     def reset_then_touch(credential):
-        assert admin.delete(f"/api/v1/auth/users/{community.manager.pk}/mfa/").status_code == 200
+        assert sensitive(admin, f"/api/v1/auth/users/{community.manager.pk}/mfa/", method="delete").status_code == 200
         return touch_last_used(credential)
 
     with (

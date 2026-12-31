@@ -2882,7 +2882,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
-| `test_privileged_mfa.py` | 3 | 32 | Live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance, impersonation and emergency recovery |
+| `test_privileged_mfa.py` | 3 | 33 | Live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance and first passkey for an OAuth-only admin, impersonation and emergency recovery |
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
 | `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |

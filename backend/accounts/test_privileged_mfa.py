@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pyotp
 from cryptography.fernet import Fernet
-from django.core import signing
+from django.core import mail, signing
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -23,7 +23,10 @@ from exports.models import ExportJob, ExportJobStatus, ExportType
 from exports.scope import lock_export_participant
 from testing.factories import ParticipantFactory, ZevFactory
 from testing.helpers import authenticate, make_user
-from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey, sign_in_with
+from testing.passkeys import (
+    ORIGIN, REGISTER_BEGIN_URL, REGISTER_COMPLETE_URL, RP_ID, SoftAuthenticator, register_passkey, sign_in_with,
+)
+from testing.reauth import REAUTH, sensitive
 from zev import access
 from zev.models import Party, PartyRole, Team, TeamMembership, ZevAccessGrant
 from zev.parties import assign_role
@@ -58,8 +61,8 @@ def finish(client, challenge, code):
     return client.post(BASE + "token/mfa/", {"mfa_token": challenge.data["mfa_token"], "code": code}, format="json")
 
 
-def enrol(client):
-    secret = client.post(TOTP).data["secret"]
+def enrol(client, password="pass1234"):
+    secret = sensitive(client, TOTP, password=password).data["secret"]
     confirmed = client.post(TOTP + "confirm/", {"code": pyotp.TOTP(secret).now()}, format="json")
     return confirmed.data["recovery_codes"]
 
@@ -75,6 +78,7 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(login(self.client, self.admin).status_code, 200)
         codes = enrol(self.client)
         self.assertEqual(finish(self.client, login(self.client, self.admin), codes[0]).status_code, 200)
+        return codes
 
     def assert_gated(self, response):
         self.assertEqual(response.status_code, 403, response.content)
@@ -93,6 +97,7 @@ class PrivilegedMfaTests(TestCase):
         self.assertTrue(AuditEvent.objects.get(action_type="auth.login").metadata_json["privileged_setup"])
         codes = enrol(self.client)
         self.assertEqual(self.client.get(ME).data["privileged_mfa"], "sign_in")
+        self.assert_gated(self.client.post(ME + "reauth/"))
         self.assert_gated(self.client.post(ME + "passkeys/register/begin/"))
         self.assert_gated(self.client.get(USERS))
         self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 200)
@@ -122,7 +127,7 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(RefreshToken(self.client.cookies[REFRESH_COOKIE].value)[MFA_SETUP_CLAIM], until)
         self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 200)
         self.assertEqual(AccessToken(self.client.cookies[ACCESS_COOKIE].value)[MFA_SETUP_CLAIM], until)
-        self.assertEqual(self.client.post(TOTP).status_code, 200)
+        self.assertEqual(sensitive(self.client, TOTP, password=PASSWORD).status_code, 200)
         self.admin.refresh_from_db()
         expired = make_jwt_for_user(self.admin, mfa_setup_until=int(timezone.now().timestamp()))
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + expired["access"])
@@ -139,7 +144,7 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(self.client.post(ME + "set-initial-password/", {"new_password": PASSWORD},
                                           format="json").status_code, 200)
         self.assert_gated(self.client.get(INVOICES))
-        self.assertEqual(self.client.post(TOTP).status_code, 200)
+        self.assertEqual(sensitive(self.client, TOTP, password=PASSWORD).status_code, 200)
 
     def test_privileged_invitations_set_password_then_enrol_before_community_access(self):
         zev = ZevFactory()
@@ -167,7 +172,7 @@ class PrivilegedMfaTests(TestCase):
                 self.assert_gated(client.post(TOTP))
                 changed = client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json")
                 self.assertEqual(changed.status_code, 200, changed.content)
-                codes = enrol(client)
+                codes = enrol(client, PASSWORD)
                 self.assert_gated(client.get(INVOICES))
                 self.assertEqual(finish(client, login(client, user, PASSWORD), codes[0]).status_code, 200)
                 self.assertTrue(client.get(ME).data["memberships"])
@@ -210,8 +215,14 @@ class PrivilegedMfaTests(TestCase):
         user.save(update_fields=["password"])
         self.assertEqual(sign_in_with(self.client, key).status_code, 200)
         url = ME + f"passkeys/{user.webauthn_credentials.get().pk}/"
-        self.assertEqual(self.client.delete(url).data["code"], "passkey_last_sign_in")
-        self.assertTrue(user.webauthn_credentials.exists())
+        for participant in (False, True):
+            with self.subTest(participant=participant):
+                if participant:
+                    ParticipantFactory(user=user, valid_to=None)
+                denied = self.client.delete(url)
+                self.assertEqual(denied.status_code, 409)
+                self.assertEqual(denied.data["code"], "last_login_method")
+                self.assertTrue(user.webauthn_credentials.exists())
 
     def test_removing_an_optional_final_factor_ends_sessions_and_revokes_verified_keys(self):
         for last in ("totp", "passkey"):
@@ -221,19 +232,20 @@ class PrivilegedMfaTests(TestCase):
                 login(client, user)
                 codes = enrol(client)
                 self.assertEqual(finish(client, login(client, user), codes[0]).status_code, 200)
-                self.assertEqual(register_passkey(client, SoftAuthenticator()).status_code, 201)
-                client.post(KEYS, {"name": "issued"}, format="json")
+                self.assertEqual(register_passkey(client, SoftAuthenticator(), code=codes[1]).status_code, 201)
+                sensitive(client, KEYS, {"name": "issued"})
                 key = user.api_keys.get()
                 self.assertTrue(key.issued_with_mfa)
                 passkey = ME + f"passkeys/{user.webauthn_credentials.get().pk}/"
                 first_url, last_url = (TOTP, passkey) if last == "passkey" else (passkey, TOTP)
-                first = client.delete(first_url)
+                first = sensitive(client, first_url, method="delete")
                 self.assertEqual(first.status_code, 204)
                 self.assertNotIn("X-OpenZEV-Session-Ended", first)
                 self.assertEqual(client.get(ME).status_code, 200)
                 key.refresh_from_db()
                 self.assertTrue(key.is_active)
-                final = client.delete(last_url)
+                credentials = {"code": codes[2]} if last == "totp" else {}
+                final = sensitive(client, last_url, method="delete", **credentials)
                 self.assertEqual(final.status_code, 204)
                 self.assertEqual(final["X-OpenZEV-Session-Ended"], "true")
                 self.assertEqual(final.cookies[ACCESS_COOKIE].value, "")
@@ -245,7 +257,7 @@ class PrivilegedMfaTests(TestCase):
     @override_settings(MFA_ENCRYPTION_KEYS=[])
     def test_verified_passkey_works_without_a_totp_key(self):
         login(self.client, self.admin)
-        self.assertEqual(self.client.post(TOTP).data["code"], "totp_not_configured")
+        self.assertEqual(sensitive(self.client, TOTP).data["code"], "totp_not_configured")
         key = SoftAuthenticator()
         self.assertEqual(register_passkey(self.client, key).status_code, 201)
         self.assert_gated(self.client.get(USERS))
@@ -256,16 +268,16 @@ class PrivilegedMfaTests(TestCase):
 
     def test_revocation_during_last_use_stops_rest_and_mcp_keys(self):
         FeatureFlag.objects.update_or_create(name=FeatureFlag.MCP_SERVER_ENABLED, defaults={"enabled": True})
-        self.sign_in_verified_admin()
+        codes = self.sign_in_verified_admin()
 
         def revoke_then_touch(key):
             counts = privileged_mfa.revoke_verified_keys(self.admin)
             self.assertEqual(counts["verified_keys_revoked"], 1)
             return touch_last_used(key)
 
-        for scheme in ("Api-Key", "Bearer"):
+        for scheme, code in zip(("Api-Key", "Bearer"), codes[1:3], strict=True):
             with self.subTest(scheme=scheme):
-                raw = self.client.post(KEYS, {"name": scheme}, format="json").data["key"]
+                raw = sensitive(self.client, KEYS, {"name": scheme}, code=code).data["key"]
                 script = APIClient()
                 script.credentials(HTTP_AUTHORIZATION=f"{scheme} {raw}")
                 with patch("accounts.authentication.touch_last_used", side_effect=revoke_then_touch) as touch:
@@ -281,7 +293,7 @@ class PrivilegedMfaTests(TestCase):
         ZevAccessGrant.objects.create(user=user, zev=zev, role="viewer", valid_from=tomorrow, valid_to=tomorrow)
         login(self.client, user)
         actor = self.client.get(ME).wsgi_request.user
-        key = self.client.post(KEYS, {"name": "early"}, format="json").data["key"]
+        key = sensitive(self.client, KEYS, {"name": "early"}).data["key"]
         script = APIClient()
         script.credentials(HTTP_AUTHORIZATION=f"Api-Key {key}")
         self.assertEqual(script.get(ME).status_code, 200)
@@ -387,8 +399,8 @@ class PrivilegedMfaTests(TestCase):
             opened.assert_not_called()
 
     def test_reset_during_export_lock_wait_blocks_both_credentials_even_before_cutover(self):
-        self.sign_in_verified_admin()
-        raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
+        codes = self.sign_in_verified_admin()
+        raw = sensitive(self.client, KEYS, {"name": "verified"}, code=codes[1]).data["key"]
         script = APIClient()
         script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
         job = self.export_job()
@@ -455,8 +467,8 @@ class PrivilegedMfaTests(TestCase):
             privileged_mfa_cutover("2030-01-01")
 
     def test_emergency_reset_is_audited_and_retires_assurance(self):
-        self.sign_in_verified_admin()
-        raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
+        codes = self.sign_in_verified_admin()
+        raw = sensitive(self.client, KEYS, {"name": "verified"}, code=codes[1]).data["key"]
         script = APIClient()
         script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
         self.assertEqual(script.get(USERS).status_code, 200)
@@ -674,6 +686,28 @@ class PrivilegedOAuthTests(OAuthTestCase):
         code = parse_qs(urlsplit(result.url).query)["code"][0]
         return self.client.post(BASE + "oauth/token-exchange/", {"code": code}, format="json")
 
+    @override_settings(WEBAUTHN_RP_ID=RP_ID, WEBAUTHN_ORIGIN=ORIGIN)
+    def test_oauth_only_admin_confirms_mailbox_for_first_passkey_then_signs_in(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=["password"])
+        self.assertEqual(self.exchange(email=self.user.email, email_verified=True).status_code, 200)
+        self.assertEqual(self.client.get(ME).data["privileged_mfa"], "enrol")
+        required = self.client.post(REGISTER_BEGIN_URL)
+        self.assertEqual(required.data["code"], "reauth_required")
+        self.assertEqual(required.data["params"]["methods"], ["email"])
+        challenge = required.data["params"]["challenge"]
+        self.assertEqual(self.client.post(REAUTH, {"challenge": challenge, "method": "send_email"}).status_code, 202)
+        self.assertEqual(mail.outbox[-1].to, [self.user.email])
+        code = mail.outbox[-1].body.splitlines()[0].split(": ")[-1]
+        proof = self.client.post(REAUTH, {"challenge": challenge, "method": "email", "email_code": code}).data["proof"]
+        options = self.client.post(REGISTER_BEGIN_URL, HTTP_X_REAUTH_TOKEN=proof).data
+        key = SoftAuthenticator()
+        result = self.client.post(REGISTER_COMPLETE_URL, {"credential": key.register(options)}, format="json")
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(self.client.get(USERS).data["code"], "privileged_mfa_required")
+        self.assertEqual(sign_in_with(self.client, key).status_code, 200)
+        self.assertEqual(self.client.get(USERS).status_code, 200)
+
     def test_missing_or_weak_provider_assurance_requires_local_mfa(self):
         self.assertEqual(self.exchange().status_code, 200)
         self.assertEqual(self.client.get(ME).data["privileged_mfa"], "enrol")
@@ -695,7 +729,8 @@ class PrivilegedOAuthTests(OAuthTestCase):
         self.assertEqual(self.client.get(ME).data["privileged_mfa"], "password")
 
     def test_link_callback_rechecks_assurance_after_cutover(self):
-        self.start_state(user=self.user)
+        with override_settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
+            self.start_state(user=self.user)
         with fake_provider_http({"access_token": "at"}, {"sub": "another"}):
             result = self.callback(code="c", state="state-token")
         self.assertIn("oauth_error=privileged_mfa_required", result.url)

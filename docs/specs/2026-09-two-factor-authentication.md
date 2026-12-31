@@ -362,7 +362,7 @@ is bound to the initiating session and deadline. Overdue enrolment permits
 | `me/passkeys/` | GET | `IsAuthenticated` | List (`WebAuthnCredentialSerializer`) |
 | `me/passkeys/register/begin/` | POST | `IsAuthenticated` | `PublicKeyCredentialCreationOptions`; `residentKey: "preferred"`, `userVerification: "required"` (ADR 0020) |
 | `me/passkeys/register/complete/` | POST | `IsAuthenticated` | `{credential, name}` → verifies attestation (user verification required), stores the credential, returns `{passkey, recovery_codes}`. `409` if the credential ID is already registered anywhere |
-| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. The TOTP removal guard also applies. Removal also refuses the last sign-in method with `409 last_login_method`, or `409 passkey_last_sign_in` for a non-participant or independent-login account's only passkey |
+| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. The TOTP removal guard also applies. Removing the last sign-in method returns `409 last_login_method` |
 
 **As shipped.** `me/mfa/` returns `required` (the policy is on — for every account since #761) and
 `grace_until` as an ISO **datetime** (a moment the gate compares with now, not a bare date), which is
@@ -711,12 +711,17 @@ requests including reads, subject to the following exceptions under `auth/`.
 - GET or HEAD `me/` returns the identity fields of `UserSerializer`,
   `preferred_zev: null`, `memberships: []`, `has_usable_password` and
   `privileged_mfa`. The last field is absent for unrestricted sessions.
+- Both `password` and `enrol` allow POST `me/reauth/` to confirm the permitted
+  setup operation. Confirmation does not upgrade the session.
 - `password` permits the pending password step with proof or when no factor
   exists. Use POST `me/set-initial-password/` for a pending password, or
   `me/change-password/` with the current password.
 - `enrol` means a live setup session with no pending password change or factor.
   Allow POST `me/mfa/totp/`, `me/mfa/totp/confirm/` and
-  `me/passkeys/register/{begin,complete}/`.
+  `me/passkeys/register/{begin,complete}/`. A user who signs in only through
+  an external provider can confirm a first passkey by email when an enabled
+  independent provider attests the account address. Email alone does not
+  authorize TOTP setup or privileged access.
 - `sign_in` requires a new sign-in,
   including after enrolment, on expiry or when an old weak session gains a grant.
   An activated passwordless invitee or creator whose setup expires can use
@@ -741,10 +746,11 @@ they manage an enabled community.
 During preparation, GET `me/mfa/` reports `required: true` for privileged
 accounts. Before enrolment, `grace_until` is the earlier of the configured
 cutover and any instance-wide deadline. Enrolled privileged accounts must
-retain a factor, including during preparation. A passwordless user may
-remove the last passkey only with an independent enabled provider or an
-eligible live participant link. Otherwise DELETE returns 409
-`passkey_last_sign_in`. A remaining TOTP cannot start sign-in by itself.
+retain a factor, including during preparation. When factor policy permits
+removal, `reauth.has_other_login` still requires a usable password, another
+passkey or an enabled independent provider. Otherwise DELETE returns 409
+`last_login_method`. Participant links, TOTP and recovery codes do not count
+as alternative sign-in methods.
 `TwoFactorSection` disables removal of the only required factor. For
 optional removal the confirmation explains the effect on sessions and keys.
 
@@ -808,7 +814,8 @@ merge `accounts.0038_mfa_issuance` by full name with any parallel leaves.
 
 `test_privileged_mfa.py` covers sign-in doors, grants, keys, rollout,
 recovery and deadlines. `test_admin_route.py` covers the separate site.
-`privileged-mfa.spec.ts` covers both viewport sizes with a mocked API.
+`privileged-mfa.spec.ts` covers the identity dialog, retry with proof and
+recovery codes at both viewport sizes with a mocked API.
 
 ### 7.4 `AdminSystemSettingsPage`
 

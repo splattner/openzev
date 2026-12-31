@@ -379,6 +379,10 @@ participant access is unchanged.
    own two-factor prompt can appear as well. If you just configured your app,
    wait for its next code.
 
+If you sign in only through an external provider, choose **Add a passkey**
+and confirm with the code sent to your verified email address. To start
+with an authenticator app instead, set a password before enforcement starts.
+
 **Before upgrading**, test passkeys at the exact HTTPS address or configure
 `MFA_ENCRYPTION_KEYS` for authenticator apps. Check a second administrator
 can sign in and recover access. Without a working method you can be locked

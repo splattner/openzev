@@ -48,6 +48,7 @@ for (const width of [1360, 400]) {
     test(`privileged enrollment isolates the shell and displays recovery codes at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 850 })
         const unexpected: string[] = []
+        const setupRequests: string[] = []
         page.on('pageerror', error => unexpected.push(error.message))
         await page.route('**/api/v1/**', route => {
             const path = new URL(route.request().url()).pathname
@@ -55,9 +56,29 @@ for (const width of [1360, 400]) {
                 id: 1, email: 'admin@example.test', role: 'admin', username: 'admin', first_name: 'Test',
                 last_name: 'Admin', must_change_password: false, preferred_zev: null, memberships: [], privileged_mfa: 'enrol',
             } })
-            if (path === '/api/v1/auth/me/mfa/totp/') return route.fulfill({ json: {
-                qr_svg: '<svg></svg>', secret: 'EXAMPLE', provisioning_uri: 'otpauth://example',
-            } })
+            const proof = route.request().headers()['x-reauth-token']
+            if (path === '/api/v1/auth/me/mfa/totp/') {
+                if (!proof) {
+                    setupRequests.push('challenge')
+                    return route.fulfill({ status: 403, json: {
+                        code: 'reauth_required', detail: 'Confirm your identity to continue.',
+                        params: { user_id: '1', challenge: 'totp-setup', methods: ['password'] },
+                    } })
+                }
+                setupRequests.push('retry')
+                expect(proof).toBe('setup-proof')
+                return route.fulfill({ json: {
+                    qr_svg: '<svg></svg>', secret: 'EXAMPLE', provisioning_uri: 'otpauth://example',
+                } })
+            }
+            expect(proof).toBeUndefined()
+            if (path === '/api/v1/auth/me/reauth/') {
+                setupRequests.push('verify')
+                expect(route.request().postDataJSON()).toEqual({
+                    challenge: 'totp-setup', method: 'password', password: 'example-password',
+                })
+                return route.fulfill({ json: { proof: 'setup-proof' } })
+            }
             if (path === '/api/v1/auth/me/mfa/totp/confirm/') return route.fulfill({ json: {
                 recovery_codes: ['example-one', 'example-two'],
             } })
@@ -69,10 +90,14 @@ for (const width of [1360, 400]) {
         await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Sign out on all devices' })).toBeVisible()
         await page.getByRole('button', { name: 'Set up two-factor authentication' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Confirm your identity' })
+        await dialog.getByLabel('Password').fill('example-password')
+        await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
         await page.locator('input[autocomplete="one-time-code"]').fill('123456')
         await page.locator('form button[type="submit"]').click()
         await expect(page.getByTestId('recovery-codes')).toContainText('example-two')
         await expect(page.getByRole('link', { name: 'Sign in to openZEV' })).toHaveAttribute('href', '/login')
+        expect(setupRequests).toEqual(['challenge', 'verify', 'retry'])
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
         expect(unexpected).toEqual([])
     })

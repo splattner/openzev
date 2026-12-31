@@ -971,7 +971,6 @@ export const en = {
             neverUsed: 'never used',
             rename: 'Rename',
             unsupported: 'This browser does not support passkeys.',
-            lastSignIn: 'Set a password before removing your only passkey.',
             addedSuccess: 'Passkey added.',
             addFailed: 'Could not add the passkey.',
             removedSuccess: 'Passkey removed.',

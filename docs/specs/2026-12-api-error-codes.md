@@ -51,7 +51,7 @@ JWT authentication can also return 403 `privileged_mfa_required` on reads
 and writes. Clear stale application data and prompt for sign-in. A
 `totp_not_configured` response directs the user to try a passkey or ask
 an operator to configure TOTP. Deleting the last passkey without another way
-to sign in returns 409 `passkey_last_sign_in` and prompts for a password.
+to sign in returns 409 `last_login_method` and prompts for another sign-in method.
 A key denied by the privileged policy gets the normal invalid-key 401,
 including when the policy changes while waiting on a lock.
 

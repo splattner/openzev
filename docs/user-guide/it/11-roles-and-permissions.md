@@ -405,6 +405,11 @@ anche per leggere le fatture. Per i soli partecipanti non cambia nulla.
 3. Acceda con la passkey oppure con la password o un fornitore esterno e un codice dell’app
    o di recupero. Attenda il prossimo codice se ha appena configurato l’app.
 
+Se accede solo tramite un fornitore esterno, scelga **Aggiungi una passkey**
+e confermi con il codice inviato al suo indirizzo e-mail verificato. Se
+preferisce iniziare con un’app di autenticazione, imposti una password prima
+che entri in vigore l’obbligo.
+
 **Prima di aggiornare**, provi le passkey all’indirizzo HTTPS esatto o configuri
 `MFA_ENCRYPTION_KEYS`. Verifichi l’accesso e il recupero con un secondo amministratore.
 La regola entra in vigore subito. Per concedere tempo agli utenti, imposti

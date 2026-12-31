@@ -962,7 +962,6 @@ export const it = {
             neverUsed: 'mai utilizzata',
             rename: 'Rinomina',
             unsupported: 'Questo browser non supporta le passkey.',
-            lastSignIn: 'Imposti una password prima di rimuovere la sua unica passkey.',
             addedSuccess: 'Passkey aggiunta.',
             addFailed: 'Impossibile aggiungere la passkey.',
             removedSuccess: 'Passkey rimossa.',

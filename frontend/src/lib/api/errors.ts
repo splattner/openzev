@@ -24,7 +24,6 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 
 /** Codes whose text needs no value from the response. */
 const PLAIN_CODES: Record<string, string> = {
-  passkey_last_sign_in: 'account.passkeys.lastSignIn',
   login_unavailable: 'apiErrors.loginUnavailable',
   boundary_conflict: 'pages.gridBalance.conflict',
   boundary_stale: 'pages.gridBalance.stale',

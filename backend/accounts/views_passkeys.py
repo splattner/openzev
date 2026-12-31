@@ -181,21 +181,6 @@ class PasskeyDetailView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
-        # Recovery codes and TOTP cannot start a sign-in on their own.
-        if not user.has_usable_password() and not user.webauthn_credentials.exclude(pk=pk).exists():
-            from zev.access import live_participant_q
-            from zev.models import Participant
-            from zev.services import requires_independent_login
-
-            if not user.social_accounts.filter(provider__enabled=True, from_participant_link=False).exists() and (
-                requires_independent_login(user)
-                or not Participant.objects.filter(live_participant_q(), user=user, zev__disabled_at=None).exists()
-            ):
-                return Response(
-                    {"code": "passkey_last_sign_in", "detail": "Set a password before removing your only passkey."},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
         if not reauth.has_other_login(user, passkey=stored.pk):
             return Response({"code": "last_login_method", "detail": "Add another sign-in method first."}, status=409)
         reauth.require(request, user)

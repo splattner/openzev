@@ -385,6 +385,11 @@ Teilnehmerkonten ändert sich nichts.
    Wiederherstellungscode. Auch der Anbieter kann einen zweiten Faktor verlangen.
    Warten Sie nach dem Einrichten der App auf den nächsten Code.
 
+Melden Sie sich nur über einen externen Anbieter an, wählen Sie **Passkey
+hinzufügen** und bestätigen Sie mit dem Code an Ihre verifizierte E-Mail-Adresse.
+Möchten Sie zuerst eine Authenticator-App einrichten, legen Sie vor dem
+Stichtag ein Passwort fest.
+
 **Vor dem Upgrade** testen Sie Passkeys unter der genauen HTTPS-Adresse oder
 richten `MFA_ENCRYPTION_KEYS` für Authenticator-Apps ein. Prüfen Sie Anmeldung
 und Wiederherstellung für ein zweites Administratorkonto. Ohne funktionierendes

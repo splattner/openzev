@@ -962,7 +962,6 @@ export const fr = {
             neverUsed: 'jamais utilisée',
             rename: 'Renommer',
             unsupported: 'Ce navigateur ne prend pas en charge les clés d\'accès.',
-            lastSignIn: 'Définissez un mot de passe avant de supprimer votre seule clé d’accès.',
             addedSuccess: 'Clé d\'accès ajoutée.',
             addFailed: 'Impossible d\'ajouter la clé d\'accès.',
             removedSuccess: 'Clé d\'accès supprimée.',
