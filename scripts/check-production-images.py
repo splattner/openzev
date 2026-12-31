@@ -140,6 +140,16 @@ def check_api_headers(headers):
     }
 
 
+def csrf_headers(name):
+    status, headers, payload = request(name, "/api/v1/auth/csrf/")
+    assert status == 200 and headers.get_all("Cache-Control") == ["private, no-store"]
+    cookie = next(value for value in headers.get_all("Set-Cookie") if value.startswith(("__Host-csrftoken=", "csrftoken=")))
+    return {
+        "Origin": "https://localhost", "Cookie": cookie.split(";", 1)[0],
+        "X-CSRFToken": json.loads(payload)["csrfToken"],
+    }
+
+
 def check_impersonation(proxy, backend, prefix):
     # Exercise a response larger than nginx's default 4 KiB on Linux. Both
     # pairs of JWTs carry the account holders' JSON-escaped display names.
@@ -151,7 +161,7 @@ from accounts.models import User
 User.objects.create_user('smoke-admin', password=sys.argv[1], role='admin', first_name='Σ' * 70)
 print(User.objects.create_user('smoke-member', first_name='Λ' * 70).pk)
 """, password).splitlines()[-1]
-    login = check_private_response(proxy, "/api/v1/auth/token/", 200,
+    login = check_private_response(proxy, "/api/v1/auth/token/", 200, extra_headers=csrf_headers(proxy),
                                    body=json.dumps({"username": "smoke-admin", "password": password}).encode())
     cookies = SimpleCookie()
     for header in login.get_all("Set-Cookie"):
@@ -510,13 +520,15 @@ def main():
                                        referer=True, request_id=key)
                 body = json.dumps({"unused": "x" * 65536}).encode()
                 path = "/api/v1/public/magic-link/consume/"
+                check_private_response(name, path, 403, body=body)
+                csrf = csrf_headers(name)
                 # Distinct addresses per component because they share Valkey.
                 client = f"192.0.2.{10 + len(containers)}"
                 other = f"192.0.2.{20 + len(containers)}"
-                check_private_response(name, path, 400, body=body, forwarded_for=client)
-                check_private_response(name, path, 429, body=b"{}", forwarded_for=f"198.51.100.7, {client}")
-                check_private_response(name, path, 400, body=b"{}", forwarded_for=other)
-                check_private_response(name, path, 301, body=b"{}", forwarded_for="invalid")
+                check_private_response(name, path, 400, body=body, extra_headers=csrf, forwarded_for=client)
+                check_private_response(name, path, 429, body=b"{}", extra_headers=csrf, forwarded_for=f"198.51.100.7, {client}")
+                check_private_response(name, path, 400, body=b"{}", extra_headers=csrf, forwarded_for=other)
+                check_private_response(name, path, 301, body=b"{}", extra_headers=csrf, forwarded_for="invalid")
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")

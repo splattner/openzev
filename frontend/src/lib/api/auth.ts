@@ -7,8 +7,8 @@ import type {
   FeatureFlagInput,
   ImpersonationResult,
   InstallationStatisticsPreview,
-  MfaChallenge,
   MfaResetResult,
+  MfaChallenge,
   MfaStatus,
   Passkey,
   PasskeyRegistration,
@@ -28,37 +28,39 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
-import type { LinkChallenge } from './public'
-import { api } from './client'
+import { api, postSession, sessionTimeout } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
 
 /** Either a completed login (cookies already set by the backend) or a
  * second-factor challenge to complete with submitMfaChallenge(). */
-export type LoginResult =
-  | { mfaRequired: false }
-  | { mfaRequired: true; mfaToken: string; methods: ('totp' | 'recovery_code')[] }
+export type LoginResult = { mfaRequired: false } | ReturnType<typeof mfaChallenge>
 
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const { data } = await api.post('/auth/token/', { email, password })
-  if (data?.mfa_required) {
-    return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
-  }
-  return { mfaRequired: false }
+export function mfaChallenge(data: MfaChallenge) {
+  return { mfaRequired: true as const, mfaToken: data.mfa_token, methods: data.methods }
+}
+
+export async function requestLogin(url: string, payload: object): Promise<LoginResult> {
+  const { data } = await postSession<MfaChallenge | { mfa_required?: false }>(url, payload)
+  return data?.mfa_required ? mfaChallenge(data) : { mfaRequired: false }
+}
+
+export function login(email: string, password: string): Promise<LoginResult> {
+  return requestLogin('/auth/token/', { email, password })
 }
 
 /** Second step of a two-factor login: exchanges the challenge token from
  * login() plus a TOTP or recovery code for a session. */
 export async function submitMfaChallenge(mfaToken: string, code: string): Promise<void> {
-  await api.post('/auth/token/mfa/', { mfa_token: mfaToken, code })
+  await postSession('/auth/token/mfa/', { mfa_token: mfaToken, code })
 }
 
 export async function logout(): Promise<void> {
-  await api.post('/auth/logout/')
+  await postSession('/auth/logout/')
 }
 
 export async function fetchMe(): Promise<User> {
-  const { data } = await api.get<User>('/auth/me/')
+  const { data } = await api.get<User>('/auth/me/', { timeout: sessionTimeout })
   return data
 }
 
@@ -121,13 +123,13 @@ export async function removePasskey(id: string): Promise<void> {
 /** Options for navigator.credentials.get(). `email` only narrows the allowed
  * credentials as a hint; it is never required (discoverable credentials). */
 export async function passkeyAuthenticateBegin(email?: string): Promise<RequestOptionsJSON> {
-  const { data } = await api.post<RequestOptionsJSON>('/auth/passkeys/authenticate/begin/', email ? { email } : {})
+  const { data } = await postSession<RequestOptionsJSON>('/auth/passkeys/authenticate/begin/', email ? { email } : {}, 'begin')
   return data
 }
 
 /** Verifies the assertion and sets the session cookies — no password. */
 export async function passkeyAuthenticateComplete(credential: Record<string, unknown>): Promise<void> {
-  await api.post('/auth/passkeys/authenticate/complete/', { credential })
+  await postSession('/auth/passkeys/authenticate/complete/', { credential })
 }
 
 /** Admin-only: remove every second factor and recovery code for a user. */
@@ -288,15 +290,13 @@ export async function register(payload: RegisterInput): Promise<{ detail: string
 /** Which kind of link was used: a self-registration or a ZEV-access invitation (#761). */
 export type VerificationPurpose = 'signup' | 'invitation'
 
-export async function verifyEmail(token: string): Promise<{ purpose: VerificationPurpose; challenge?: LinkChallenge }> {
-  const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>(
-    '/auth/verify-email/', { token },
-  )
+type VerificationResult = { purpose: VerificationPurpose } & LoginResult
+
+export async function verifyEmail(token: string): Promise<VerificationResult> {
+  type VerificationResponse = { purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })
+  const { data } = await postSession<VerificationResponse>('/auth/verify-email/', { token })
   const purpose = data.purpose ?? 'signup'
-  if (data.mfa_required) {
-    return { purpose, challenge: { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods } }
-  }
-  return { purpose }
+  return data.mfa_required ? { purpose, ...mfaChallenge(data) } : { purpose, mfaRequired: false }
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {
@@ -309,7 +309,7 @@ export async function fetchOAuthProviders(): Promise<OAuthProvider[]> {
 }
 
 export async function oauthLoginInitiate(providerSlug: string): Promise<OAuthLoginInitiateResponse> {
-  const { data } = await api.post<OAuthLoginInitiateResponse>(`/auth/oauth/login/${providerSlug}/`)
+  const { data } = await postSession<OAuthLoginInitiateResponse>(`/auth/oauth/login/${providerSlug}/`, {}, 'begin')
   return data
 }
 
@@ -319,7 +319,7 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
 }
 
 export async function oauthTokenExchange(code: string): Promise<void> {
-  await api.post('/auth/oauth/token-exchange/', { code })
+  await postSession('/auth/oauth/token-exchange/', { code })
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

@@ -97,6 +97,9 @@ impostare una password. Il link funziona anche se la password temporanea è scad
 indirizzo e-mail, chieda al gestore del server di [recuperare
 l’account](11-roles-and-permissions.md#un-utente-non-riesce-ad-accedere).
 
+Se openZEV rifiuta la password, provi un’altra frase
+con lo stesso link prima che scada.
+
 Quando imposta una nuova password, tutte le sessioni vengono chiuse su tutti i dispositivi. Acceda
 di nuovo con la nuova password e con il consueto secondo fattore, se previsto.
 

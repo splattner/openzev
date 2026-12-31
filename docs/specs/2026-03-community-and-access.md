@@ -496,6 +496,45 @@ refresh and saved impersonation credentials. Tokens from the former Django
 key or without the required claims fail validation. See
 [ADR 0075](../adr/0075-independent-jwt-signing.md) for the cutover.
 
+**Pre-authentication CSRF.** `GET /api/v1/auth/csrf/` (`AllowAny`, no authentication)
+calls Django's `get_token` and returns `200 {"csrfToken": "<masked>"}` with
+`Cache-Control` including `private, no-store` and `Vary` including `Cookie`.
+Django sets the host-only CSRF cookie (`__Host-csrftoken` in production, `csrftoken` in debug) when missing or malformed.
+For a valid cookie the view masks the secret again and clears the renewal
+flag set by `get_token`. A delayed GET cannot overwrite a later rotation
+with the old secret.
+
+`SignInCsrf` and `JSONParser` apply to the following POST routes under `/api/v1/`.
+
+- `auth/token/`, `auth/token/mfa/` and `auth/verify-email/`
+- `auth/passkeys/authenticate/begin/` and `auth/passkeys/authenticate/complete/`
+- `auth/oauth/login/<provider_slug>/` (send `{}`) and `auth/oauth/token-exchange/`
+- `public/magic-link/consume/` and `public/onboarding/consume/`
+
+OpenAPI requires a JSON body even for OAuth and passkey initiation, where
+all fields are optional and callers can send `{}`. OAuth exchange also
+requires the signed cookie from the provider callback in the same browser.
+
+Send `application/json`, the cookie and `X-CSRFToken` with the masked value
+or the current cookie value. The permission rejects other media types (415)
+and uses `SessionAuthentication.enforce_csrf` even for anonymous callers and
+requests with an Authorization header. Django checks the token and any
+`Origin` against the API origin or `CSRF_TRUSTED_ORIGINS`. HTTPS requests
+without `Origin` need a matching secure `Referer`. A CSRF failure returns
+403 [`csrf_failed`](2026-12-api-error-codes.md) before throttling, credential
+verification, account activation or link use. IP throttles run before JSON
+parsing. The MFA throttle reads the challenge to identify the account and
+charges malformed input to the caller’s IP. Invalid JSON returns 400.
+Non-object JSON also returns 400 except on onboarding, which gives all
+invalid links the same 404. Existing authentication can refuse a request earlier.
+
+`accounts.sign_in.complete_sign_in` requires the `sign_in_csrf_checked`
+marker set by the permission and calls `rotate_token` on session issuance.
+Failures and pending challenges retain the pre-login secret. Routine refresh
+reissues the same CSRF secret. Cookie clients must use the rotated value for
+subsequent writes. Header-only bearer and API-key access to other resources
+is unchanged.
+
 **Token endpoint:** `POST /api/v1/auth/token/`
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
@@ -591,12 +630,45 @@ The [OAuth binding](2026-10-account-creation-and-sign-in.md#57-oauth) has
 its own path in debug only. `CSRF_TRUSTED_ORIGINS` defaults to `CORS_ALLOWED_ORIGINS` in
 development. Production requires a public HTTPS trusted origin (`accounts.E005`).
 
+`accounts.W003` warns when the public HTTPS frontend origin has no exact or
+wildcard match in the configured CSRF origins. Compare the frontend hostname in
+lowercase and omit the default HTTPS port. Preserve the configured trust list.
+
 **Production configuration checks:** `accounts.checks.production_hosts_configured` rejects empty, wildcard, or loopback-only `ALLOWED_HOSTS` (`accounts.E003`) and requires `FRONTEND_URL` to be a public HTTPS origin (`accounts.E004`). `production_configuration_configured` rejects the console email backend and incomplete SMTP settings (`accounts.E006`/`E007`), and rejects empty or development WebAuthn relying-party settings (`accounts.E008`/`E009`). These checks are skipped when `DEBUG=True`, which is the development `.env.example` mode.
 
-The Axios instance uses `withCredentials` and `X-CSRFToken`. Its request
-interceptor selects `__Host-csrftoken` whenever present, otherwise `csrftoken`
-for development and older servers. It opts into cross-port CSRF only for the
-configured API origin on the same scheme and hostname.
+**Frontend.** The credentialed Axios instance in `frontend/src/lib/api/client.ts`
+bootstraps a mask for each sign-in and logout POST and for unsafe requests to the
+configured API on a different scheme or hostname. Concurrent callers share the in-flight GET only.
+The client never refreshes or replays bootstrap and sign-in requests on 401.
+The login form renders immediately. `SignInRoute` waits for startup identity before
+the OAuth callback. `LinkEntry` removes public credentials from the address bar
+immediately. `VerifyEmailPage` and `useLinkSignIn` wait for startup identity before
+exchanging them. If the subsequent profile load fails, `SignInProfile` retries
+only the profile for the current link visit and session.
+Bootstrap times out after ten seconds. Identity, refresh, sign-in and logout
+requests each time out after thirty seconds.
+`postSession` queues sign-in and logout behind any active refresh or prior session
+change. A request started before or during the change cannot trigger refresh or
+replay, even after completion. Browsers with Web Locks serialize these cookie
+updates and refresh across tabs on the same frontend origin (`openzev-session`).
+Browsers with `AbortSignal.timeout` limit the wait for a lock to 45 seconds.
+Only a completed session or logout increments `openzev.sessionVersion` in
+local storage. OAuth and passkey initiation and pending MFA leave it unchanged.
+This counter contains no account data or credentials. A refresh
+or logout waiting for the lock checks it again before sending. A changed
+counter also prevents replay after refresh. With storage disabled the version
+guard is local to the tab. Without Web Locks only in-tab ordering is guaranteed.
+Other writes to the configured API on the same scheme and hostname use
+Axios's live cookie lookup, preferring `__Host-csrftoken` over `csrftoken`
+even across ports. The client sends the value in `X-CSRFToken`.
+Separate frontend and API origins require credentialed CORS and CSRF trust
+for the exact frontend origin and a same-site deployment for Lax cookies.
+
+**Rollout.** Deploy or revert the UI and API together. No migration, new
+dependency, trust-list expansion or JWT invalidation is required. Reload old
+tabs and restart pending OAuth exchanges. A rollback removes pre-login
+enforcement and the extra exchange binding. Keep these checks on new sign-in
+paths and retain the callback proof if OAuth handling changes independently.
 
 **Audit.** Completed sessions follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
@@ -670,7 +742,7 @@ would need a duplicate-data and blank-address policy across all provisioning pat
 
 ### 5.3 Email verification
 
-**Endpoint:** `POST /api/v1/auth/verify-email/` (AllowAny)
+**Endpoint.** `POST /api/v1/auth/verify-email/` (`SignInCsrf`, §5.1)
 
 **Payload:** `{ token }`
 
@@ -698,9 +770,12 @@ reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 When a cleaned `VerifyEmailPage` is reopened without a token, a signed-in
 user with no usable password or a required change can continue at `/account`.
 Other missing or blank links show `auth.verify.missingToken` and offer sign-in
-and password reset. Verification runs once per visit, including under React
+and password reset. Verification waits for the initial account lookup and runs once per visit, including under React
 Strict Mode. A challenge opens `MfaChallengeForm` before any session refresh.
 A completed sign-in clears the previous query cache and loads the new identity.
+If that read fails, offer Retry, email recovery
+through `/forgot-password` with the verified address, and Sign in. Retry only
+reloads the profile. It never replays the link or second factor.
 Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
@@ -708,9 +783,12 @@ focuses its heading, with the translated step count as its description. The
 second badge only appears when coming from the signup password form
 (`state.signup`), so returning through Account shows the form without a step count.
 Invitees see no step count and go directly to `/` after setting their password.
+After a successful password write, retrying a failed profile refresh only reloads the profile.
+Accounts eligible for community setup resume on the initial community page (§5.8).
 
 OAuth exchange codes are consumed under a user lock followed by the code lock.
-Redemption requires an active account and a valid 60-second code; concurrent
+Redemption requires an active account, a valid 60-second code and the matching
+signed exchange cookie from the provider callback. Concurrent
 redemptions allow one success. If the sign-in audit write fails, redemption
 rolls back and the code can be retried before it expires.
 Login and linking use S256 PKCE. Callbacks consume the provider-specific state,
@@ -721,6 +799,74 @@ Callback issuance locks/rechecks the active user's
 session version before creating a code. Any session revocation discards pending
 codes, so an exchange racing recovery either precedes revocation (its JWT is
 then invalid) or fails. Account deactivation refuses redemption.
+
+### Password policy
+
+[ADR 0077](../adr/0077-offline-password-policy.md) applies to new credentials.
+`AUTH_PASSWORD_VALIDATORS` loads `accounts.password_policy.PasswordPolicyValidator`.
+Self-registration accepts an email and creates no usable password. Signup and
+invitation verification lead to initial setup. Validate with the prospective
+user for admin creation and bootstrap, and with the locked account for initial
+setup, change, participant recovery, emailed reset and operator recovery.
+Django admin forms also run the configured policy. Bootstrap checks the password
+at `OpenZevUserManager.create_superuser` even for `--noinput` or a requested
+Django bypass. Omitting a password can still create an unusable credential.
+Low-level ORM writes and the development-only demo seed remain trusted code.
+
+- Accept 15–1024 Unicode code points inclusive. Reject invalid Unicode, NUL,
+  CR, LF and all-whitespace submissions. Browser password controls silently
+  discard CR and LF, so refuse multiline paste and drop before insertion. Numeric or single-case values are allowed.
+  `PasswordField` requires strings with `trim_whitespace=False` on login,
+  admin creation and change. Compare both copies exactly. Hash and verify
+  without normalization, trimming or truncation. Existing password checks
+  including email change have no new length or strength requirements.
+- Compare the entire value, stripped and case-folded for lookup only, by
+  SHA-256 against the 3,000 unique digests in `accounts/blocked_passwords.sha256`.
+  Run Django’s `CommonPasswordValidator` on the original input and, if case
+  folding differs from lowercasing, on the folded comparison value too.
+  Never store or send a candidate fingerprint. The snapshot is public screening
+  data. Account password hashing continues to use Django's configured hashers.
+- Reject when all case-folded letters, in order, consist of one or more of
+  the following words, allowing repeats. Use the letters of username, email,
+  email local part, first name and last name. Include their individual words
+  (split on non-letters, except for the full email), plus `openzev`, `zev`, `openzevch`,
+  `openzevlocal`, `admin`, `administrator`, `login`, `anmeldung`, `connexion`,
+  `accesso`, `password`, `passwort` and `motdepasse`. Ignore empty words. This
+  catches punctuation and year variants while allowing unrelated passphrases.
+- When `must_change_password` is set and a usable password exists, refuse an
+  exact match with that hash (`initial_password_reused`). Use `check_password`
+  without a setter to leave the hash and any reset token untouched.
+- The snapshot uses the Xato breach-derived frequency list in SecLists
+  [revision 9d4bac7, MIT](https://github.com/danielmiessler/SecLists/blob/9d4bac77227046b9dfb13f9caa4e5f0f96377e09/LICENSE),
+  file `Passwords/Common-Credentials/xato-net-10-million-passwords.txt`,
+  source SHA-256 `c95989fecfae9c91aa9f5c730344d5cabd6335bb094c9c60aba16bf1742a72fe`.
+  To refresh, use a reviewed ranked source offline. Read UTF-8 lines without
+  CR/LF, skip undecodable rows, NUL, lengths outside 15–1024 and stripped
+  lengths under 15. Take the first 3,000 distinct comparison digests, sort the
+  lowercase hex lines, terminate each with LF, and update the source reference,
+  license and validator checksum together. Missing or changed data prevents
+  validator initialization. The Django security check `accounts.E017` flags
+  incomplete packaging during `manage.py check`. No request triggers a download.
+- `NewPasswordFields` and `usePasswordForm` serve verification, account security
+  and emailed reset. Read masked controls via FormData, count code points and
+  focus the first invalid field. Preserve values when refusing multiline paste
+  or drop, and ignore transfers while saving. Allow paste and autofill with
+  `new-password` for both copies and `current-password` for the old value.
+  Account and initial password forms reset on account change, check the
+  current session before submitting and invalidate `queryKeys.auth.mfa()`
+  after saving. Initial setup checks the refreshed account ID before
+  continuing. Email changes read the current password from the submitted form.
+  [Password errors](2026-12-api-error-codes.md#password-validation) are localized.
+
+**Deployment and rollback.** No schema, data, worker or network migration.
+Ship the digest file and license with the backend. Compose updates the API and UI
+in one image. For separate deployments, switch all API instances together before
+enabling the new UI. A mixed fleet may trim spaces differently.
+Existing hashes remain valid, with no periodic rotation. For older credentials
+created through a trimming field, use the value that was actually stored without
+the outer spaces. Reverting restores the previous rules. Keep the exact-input
+login change on rollback or use emailed recovery for newly space-sensitive
+passwords. The temporary-password gate and session lifetime are separate controls.
 
 ### 5.4 Initial password set
 
@@ -735,8 +881,7 @@ An established password requires the old password or the separate, timed
 here as at every other credential issuer (§5.7).
 
 **Flow:**
-1. Validate the password with Django's password validators. Wherever these validators run,
-   `AllowedCharactersValidator` rejects new passwords containing null bytes or Unicode surrogates.
+1. Apply the [password policy](#password-policy) after locking the current session.
 2. Set password and its participant origin from the authenticated session, clear `must_change_password`, then `_finish_password_change` revokes other sessions and all onboarding/magic links across communities. API keys are retained.
 3. `keep_current_session` sets fresh cookies retaining credential origin but without recovery permission; schedule `password_changed` after commit. Audit `password.set_initial` records both link-retirement counts and the actual prior pending-change flag.
 
@@ -746,7 +891,7 @@ here as at every other credential issuer (§5.7).
 
 **Payload:** `{ old_password, new_password }`
 
-Validates old password, sets new password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
+Under the current session lock, check the old password without upgrading its hash and apply the [password policy](#password-policy) to the new one. Success sets the password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
 a failing audit insert rolls back credentials, sessions and links and schedules no notification.
 
 ### 5.6 Profile (me)
@@ -867,9 +1012,10 @@ table; a password or address change, session revocation, deactivation, or losing
 
 **Confirm:** `POST /api/v1/auth/password-reset/confirm/` `{ token, new_password }` (AllowAny,
 `AuthVerifyThrottle`). An unusable token is `400 "This link is invalid or has expired."`; a missing
-or weak password (`validate_password` with the account) is `400 {detail}` and leaves the token valid.
-Otherwise, under the user lock, `password_reset.resolve_token(token, user=locked)`
-rechecks signed expiry, activity, address, password hash and session version. Set an
+password returns 400. Under the user lock, `password_reset.resolve_token(token, user=locked)`
+rechecks signed expiry, activity, address, password hash and session version.
+Then validate the new password against that account. Policy failures return
+400 `{code, detail}` and leave the token valid. On success set an
 independent password (`password_from_participant_link=False`), clear
 `must_change_password`, **revoke all sessions** (§5.6b), revoke the account's participant onboarding
 and outstanding magic links, and audit `password.reset` (actor = the account;
@@ -910,19 +1056,37 @@ replay that intent. Explicit hash writes require `update_fields`.
 Profile serializers save only submitted writable fields. Admin/self-setup promotion
 preserves independent password/requirement changes and synchronizes retired credential
 state; combining a marked password write with promotion raises `ValidationError`.
-Trusted recovery: `python manage.py recover_password <username>` prompts twice,
-validates the password, and calls `accounts.passwords.recover_password` under the user
-lock. It writes the password, clears `password_from_participant_link` and
+The `recover_password <username>` command checks activation before prompting twice, then
+`accounts.passwords.recover_password` locks the user and validates the password.
+Operator changes, including admin resets, reject inactive accounts with unconsumed
+signup or invitation records. The account holder must finish activation,
+even after a link is reissued. The admin form attaches this message to the
+usable-password option when present or the first password field. Successful
+operator writes retire any unused verification links in the same transaction.
+Independent recovery writes the password, clears `password_from_participant_link` and
 `must_change_password`, and revokes sessions, onboarding links and outstanding magic tokens. Invalid input leaves the account
 unchanged. Password-hash upgrades use a conditional update against the verified
 hash, preserve provenance, and refuse authentication if a concurrent credential
 write wins. `acheck_password` delegates to the same protected synchronous path
 through `sync_to_async`, including its conditional hash upgrade. The command records `auth.password.recovered` with management-command
 source in the recovery transaction; audit failure rolls back credentials and
-session/link/code retirement. Django admin's `IndependentPasswordChangeForm` uses the same service, including
+session/link/code retirement. The openZEV `changepassword [username]` command
+also revokes sessions and links, preserving both origin and pending-change
+flags and recording `password.change`. It keeps the original temporary password
+deadline. Before prompting and again under the account lock, refuse an expired
+temporary password and direct the operator to `recover_password`. Refusal
+changes no credentials, sessions or links. The accounts app precedes Django auth for
+command resolution. Both commands take one matching pair per invocation.
+Django admin's `IndependentPasswordChangeForm` uses the same recovery service, including
 password disabling; Django admin records its normal change log. `commit=False` only
 stages the hash: deferred callers must use the recovery service to establish independent
-ownership and revoke sessions/links. Ordinary
+ownership and revoke sessions/links. The optional Django staff console also uses
+`StaffSelfPasswordChangeForm` for its own-password page. Selecting your own
+account for a privileged reset redirects there. Verify the old value,
+then under lock require an unchanged password hash and active staff status.
+Revalidate the policy there and revoke openZEV sessions and sign-in links,
+preserving origin and pending flags. Django keeps its current staff session.
+Ordinary
 `set_password()` and password-hash upgrades never clear provenance automatically.
 
 Participant-derived JWTs are rejected when independent login is required.
@@ -1360,8 +1524,11 @@ on `self.generated_password` for the view to read. Only salted hashes persist. `
 when one was generated (never present when the caller supplied their own).
 Either way `password2` must match `password` (`400` otherwise) and the account
 is created with **`must_change_password=True`**: nobody but the account holder
-should keep a password an admin picked or generated. Both go through Django's
-validators and expire after 24 hours (§5.8).
+should keep a password an admin picked or generated. Both paths validate against the prospective account.
+`accounts.initial_password.generate_temporary_password` draws 20 ASCII
+letters or digits independently with `secrets.choice`, retrying up to ten
+candidates before raising `ValidationError`. New ZEV owners use the same generator.
+Both expire after 24 hours (§5.8).
 
 ### 6.3 User detail
 
@@ -2087,7 +2254,7 @@ The sidebar (`Layout.tsx`) shows sections conditionally:
 |---|---|
 | Overview (`/`), Energy balance (`/dashboard`), Metering (`/metering/chart`, active on `/metering/chart` + `/metering/quality` + `/metering/imports`), Billing (`/billing/invoices`, active on `/billing/*`), Documents (`/documents`, right after Billing; `nav.documents`), Reports | `isZevScope` (shell role `admin`, `manager` or `viewer`; the `/reports` route itself also allows participants) |
 | Live energy (`/my-energy`, right after Energy balance) | `isZevScope` + `live_energy_data_enabled` effective (`GET /metering/live/enabled/`) |
-| Account (`/account`) | shell role `none` (only nav entry; landing page explains the unlinked state) |
+| Account (`/account`) | shell role `none` (only nav entry; landing page offers setup to eligible accounts or explains linking) |
 | Dashboard (`/`, also active on `/dashboard`) | shell role `participant` |
 | My energy system (`/my-energy`, right after Dashboard) | shell role `participant` (not `former`) + (live flag effective, or the energy data feature on and a held meter an own system can be connected to) |
 | My documents (`/me/documents`) | Shell role `participant` or `former`. Former participants retain access to delivered documents. In a management shell the *Personal* block (below) shows this link when the account holds a participation in any community (`ownParticipantIds`). |
@@ -2294,12 +2461,14 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 
 | Method | URL | Permission | Description |
 |---|---|---|---|
-| POST | `/token/` | AllowAny | JWT login issues the HttpOnly access and refresh cookies and the CSRF cookie (§5) |
-| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/`; `503 totp_unavailable` when the TOTP secret cannot be read |
-| POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | AllowAny | Passwordless passkey sign-in (user verification required); sets the same cookies as `/token/` |
-| POST | `/token/refresh/` | AllowAny | Reads the refresh cookie and enforces CSRF (§5) |
+| GET | `/csrf/` | AllowAny, no authentication | Masked `csrfToken` and CSRF cookie (§5.1) |
+| POST | `/token/` | SignInCsrf | Password login sets HttpOnly access and refresh cookies and rotates the CSRF secret on success |
+| POST | `/token/mfa/` | SignInCsrf | Complete a two-factor login with `{mfa_token, code}` (TOTP or recovery code). An unreadable TOTP secret returns `503 totp_unavailable` |
+| POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | SignInCsrf | Passwordless passkey sign-in requires user verification. Completion sets the same cookies as `/token/` |
+| POST | `/oauth/login/<provider_slug>/`, `/oauth/token-exchange/` | SignInCsrf | Start provider sign-in and redeem the browser-bound code |
+| POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
-| POST | `/verify-email/` | AllowAny | Consume verification token, activate user |
+| POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
 | POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
@@ -2649,6 +2818,7 @@ functions and count each parametrized case separately.
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
+| `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
@@ -2656,9 +2826,10 @@ functions and count each parametrized case separately.
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
+| `test_password_policy.py` | 2 | 22 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, pending activation, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands, expired temporary credentials and generator retry |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
-| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
+| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password meets the prospective account policy and cannot be reused after issuance, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
 | `test_oauth.py` | 18 | 122 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning/linking and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
@@ -2683,7 +2854,7 @@ functions and count each parametrized case separately.
 | `test_ambiguous_database_password_fails_without_disclosing_values` | 1 | Reject repeated password query parameters without exposing values |
 | `test_browser_cookie_defaults_at_startup` | 2 | Production and debug cookie names, Secure and HSTS defaults |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
-| `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |
+| `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 8 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings. Warns on frontend origin mismatch and refuses demo seeding in production |
 | `ProxySettingsTests` | 3 | Isolated settings imports check private HTTPS marker configuration, zero DRF hops and the required proxy allowlist |
 
 **`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 10 tests)
@@ -2812,9 +2983,16 @@ prior readings for that community, including rows outside the new seed window.
 - `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
-- `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
-  verification request under Strict Mode, profile retries, MFA challenge and delayed enrolment status, signup progress and focus, invitation
+- `frontend/tests/email-change-capability.test.ts` covers silent password-manager fills.
+- `frontend/tests/password-card.test.ts` covers exact autofill, simultaneous field errors, policy error focus,
+  change, setup, link recovery and expiry.
+- `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact
+  confirmation on verification and emailed reset, incomplete links, one
+  verification request under Strict Mode, delayed boot, translated refusals, session changes, profile retries, email
+  recovery after verification or MFA, delayed enrolment status, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
+- `frontend/screenshots/initial-password.spec.ts` follows a failed profile read
+  through email reset, fresh sign-in and creation of the first ZEV with a mocked API.
 
 ---
 

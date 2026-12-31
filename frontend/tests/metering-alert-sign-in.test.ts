@@ -35,6 +35,7 @@ beforeEach(() => {
     mock = new MockAdapter(api, { onNoMatch: 'throwException' })
     cleanups.push(() => mock.restore())
     mock.onGet('/auth/me/').reply(401)
+    mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'masked' })
     mock.onPost('/auth/token/refresh/').reply(401)
     mock.onGet('/auth/registration-enabled/').reply(200, { enabled: false })
     mock.onGet('/auth/oauth/providers/').reply(200, [])

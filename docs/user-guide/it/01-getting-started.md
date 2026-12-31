@@ -437,6 +437,17 @@ possono causare reindirizzamenti ciclici.
 Apra l’app all’indirizzo pubblico `https://`. Usi `SECURE_SSL_REDIRECT=False` solo
 per una prova locale in un ambiente isolato.
 
+Aggiorni insieme il frontend e l’API. Inoltri l’intestazione `Origin` senza
+modificarla. Dopo l’aggiornamento, ricarichi le schede aperte e riavvii gli
+accessi OAuth in sospeso.
+
+Tutti i siti che possono impostare cookie per il dominio principale devono
+essere attendibili. Per `accounts.W003`, confronti `FRONTEND_URL` con
+`CSRF_TRUSTED_ORIGINS`. Ometta spazi, percorsi, barre finali e porta 443.
+Per `csrf_origin` o `csrf_referer` nei log, verifichi anche l’origine del
+browser e lo schema HTTPS inoltrato dal proxy. Per `csrf_cookie` o
+`csrf_token`, verifichi le impostazioni dei cookie.
+
 **HSTS sul proxy HTTPS.** Lasci `SECURE_HSTS_SECONDS=0` in Django.
 Se modifica `.env`, ricrei i container con `docker compose up -d`. Verifichi i
 reindirizzamenti, il rinnovo del certificato e l’accesso, poi tolga i simboli
@@ -605,6 +616,13 @@ Se il reverse proxy richiede l’autenticazione HTTP Basic, prima dell’aggiorn
 le regole per `/api/v1/public/invoices/`. Le richieste di fatture, grafici e PDF usano già
 `Authorization` per il link alla fattura. Non possono inviare anche le credenziali Basic
 nella stessa intestazione.
+
+**Password durante l’aggiornamento.** Anche le password impostate da script con
+`createsuperuser` richiedono almeno 15 caratteri. Le versioni precedenti a volte
+eliminavano gli spazi iniziali e finali. Se l’accesso non riesce, riprovi senza
+questi spazi. Dopo il ritorno a una versione precedente potrebbe essere necessario
+reimpostare via e-mail le nuove password contenenti questi spazi. Le sessioni e i
+link di accesso revocati restano invalidi.
 
 **In produzione è necessario PostgreSQL.** Con `DEBUG=False`, prima di aggiornare imposti
 `DATABASE_URL` su un URL `postgres://` o `postgresql://`. Compose lo fa automaticamente. Con Helm
@@ -881,15 +899,17 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 L’account ottiene il ruolo di **amministratore**. Per accedere usi l’**indirizzo e-mail** al posto
-del nome utente. La password deve superare i consueti controlli di robustezza. Deve contenere
-almeno 8 caratteri, non può essere composta di sole cifre e non può essere una password di uso
-comune.
+del nome utente. Scelga una password unica di 15–1024 caratteri. openZEV la verifica
+anche se usa uno script. Se la password è debole, openZEV non crea l’account nemmeno se
+sceglie di saltare il controllo di Django. Veda [Password](11-roles-and-permissions.md#password).
 
-Per creare l’account da uno script senza interazione, passi la password tramite una variabile
-d’ambiente.
+Per creare l’account da uno script senza interazione, passi la password dal suo gestore di password tramite
+la variabile d’ambiente esportata `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+: "${DJANGO_SUPERUSER_PASSWORD:?Imposti ed esporti DJANGO_SUPERUSER_PASSWORD}"
+export DJANGO_SUPERUSER_PASSWORD
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 
@@ -1020,7 +1040,17 @@ all’account o alla comunità. Può anche selezionare **Esci**. Se la password 
 
 Per configurare la sua comunità selezioni **Crea account**, se la [registrazione
 autonoma](02-zev-setup.md#opzione-a-registrazione-autonoma) è abilitata. Se ha ricevuto un invito,
-apra il link nell’e-mail e imposti la password per accedere direttamente alla sua pagina iniziale.
+apra il link nell’e-mail, completi l’eventuale autenticazione a due fattori e imposti la password.
+
+Se il controllo di sicurezza non riesce durante l’accesso tramite link
+e vede la richiesta del codice,
+riprovi da lì. Altrimenti riapra il link originale dell’e-mail nello stesso
+browser. Se il problema persiste, chieda al gestore di verificare l’origine
+configurata per il frontend.
+
+Dopo l’accesso, **Riprova** ricarica solo l’account. Il link o il codice
+potrebbero essere già stati usati. Se **Verifica disconnessione** riapre
+l’account, si disconnetta di nuovo prima di lasciare il dispositivo.
 
 Quando accede o collega un account tramite OAuth, completi l’operazione nello stesso browser,
 un tentativo alla volta. Se avvia un secondo tentativo di accesso o di collegamento in un’altra

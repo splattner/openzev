@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '../src/lib/auth'
+import { AppSettingsProvider, useAppSettings } from '../src/lib/appSettings'
+import { queryKeys } from '../src/lib/api/queryKeys'
+import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
 import type { User } from '../src/types/api'
 import { Layout } from '../src/components/Layout'
 import { ProtectedRoute } from '../src/components/ProtectedRoute'
@@ -14,6 +17,8 @@ import type { ReactNode } from 'react'
 
 const apiAuth = vi.hoisted(() => ({
     fetchMe: vi.fn(),
+    fetchAppSettings: vi.fn(),
+    oauthTokenExchange: vi.fn(),
     impersonateParticipant: vi.fn(),
     login: vi.fn(),
     logout: vi.fn(),
@@ -23,6 +28,8 @@ const apiAuth = vi.hoisted(() => ({
 
 vi.mock('../src/lib/api/auth', () => ({
     fetchMe: apiAuth.fetchMe,
+    fetchAppSettings: apiAuth.fetchAppSettings,
+    oauthTokenExchange: apiAuth.oauthTokenExchange,
     impersonateParticipant: apiAuth.impersonateParticipant,
     login: apiAuth.login,
     logout: apiAuth.logout,
@@ -330,6 +337,44 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         })
 
         expect(queryClient.getQueryData(['invoices', 'list', 'all', 'all'])).toBeUndefined()
+    })
+
+    it('drops cached and pending participant settings when OAuth signs in an admin', async () => {
+        const exchange = Promise.withResolvers<void>()
+        const oldSettings = Promise.withResolvers<object>()
+        const participant = { updated_at: 'participant' }
+        const admin = { updated_at: 'admin', mfa_required: true, mfa_grace_period_days: 14 }
+        const key = queryKeys.auth.appSettings()
+        queryClient.setQueryData(key, participant)
+        apiAuth.oauthTokenExchange.mockReturnValueOnce(exchange.promise)
+        apiAuth.fetchAppSettings.mockReturnValueOnce(oldSettings.promise).mockResolvedValue(admin)
+        apiAuth.fetchMe.mockResolvedValueOnce(baseUser(null)).mockResolvedValue(adminUser)
+
+        function Policy() {
+            const { settings } = useAppSettings()
+            return createElement('output', null, settings.mfa_required ? settings.mfa_grace_period_days : 'unavailable')
+        }
+        const latest = renderProvider(createElement(AppSettingsProvider, null,
+            createElement(Policy),
+            createElement(MemoryRouter, { initialEntries: ['/oauth/callback?code=example'] },
+                createElement(Routes, null,
+                    createElement(Route, { path: '/oauth/callback', element: createElement(OAuthCallbackPage) }),
+                    createElement(Route, { path: '/', element: null }),
+                ))))
+        await flush()
+        const previousSession = latest.current!.isCurrentSession
+        expect(previousSession()).toBe(true)
+        expect(latest.current!.user?.role).toBe('user')
+        expect(queryClient.getQueryData(key)).toEqual(participant)
+        expect(queryClient.isFetching({ queryKey: key })).toBe(1)
+        await act(async () => exchange.resolve())
+        await flush()
+        expect(previousSession()).toBe(false)
+        expect(latest.current!.user?.role).toBe('admin')
+        await act(async () => oldSettings.resolve(participant))
+        await flush()
+        expect(queryClient.getQueryData(key)).toEqual(admin)
+        expect(container.querySelector('output')?.textContent).toBe('14')
     })
 
     it('drops the admin\'s cache when impersonation starts', async () => {

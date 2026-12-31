@@ -8,6 +8,7 @@ import { useLinkExchange } from './linkVisit'
 type SignInState =
     | { step: 'signing-in' }
     | { step: 'mfa-required'; challenge: LinkChallenge }
+    | { step: 'retry'; resume: () => void }
     | { step: 'error'; error?: string }
 
 /** A visit consumes at most one link, after startup has finished refreshing cookies. */
@@ -30,7 +31,12 @@ export function useLinkSignIn<T extends object>(
                 if (current()) setState({ step: 'mfa-required', challenge: result })
                 return
             }
-            await completeLinkSignIn()
+            try {
+                await completeLinkSignIn()
+            } catch {
+                if (current()) setState({ step: 'retry', resume: () => onSuccess(result) })
+                return
+            }
             if (current()) onSuccess(result)
         }).catch(err => setState({ step: 'error', error: requestFailureMessage(err, t) }))
     }, [consume, onSuccess, exchange, completeLinkSignIn, isLoading, t])

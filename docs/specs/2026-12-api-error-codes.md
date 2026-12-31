@@ -34,11 +34,18 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
-| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled`, 503 `login_unavailable` |
-| `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
+| `token/` · `CustomTokenObtainPairView` | `SignInCsrf` | `password` and either `email` or `username` | 401 `invalid_credentials`, 403 `csrf_failed`, 429 `throttled`, 503 `login_unavailable` |
+| `token/mfa/` · `TokenMfaView` | `SignInCsrf` | `mfa_token`, `code` | 403 `csrf_failed`, 429 `throttled`, 503 `totp_unavailable` |
 | `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | None | 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
+
+The shared API CSRF check answers 403 `csrf_failed` for
+[sign-in](2026-03-community-and-access.md#51-jwt-authentication), cookie writes,
+refresh and logout when the token or origin check fails. It omits the
+submitted values and advises allowing cookies and trying again. OpenAPI
+uses `SignInDeniedSerializer` with required `detail` and optional `code`
+because an earlier authentication check can return an uncoded 403.
 
 `POST invoices/invoices/{id}/send-email/` and `…/retry-email/{email_log_id}/` answer
 409 `email_in_progress` (`invoices.email_attempts.EmailInProgress`) while an earlier
@@ -137,6 +144,28 @@ ZEV and metering point updates use `boundary_history` and
 `BoundaryApiTests` exercises these refusals and `grid-balance.test.ts`
 checks localized messages in the four supported languages.
 
+### Password validation
+
+New-password policy rejections on `users/`, `me/change-password/`,
+`me/set-initial-password/`, `me/reset-password/` and `password-reset/confirm/`
+under `/api/v1/auth/` return HTTP 400 with `code` and an English `detail` string.
+Admin creation and change retain the `password` or `new_password` field list.
+Map DRF’s NUL and surrogate rejections on those fields to `password_invalid`.
+The change form shows both errors when the current and new passwords fail.
+The initial and participant endpoints previously returned a list in `detail`.
+The existing `ApiErrorResponse` type covers the coded response. The client
+still reads older list responses. These routes are outside the checked snapshot.
+
+`password_too_short` and `password_too_long` report the allowed range,
+`password_whitespace` rejects an all-whitespace value,
+`password_too_common` covers common and breach-derived entries,
+`password_too_similar` covers service or personal context, and
+`password_invalid` covers CR, LF, NUL and invalid Unicode in new passwords.
+`initial_password_reused` rejects the still-pending issued password.
+Missing or malformed fields may fail before the policy runs. Neither the
+candidate nor its digest appears in the error. `NewPasswordFields` shows
+translated guidance and retains the controls for retry.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer
@@ -147,7 +176,8 @@ arrays. Preserve punctuation and localize `non_field_errors`. Only a string root
 use the caller's fallback or the translated request failure.
 
 - `requestFailureMessage` handles coded errors, uncoded 429s, connection failures
-  and 5xx responses. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
+  and 5xx responses. Bootstrap failures and uncoded 403 or 415 sign-in refusals
+  use the translated request failure, including on `VerifyEmailPage`. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
   OAuth initiation, `TotpBlock` for confirming an authenticator app. Registration uses `formatApiError` in both dialog and toast.
 - `MagicSignInPage` (`/signin/:token?`), `ParticipantOnboardingPage` (`/join/:prefix`),
   `OAuthCallbackPage` (`/oauth/callback`) and `ConfirmEmailChangePage` (`/confirm-email-change`)
@@ -175,9 +205,9 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (4) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
 | `accounts/test_mfa.py` · `UnreadableTotpSecretTests` (4) | Both 503 codes for a missing, wrong and malformed key, and the uncoded 400 without a valid challenge. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
-| `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
+| `config/test_api_errors.py` (9 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate`, `test_openapi_documents_coded_auth_errors` and `test_openapi_documents_anonymous_sign_in_csrf` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (53 cases), `login-errors.test.ts` (19 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (57 cases), `login-errors.test.ts` (26 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, CSRF and bootstrap failures, sign-out checks, profile recovery, returning from an OAuth provider, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |

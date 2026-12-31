@@ -24,15 +24,12 @@ def generate_temporary_password(**attributes) -> str:
     raise ValidationError("Could not generate a password that meets the password policy.")
 
 
-def validate_replacement(password, user, *, initial_only=False):
+def validate_replacement(password, user):
     """Report initial password reuse with a consistent API code."""
     from rest_framework.exceptions import ValidationError as ApiValidationError
 
     try:
-        if initial_only:
-            InitialPasswordValidator().validate(password, user)
-        else:
-            validate_password(password, user=user)
+        validate_password(password, user=user)
     except ValidationError as exc:
         if any(error.code == "initial_password_reused" for error in exc.error_list):
             raise ApiValidationError({

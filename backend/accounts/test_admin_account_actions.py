@@ -3,6 +3,7 @@
 Spec: docs/specs/2026-03-community-and-access.md §6.2, §6.3a.
 """
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from audit.models import AuditEvent
@@ -70,11 +71,19 @@ class AccountCreationTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.filter(username="aa_new").exists())
 
-    def test_generated_password_passes_validation(self):
+    def test_generated_password_meets_the_policy_for_the_created_user(self):
         from django.contrib.auth.password_validation import validate_password
 
         response = self._create()
-        validate_password(response.data["generated_password"])  # raises on failure
+        password = response.data["generated_password"]
+        self.assertEqual(len(password), 20)
+        user = User.objects.get(pk=response.data["id"])
+        validate_password(password, user=User(
+            username=user.username, email=user.email, first_name=user.first_name, last_name=user.last_name,
+        ))
+        with self.assertRaises(ValidationError) as rejected:
+            validate_password(password, user=user)
+        self.assertEqual(rejected.exception.error_list[0].code, "initial_password_reused")
 
     def test_response_carries_the_new_accounts_id(self):
         response = self._create()

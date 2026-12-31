@@ -78,6 +78,8 @@ METRICS_PATH = env("METRICS_PATH", default="/metrics")
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
     "config.apps.StaffAdminConfig",
+    # Resolve openZEV's session-revoking changepassword before Django's.
+    "accounts",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -90,7 +92,6 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "django_celery_beat",
     # openZEV apps
-    "accounts",
     "zev",
     "tariffs",
     "metering",
@@ -118,8 +119,8 @@ MIDDLEWARE = [
     "accounts.cookies.browser_cookie_middleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Issues the CSRF cookie and protects Django admin. DRF views check CSRF explicitly.
     "django.middleware.csrf.CsrfViewMiddleware",
-    # API CSRF is in CookieJWTAuthentication; this middleware stays for admin and Django views.
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -223,12 +224,8 @@ AUTH_USER_MODEL = "accounts.User"
 
 # ── Password validation ───────────────────────────────────────────────────────
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
-    {"NAME": "accounts.passwords.AllowedCharactersValidator"},
     {"NAME": "accounts.initial_password.InitialPasswordValidator"},
+    {"NAME": "accounts.password_policy.PasswordPolicyValidator"},
 ]
 
 # ── Internationalisation ──────────────────────────────────────────────────────

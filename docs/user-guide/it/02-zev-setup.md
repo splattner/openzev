@@ -44,9 +44,13 @@ può disattivarla in **Piattaforma → Impostazioni → Funzioni**.
 3. openZEV apre **Imposta la password**. Se il link risulta incompleto, lo apra di nuovo
    direttamente dall’e-mail originale.
 
+Se dopo la verifica l’account non si carica, scelga **Riprova**. Se il problema persiste,
+scelga **Reimposta la password** e inserisca lo stesso indirizzo e-mail. Acceda con la nuova
+password per proseguire la configurazione del RCP senza riaprire il link di verifica.
+
 **Passo 3. Impostazione della password (passaggio 1 di 2)**
 
-1. Inserisca una nuova password (minimo 8 caratteri)
+1. Inserisca una nuova password.
 2. Confermi la password
 3. Faccia clic su **Imposta password**.
 

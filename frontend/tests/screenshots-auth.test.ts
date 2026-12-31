@@ -13,12 +13,13 @@ function mockPage(cookieValues: Array<string | undefined>, status = 200) {
   for (const value of cookieValues) {
     cookies.mockResolvedValueOnce(value ? [{ name: 'openzev_access', value }] : [])
   }
+  const get = vi.fn().mockResolvedValue({ ok: () => true, status: () => 200, json: async () => ({ csrfToken: 'masked' }) })
   const post = vi.fn().mockResolvedValue({ ok: () => status === 200, status: () => status })
   const page = {
     context: () => ({ cookies }),
-    request: { post },
+    request: { get, post },
   } as unknown as Page
-  return { page, cookies, post }
+  return { page, cookies, get, post }
 }
 
 describe('screenshot authentication', () => {
@@ -36,10 +37,13 @@ describe('screenshot authentication', () => {
   })
 
   it('logs in exactly once when the context has no API access cookie', async () => {
-    const { page, post } = mockPage([undefined, 'new-access'])
+    const { page, get, post } = mockPage([undefined, 'new-access'])
     await expect(getAdminToken(page)).resolves.toBe('new-access')
+    expect(get).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
     expect(post).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/token/`, {
       data: { email: expect.any(String), password: expect.any(String) },
+      headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': 'masked' },
+      maxRedirects: 0,
     })
   })
 

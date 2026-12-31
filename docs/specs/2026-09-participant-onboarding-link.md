@@ -332,7 +332,7 @@ account policy from its schema-compatible snapshot.
 | `/zev/participants/<id>/onboarding-link/` | POST | manager/admin, zev-scoped | No | Ensure account + token, return the link; same 400 refusal as send |
 | `/zev/participants/<id>/revoke-onboarding-link/` | POST | manager/admin, zev-scoped | — | Revoke the active token; account untouched |
 | `/zev/participants/<id>/unlink-account/` | POST | **admin only** (unchanged) | — | Detach the account **and** revoke the active token |
-| `/api/v1/public/onboarding/consume/` | POST | none | — | Resolve `{prefix, s}`, ensure account, sign in; 404 like any bad link when the account has its own login (audited `participant_onboarding.consumed`, `DENIED`) |
+| `/api/v1/public/onboarding/consume/` | POST | [SignInCsrf](2026-03-community-and-access.md#51-jwt-authentication), no session required | — | Check JSON and CSRF before resolving `{prefix, s}`, ensuring the account and signing in. Protected accounts return 404 like any bad link (audited `participant_onboarding.consumed`, `DENIED`) |
 
 Send and copy return 503 `credentials_unavailable` when credential storage is
 unavailable. A missing email remains a 400. If delivery fails after issuance,
@@ -408,8 +408,8 @@ Ordinary password/OAuth/passkey sessions, API keys and impersonation have no rec
 `POST /auth/me/reset-password/` takes `{new_password}`. Under the user lock it
 checks the JWT's account id, current session version, live deadline and independent
 login boundary. Missing/expired/ineligible authority returns 403 with
-`code=password_recovery_required`; stale sessions return 401. Password validation
-failures return 400 without changing credentials or spending permission.
+`code=password_recovery_required`; stale sessions return 401. [Password policy](2026-03-community-and-access.md#password-policy)
+failures return 400 with `code` and `detail` without changing credentials or spending permission.
 Success validates and stores the password, clears `must_change_password`, bumps
 the session version, revokes all unrevoked onboarding links and outstanding magic
 tokens across the account's communities, and reissues caller cookies without

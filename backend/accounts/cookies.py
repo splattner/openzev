@@ -6,6 +6,8 @@ from django.conf import settings
 from django.core.handlers.wsgi import WSGIRequest, get_str_from_wsgi
 from django.middleware.csrf import get_token
 
+from .api_keys import hash_secret
+
 ACCESS_COOKIE = "openzev_access"
 REFRESH_COOKIE = "openzev_refresh"
 ADMIN_ACCESS_COOKIE = "openzev_admin_access"
@@ -114,3 +116,16 @@ def set_oauth_binding_cookie(response, binding: str, *, max_age: int) -> None:
         # The old callback-only cookie isn't sent on initiation. Never clear the
         # active slot in a callback response, which could race a newer attempt.
         response.delete_cookie(OAUTH_BINDING_COOKIE, path=OAUTH_BINDING_PATH, samesite="Lax")
+
+
+def oauth_exchange_cookie_name(code: str) -> str:
+    # Django signs with the cookie name as salt. Separate short-lived
+    # cookies let overlapping callbacks finish without replacing each other.
+    return cookie_name(f"openzev_oauth_exchange_{hash_secret(code)}")
+
+
+def set_oauth_exchange_cookie(response, code: str, *, max_age: int) -> None:
+    kwargs = _cookie_kwargs()
+    if not settings.SESSION_COOKIE_SECURE:
+        kwargs["path"] = "/api/v1/auth/oauth/token-exchange/"
+    response.set_signed_cookie(oauth_exchange_cookie_name(code), "1", max_age=max_age, **kwargs)

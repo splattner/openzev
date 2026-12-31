@@ -439,6 +439,17 @@ Header kann eine HTTPS-Weiterleitungsschleife verursachen.
 Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
 lokalen Smoke-Test sollte `SECURE_SSL_REDIRECT=False` gesetzt werden.
 
+Aktualisieren Sie Frontend und API gemeinsam. Leiten Sie den `Origin`-Header
+unverändert weiter. Laden Sie nach dem Update offene Tabs neu und starten
+Sie laufende OAuth-Anmeldungen erneut.
+
+Alle Websites, die Cookies für die übergeordnete Domain setzen können,
+müssen vertrauenswürdig sein. Vergleichen Sie bei `accounts.W003` die Werte
+von `FRONTEND_URL` und `CSRF_TRUSTED_ORIGINS`. Lassen Sie Leerzeichen, Pfade,
+abschliessende Schrägstriche und Port 443 weg. Prüfen Sie bei `csrf_origin`
+oder `csrf_referer` zusätzlich die Browser-Origin und das weitergeleitete
+HTTPS-Schema, bei `csrf_cookie` oder `csrf_token` die Cookie-Einstellungen.
+
 **HSTS am HTTPS-Proxy.** Belassen Sie `SECURE_HSTS_SECONDS=0` in Django.
 Erstellen Sie nach Änderungen an `.env` die Container mit `docker compose up -d` neu.
 Prüfen Sie Weiterleitungen, Zertifikatserneuerung und Anmeldung. Entfernen
@@ -606,6 +617,13 @@ Falls Ihr Reverse Proxy HTTP Basic Authentication verlangt, prüfen Sie vor dem 
 die Regeln für `/api/v1/public/invoices/`. Anfragen für Rechnungen, Diagramme und PDFs
 verwenden `Authorization` bereits für den Rechnungslink. Im selben Header können sie
 keine zusätzlichen Basic-Zugangsdaten senden.
+
+**Passwörter beim Upgrade.** Auch per Skript mit `createsuperuser`
+gesetzte Passwörter benötigen mindestens 15 Zeichen. Ältere Versionen entfernten
+teils Leerzeichen am Anfang und Ende. Falls die Anmeldung scheitert, versuchen
+Sie es ohne diese Leerzeichen. Nach einem Rollback kann bei neuen Passwörtern mit
+solchen Leerzeichen ein Zurücksetzen per E-Mail nötig sein. Widerrufene Sitzungen
+und Anmeldelinks bleiben ungültig.
 
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
@@ -886,14 +904,17 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 Das Konto erhält die Rolle **Admin**. Sie melden sich mit der **E-Mail-Adresse** an, nicht mit dem
-Benutzernamen. Das Passwort muss die üblichen Stärkeregeln erfüllen (mindestens 8 Zeichen, nicht nur
-Ziffern, kein gängiges Passwort).
+Benutzernamen. Wählen Sie ein eigenes Passwort mit 15 bis 1024 Zeichen. openZEV prüft es
+auch bei der Einrichtung per Skript. Bei einem schwachen Passwort legt openZEV kein Konto an,
+selbst wenn Sie die Prüfung in Django überspringen. Siehe [Passwörter](11-roles-and-permissions.md#passwörter).
 
-Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort über die
-Umgebungsvariable:
+Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort aus Ihrem Passwortmanager über die
+exportierte Umgebungsvariable `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+: "${DJANGO_SUPERUSER_PASSWORD:?DJANGO_SUPERUSER_PASSWORD setzen und exportieren}"
+export DJANGO_SUPERUSER_PASSWORD
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 
@@ -1022,8 +1043,18 @@ Sie können sich während der Einrichtung auch abmelden.
 
 Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls die
 [Selbstregistrierung](02-zev-setup.md#option-a-selbstregistrierung) aktiviert ist. Wenn Sie eine
-Einladung erhalten haben, öffnen Sie den Link aus der E-Mail und setzen Sie Ihr Passwort, um direkt
-zu Ihrer Startseite zu gelangen.
+Einladung erhalten haben, öffnen Sie den Link aus der E-Mail, schliessen Sie eine allfällige
+Zwei-Faktor-Abfrage ab und setzen Sie Ihr Passwort.
+
+Wenn die Sicherheitsprüfung beim Anmelden per E-Mail-Link fehlschlägt
+und die Code-Eingabe geöffnet ist,
+versuchen Sie es dort erneut. Öffnen Sie andernfalls den ursprünglichen
+E-Mail-Link im selben Browser. Bleibt das Problem bestehen, bitten Sie den
+Betreiber, die konfigurierte Frontend-Origin zu prüfen.
+
+Nach erfolgreicher Anmeldung lädt **Erneut versuchen** nur Ihr Konto neu.
+Link oder Code können bereits verbraucht sein. Öffnet **Abmeldung prüfen**
+Ihr Konto, melden Sie sich erneut ab, bevor Sie das Gerät verlassen.
 
 Wenn Sie sich über einen OAuth-Anbieter anmelden oder ein Konto verknüpfen, schliessen Sie den
 Vorgang im selben Browser ab und starten Sie jeweils nur einen Versuch. Das Starten eines zweiten

@@ -5,34 +5,30 @@ import { focusOnMount } from '../lib/useRouteFocus'
 import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmPasswordReset } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { NewPasswordFields, usePasswordForm } from '../components/NewPasswordFields'
 import { Notice } from '../components/Notice'
 
 /** The link works across devices. Resetting the password ends all sessions and requires a fresh sign-in. */
 export function ResetPasswordPage() {
     const { t } = useTranslation()
     const token = useLinkCredential()
-    const [password, setPassword] = useState('')
-    const [confirmPassword, setConfirmPassword] = useState('')
+    const { errors, read, showFailure } = usePasswordForm()
     const [loading, setLoading] = useState(false)
-    const [error, setError] = useState<string | null>(null)
     const [done, setDone] = useState(false)
 
     useDocumentTitle(t(done ? 'auth.reset.successTitle' : 'auth.reset.title'))
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (password !== confirmPassword) {
-            setError(t('auth.reset.mismatch'))
-            return
-        }
+        if (loading) return
+        const credentials = read(event.currentTarget)
+        if (!credentials) return
         setLoading(true)
-        setError(null)
         try {
-            await confirmPasswordReset(token, password)
+            await confirmPasswordReset(token, credentials.password)
             setDone(true)
         } catch (err) {
-            setError(formatApiError(err))
+            showFailure(err)
         } finally {
             setLoading(false)
         }
@@ -68,36 +64,12 @@ export function ResetPasswordPage() {
 
     return (
         <main className="center-screen">
-            <form className="card verify-card" onSubmit={handleSubmit}>
+            <form id={errors.formId} className="card verify-card" onSubmit={handleSubmit} aria-busy={loading}>
                 <h1>{t('auth.reset.title')}</h1>
                 <p className="muted">{t('auth.reset.description')}</p>
 
-                <label>
-                    <span>{t('auth.reset.newPassword')}</span>
-                    <input
-                        type="password"
-                        autoComplete="new-password"
-                        autoFocus
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        minLength={8}
-                        required
-                    />
-                </label>
-
-                <label>
-                    <span>{t('auth.reset.confirmPassword')}</span>
-                    <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        minLength={8}
-                        required
-                    />
-                </label>
-
-                {error ? <Notice tone="error">{error}</Notice> : null}
+                <NewPasswordFields errors={errors} pending={loading} autoFocus />
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
 
                 <button className="button button-primary" type="submit" disabled={loading}>
                     {loading ? t('common.loading') : t('auth.reset.submit')}

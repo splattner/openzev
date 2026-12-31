@@ -100,9 +100,9 @@ class AuthEndpointThrottleTests(TestCase):
 
     def test_oauth_login_initiate_past_its_budget_gets_429(self):
         for _ in range(3):
-            response = self.client.post(OAUTH_INITIATE, format="json")
+            response = self.client.post(OAUTH_INITIATE, {}, format="json")
             self.assertNotEqual(response.status_code, 429)
-        self.assertEqual(self.client.post(OAUTH_INITIATE, format="json").status_code, 429)
+        self.assertEqual(self.client.post(OAUTH_INITIATE, {}, format="json").status_code, 429)
 
     def test_oauth_token_exchange_past_its_budget_gets_429(self):
         for _ in range(3):

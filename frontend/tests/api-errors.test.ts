@@ -35,6 +35,15 @@ it.each(['en', 'de', 'fr', 'it'])('localizes import conflicts and supplementary 
 })
 
 it.each([
+    ['en', 'Allow cookies'], ['de', 'Erlauben Sie Cookies'], ['fr', 'Autorisez les cookies'], ['it', 'Consenta i cookie'],
+])('explains how to retry a failed security check in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const error = failed({ code: 'csrf_failed', detail: 'CSRF check failed.' })
+    expect(formatApiError(error)).toContain(guidance)
+    expect(requestFailureMessage(error, i18n.t)).toBe(formatApiError(error))
+})
+
+it.each([
     ['en', 'Too many requests. Try again in 30\u00a0s.'],
     ['de', 'Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.'],
     ['fr', 'Trop de requêtes. Réessayez dans 30\u00a0s.'],

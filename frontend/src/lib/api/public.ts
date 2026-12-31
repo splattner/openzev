@@ -1,5 +1,6 @@
 import type { MfaChallenge, PrivacyNotices, PublicInvoice } from '../../types/api'
-import { api, API_BASE_URL } from './client'
+import { api, API_BASE_URL, postSession } from './client'
+import { mfaChallenge, requestLogin } from './auth'
 
 const publicApiBase = API_BASE_URL.replace(/\/+$/, '')
 
@@ -68,11 +69,7 @@ export async function requestMagicLink(prefix: string, secret: string): Promise<
     await api.post('/public/magic-link/request/', { prefix, s: secret })
 }
 
-export interface LinkChallenge {
-    mfaRequired: true
-    mfaToken: string
-    methods: MfaChallenge['methods']
-}
+export type LinkChallenge = ReturnType<typeof mfaChallenge>
 
 /** Either the link produced a session directly, or the linked account has a
  * second factor and completing sign-in needs submitMfaChallenge() first —
@@ -82,12 +79,8 @@ export type LinkConsumeResult<T extends object = object> =
     | LinkChallenge
 
 /** Trade a one-time link for a session. Throws on an expired or used link. */
-export async function consumeMagicLink(token: string): Promise<LinkConsumeResult> {
-    const { data } = await api.post('/public/magic-link/consume/', { token })
-    if (data?.mfa_required) {
-        return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
-    }
-    return { mfaRequired: false }
+export function consumeMagicLink(token: string): Promise<LinkConsumeResult> {
+    return requestLogin('/public/magic-link/consume/', { token })
 }
 
 export interface OnboardingConsumeResult {
@@ -107,10 +100,9 @@ export async function consumeOnboardingLink(
     prefix: string,
     secret: string,
 ): Promise<LinkConsumeResult<OnboardingConsumeResult>> {
-    const { data } = await api.post('/public/onboarding/consume/', { prefix, s: secret })
-    if (data?.mfa_required) {
-        return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
-    }
+    type Result = MfaChallenge | (OnboardingConsumeResult & { mfa_required?: false })
+    const { data } = await postSession<Result>('/public/onboarding/consume/', { prefix, s: secret })
+    if (data.mfa_required) return mfaChallenge(data)
     return { mfaRequired: false, zev_name: data.zev_name, participant_name: data.participant_name }
 }
 

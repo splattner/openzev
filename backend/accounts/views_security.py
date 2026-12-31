@@ -23,7 +23,7 @@ from .models import User
 from .permissions import IsAdmin
 from .session_revocation import keep_current_session, lock_current_session, revoke_sessions
 from .throttling import AuthEmailChangeThrottle, AuthPasswordResetThrottle, AuthVerifyThrottle
-from .views import _release_mail_slot, _reserve_mail_slot
+from .views import _password_policy_error, _release_mail_slot, _reserve_mail_slot
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,8 @@ class EmailChangeRequestView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not user.check_password(str(request.data.get("current_password") or "")):
+        current_password = request.data.get("current_password")
+        if not isinstance(current_password, str) or not user.check_password(current_password):
             _audit(
                 request, "auth.email_change.failed", user,
                 f"Refused an email change for {user.email or user.username}: wrong password.",
@@ -258,12 +259,6 @@ class PasswordResetConfirmView(APIView):
         new_password = request.data.get("new_password")
         if not isinstance(new_password, str) or not new_password:
             return Response({"detail": "A new password is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            validate_replacement(new_password, user)
-        except DjangoValidationError as exc:
-            # The token is untouched: the password hash it is bound to is unchanged.
-            return Response({"detail": " ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
-
         with transaction.atomic():
             # Re-check under a row lock: two opens of the same link must not both
             # apply, and the account may have changed since resolve_token read it.
@@ -272,6 +267,11 @@ class PasswordResetConfirmView(APIView):
                 password_reset.resolve_token(token, user=locked)
             except (User.DoesNotExist, password_reset.PasswordResetError):
                 return invalid
+            try:
+                validate_replacement(new_password, locked)
+            except DjangoValidationError as exc:
+                # Leave the token and its password fingerprint untouched.
+                return _password_policy_error(exc)
             locked.set_password(new_password)
             locked.password_from_participant_link = False
             locked.must_change_password = False

@@ -118,8 +118,8 @@ backend:
   # Comma-separated origins (scheme + host) allowed to make browser API calls.
   # Example: "https://openzev.example.com"
   corsAllowedOrigins: ""
-  # Comma-separated origins (scheme + host) Django trusts for CSRF on unsafe
-  # methods. Cookie-authenticated writes (e.g. imports) fail without this.
+  # Exact origins Django trusts for CSRF on sign-in and cookie writes.
+  # Separate with commas. Omit spaces, paths and trailing slashes.
   # Defaults to corsAllowedOrigins when left empty.
   # Example: "https://openzev.example.com"
   csrfTrustedOrigins: ""

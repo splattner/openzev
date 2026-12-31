@@ -1,8 +1,18 @@
 from django.contrib import admin
+from django.contrib.admin.forms import AdminPasswordChangeForm as StaffPasswordChangeForm
+from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
+from django.contrib.auth.hashers import check_password
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.shortcuts import redirect
+
+from audit.models import AuditActionCategory, AuditEventSource
+from audit.services import record_audit_event
+
 from .models import AppSettings, User, VatRate
-from .passwords import recover_password
+from .passwords import recover_password, validate_recovery_target
 
 
 class AccountCreationForm(AdminUserCreationForm):
@@ -14,8 +24,54 @@ class AccountCreationForm(AdminUserCreationForm):
         return data
 
 
+class StaffSelfPasswordChangeForm(StaffPasswordChangeForm):
+    """Django's own-password view keeps the current Django session only."""
+
+    def clean_old_password(self):
+        # Avoid upgrading a hash until the entire form is accepted.
+        if not check_password(self.cleaned_data["old_password"], self.user.password):
+            raise ValidationError(self.error_messages["password_incorrect"], code="password_incorrect")
+        return self.cleaned_data["old_password"]
+
+    @transaction.atomic
+    def save(self, commit=True):
+        if not commit:
+            return super().save(commit=False)
+        # The standard form already verified the old password. Refuse to
+        # overwrite a concurrent recovery or change by another session.
+        locked = User.objects.locked().filter(pk=self.user.pk, is_active=True, is_staff=True).first()
+        if locked is None or locked.password != self.user.password:
+            raise PermissionDenied
+        try:
+            self.user = recover_password(locked, self.cleaned_data["new_password1"], independent=False)
+        except ValidationError as exc:
+            # The account context changed since form validation.
+            raise PermissionDenied from exc
+        record_audit_event(
+            action_category=AuditActionCategory.AUTH, action_type="password.change",
+            target_type="accounts.User", target=self.user, target_id=str(self.user.pk), user=self.user,
+            source=AuditEventSource.SYSTEM, summary="Changed own password in the Django admin and revoked openZEV sessions.",
+        )
+        return self.user
+
+
+admin.site.password_change_form = StaffSelfPasswordChangeForm
+
+
 class IndependentPasswordChangeForm(AdminPasswordChangeForm):
     """Trusted recovery on save(); commit=False only stages Django's password write."""
+
+    @transaction.atomic
+    def clean(self):
+        # Validate against the same account snapshot recover_password saves.
+        self.user = User.objects.locked().get(pk=self.user.pk)
+        try:
+            validate_recovery_target(self.user)
+        except ValidationError as exc:
+            # Django's change-password template only renders individual field errors.
+            self.add_error("usable_password" if "usable_password" in self.fields else "password1", exc)
+            return self.cleaned_data
+        return super().clean()
 
     def save(self, commit=True):
         if commit:
@@ -37,6 +93,14 @@ class CustomUserAdmin(UserAdmin):
         if not change and obj.has_usable_password():
             obj.must_change_password = True
         super().save_model(request, obj, form, change)
+
+    @transaction.atomic
+    def user_change_password(self, request, id, form_url=""):
+        if self.get_object(request, unquote(id)) == request.user:
+            # Self-service always requires the current password. Django would
+            # otherwise refresh this admin session after a privileged reset.
+            return redirect("admin:password_change")
+        return super().user_change_password(request, id, form_url)
 
     list_display = ("username", "email", "first_name", "last_name", "role", "is_active")
     list_filter = ("role", "is_active", "is_staff")

@@ -1,4 +1,5 @@
 frontend/src/types/generated/openapi/** linguist-generated=true
+backend/accounts/blocked_passwords.sha256 text eol=lf linguist-generated=true
 backend/tariffs/reference/elcom_h4.csv linguist-generated=true
 backend/tariffs/reference/elcom_profiles.csv linguist-generated=true
 backend/metering/importers/sdat_xsd/**/*.xsd -text linguist-generated=true

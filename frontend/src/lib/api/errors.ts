@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { csrfPath } from './client'
 import i18n from 'i18next'
 import { en } from '../../i18n/locales/en'
 import type { ApiErrorResponse } from '../../types/api'
@@ -32,6 +33,13 @@ const PLAIN_CODES: Record<string, string> = {
   boundary_reset_profile: 'pages.gridBalance.resetProfile',
   boundary_history: 'pages.gridBalance.historyError',
   boundary_limit: 'pages.gridBalance.limit',
+  password_too_short: 'account.passwordLength',
+  password_too_long: 'account.passwordLength',
+  password_whitespace: 'account.passwordWhitespace',
+  password_too_common: 'account.passwordCommon',
+  password_too_similar: 'account.passwordContext',
+  password_invalid: 'account.passwordInvalid',
+  csrf_failed: 'apiErrors.csrfFailed',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -148,6 +156,9 @@ export function requestFailureMessage(error: unknown, t: Translate): string | un
   const translated = translateApiError(response?.data, t)
   if (translated) return translated
   if (response?.status === 429) return t('apiErrors.throttled')
+  if (error.config?.url === csrfPath || (error.config?.sessionPost && [403, 415].includes(response?.status ?? 0))) {
+    return t('apiErrors.requestFailed')
+  }
   if (!response || response.status >= 500) return t('apiErrors.requestFailed')
 }
 

@@ -234,7 +234,7 @@ jobs:
                     trap "docker stop $server" EXIT
                     address=$(docker port "$server" 8080)
                     export SCREENSHOT_BASE_URL="http://$address"
-                    curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "$SCREENSHOT_BASE_URL/login" >/dev/null
+                    curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 "$SCREENSHOT_BASE_URL/login" >/dev/null
                     npm run test:browser -- --no-deps screenshots/browser-policy.spec.ts
                   '
 

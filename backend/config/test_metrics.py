@@ -260,9 +260,9 @@ def test_security_gauges_classify_only_recent_audit_decisions(django_assert_num_
 @pytest.mark.django_db
 def test_security_gauges_follow_account_audit_writers(api_client, admin_client):
     user = make_user("security_metrics")
-    login = api_client.post("/api/v1/auth/token/", {"email": user.email, "password": "incorrect"})
+    login = api_client.post("/api/v1/auth/token/", {"email": user.email, "password": "incorrect"}, format="json")
     assert login.status_code == 401
-    challenge = api_client.post("/api/v1/auth/token/mfa/", {"mfa_token": issue_challenge(user), "code": "000000"})
+    challenge = api_client.post("/api/v1/auth/token/mfa/", {"mfa_token": issue_challenge(user), "code": "000000"}, format="json")
     assert challenge.status_code == 400
     authenticate(api_client, user)
     change = api_client.post("/api/v1/auth/me/email-change/", {

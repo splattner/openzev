@@ -443,6 +443,15 @@ address or missing header can cause an HTTPS redirect loop.
 Open the app at the public `https://` URL. Only an explicitly isolated local
 smoke test should set `SECURE_SSL_REDIRECT=False`.
 
+Deploy the frontend and API together. Preserve the browser’s `Origin` header.
+After an upgrade, reload old tabs and restart pending OAuth sign-ins.
+
+Use a domain where you trust every site that can set cookies for the parent
+domain. For `accounts.W003`, compare `FRONTEND_URL` with `CSRF_TRUSTED_ORIGINS`.
+Omit spaces, paths, trailing slashes and port 443. For `csrf_origin` or
+`csrf_referer` in the logs, also check the browser’s origin and forwarded
+HTTPS scheme. For `csrf_cookie` or `csrf_token`, check cookie settings.
+
 **HSTS at the HTTPS proxy.** Leave `SECURE_HSTS_SECONDS=0` in Django.
 If you change `.env`, recreate the app with `docker compose up -d`.
 Check redirects, certificate renewal and sign-in, then uncomment the
@@ -601,6 +610,12 @@ If your reverse proxy requires HTTP Basic authentication, check its rules for
 `/api/v1/public/invoices/` before upgrading. Invoice, chart and PDF requests
 already use `Authorization` for the invoice link. They cannot send Basic
 credentials in the same header.
+
+**Password upgrade.** Scripted `createsuperuser` passwords now need at least 15
+characters. Older versions sometimes removed outer spaces. If a saved login
+fails, try it without those spaces. After a rollback, passwords newly created
+with outer spaces may require an email reset. Reverting cannot restore revoked
+sessions or sign-in links.
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
@@ -885,14 +900,17 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 The account gets the **admin** role. You sign in with the **email address**,
-not the username. The password must pass the usual strength checks (at least
-8 characters, not entirely numeric, not a common password).
+not the username. Choose a unique password of 15 to 1024 characters.
+openZEV also checks scripted setup. A weak password stops account creation
+even if you accept Django’s bypass prompt. See [passwords](11-roles-and-permissions.md#passwords).
 
 To create the account from a script instead of interactively, pass the
-password through the environment:
+password from your secret manager through the exported `DJANGO_SUPERUSER_PASSWORD` variable.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+: "${DJANGO_SUPERUSER_PASSWORD:?Set and export DJANGO_SUPERUSER_PASSWORD}"
+export DJANGO_SUPERUSER_PASSWORD
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 
@@ -1018,8 +1036,17 @@ You can also sign out during setup.
 
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
-If you received an invitation, open the emailed link and set your password
-to go directly to your start page.
+If you received an invitation, open the emailed link, complete any two-factor
+prompt and set your password.
+
+If the security check fails during sign-in from an email, retry at the code
+prompt if it’s open. Otherwise
+reopen the original email link in the same browser. If the problem persists,
+ask the operator to check the configured frontend origin.
+
+After successful sign-in, **Retry** reloads only your account. A link or code
+may already be spent. If **Check sign-out** reopens your account, sign out
+again before leaving the device.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

@@ -5,7 +5,49 @@ and emits nothing — so ``/api/schema/`` would document every endpoint while
 telling a reader nothing about how to authenticate against it.
 """
 
+from django.conf import settings
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
+from drf_spectacular.openapi import AutoSchema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+
+from rest_framework import serializers
+
+from config.api_errors import ApiErrorSerializer
+
+
+class RequiredJsonBody(AutoSchema):
+    """Initiation accepts {}, but clients still need to send JSON."""
+
+    def get_operation(self, *args, **kwargs):
+        operation = super().get_operation(*args, **kwargs)
+        if operation and "requestBody" in operation:
+            operation["requestBody"]["required"] = True
+        return operation
+
+
+class SignInDeniedSerializer(ApiErrorSerializer):
+    # Authentication can reject a request before the CSRF permission runs.
+    code = serializers.CharField(required=False, help_text="csrf_failed for CSRF rejections.")
+
+
+def sign_in_schema(**kwargs):
+    """SignInCsrf allows anonymous callers, with the bootstrap cookie and header."""
+    responses = kwargs.pop("responses", {200: dict})
+    return extend_schema(
+        auth=[],
+        responses={**responses, 403: SignInDeniedSerializer, 415: dict},
+        parameters=[
+            OpenApiParameter(
+                settings.CSRF_COOKIE_NAME, location=OpenApiParameter.COOKIE, required=True,
+                description="Retain the cookie from GET /api/v1/auth/csrf/.",
+            ),
+            OpenApiParameter(
+                "X-CSRFToken", location=OpenApiParameter.HEADER, required=True,
+                description="Send the csrfToken returned by GET /api/v1/auth/csrf/.",
+            ),
+        ],
+        **kwargs,
+    )
 
 
 class ApiKeyAuthenticationScheme(OpenApiAuthenticationExtension):

@@ -11,7 +11,8 @@ import { InitialPasswordPage } from './InitialPasswordPage'
 import { MfaChallengeForm } from '../components/MfaChallengeForm'
 import type { LinkChallenge } from '../lib/api/public'
 import { verifyEmail, type VerificationPurpose } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { SignInProfile } from '../components/SignInProfile'
+import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import type { User } from '../types/api'
 import { Notice } from '../components/Notice'
 
@@ -40,9 +41,8 @@ export function VerifyEmailPage() {
         try {
             const profile = await completeLinkSignIn()
             if (current() && profile) continueSignIn(profile)
-        } catch (err) {
-            setErrorMsg(formatApiError(err))
-            setStep('retry')
+        } catch {
+            if (current()) setStep('retry')
         }
     }, [continueSignIn, completeLinkSignIn])
 
@@ -59,15 +59,15 @@ export function VerifyEmailPage() {
         void exchange(async current => {
             const result = await verifyEmail(token)
             if (current()) setPurpose(result.purpose)
-            if (result.challenge) {
+            if (result.mfaRequired) {
                 if (!current()) return
-                setChallenge(result.challenge)
+                setChallenge(result)
                 setStep('mfa')
                 return
             }
             await loadProfile(current)
         }).catch(err => {
-            setErrorMsg(formatApiError(err))
+            setErrorMsg(requestFailureMessage(err, t) ?? formatApiError(err))
             setStep('error')
         })
     }, [token, exchange, isLoading, loadProfile, t])
@@ -105,17 +105,25 @@ export function VerifyEmailPage() {
         )
     }
 
-    if (step === 'error' || step === 'retry') {
+    if (step === 'retry') {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
-                    <h1>{t(step === 'retry' ? 'auth.verify.profileFailed' : 'auth.verify.errorTitle')}</h1>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.verify.profileFailed')}</h1>
+                    <SignInProfile failed link verifiedEmail onLoaded={continueSignIn} />
+                    <Link to="/login" replace className="button button-ghost">{t('auth.submit')}</Link>
+                </div>
+            </main>
+        )
+    }
+
+    if (step === 'error') {
+        return (
+            <main className="center-screen">
+                <div className="card verify-card">
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
                     <Notice tone="error">{errorMsg}</Notice>
-                    {step === 'retry' && <button className="button button-primary" onClick={() => {
-                        setStep('verifying')
-                        void exchange(loadProfile)
-                    }}>{t('common.retry')}</button>}
-                    <Link to="/login" className="button button-outline">
+                    <Link to="/login" replace className="button button-outline">
                         {t('auth.submit')}
                     </Link>
                     <Link className="text-link" to="/forgot-password">{t('auth.forgot.link')}</Link>
@@ -128,7 +136,7 @@ export function VerifyEmailPage() {
         return (
             <main className="center-screen">
                 <MfaChallengeForm className="card verify-card" challenge={challenge}
-                    prompt={t('pages.magicSignIn.mfaPrompt')} onAuthenticated={continueSignIn}>
+                    prompt={t('pages.magicSignIn.mfaPrompt')} onVerified={loadProfile}>
                     <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.mfa.title')}</h1>
                 </MfaChallengeForm>
             </main>
@@ -136,7 +144,7 @@ export function VerifyEmailPage() {
     }
 
     if (step === 'set-password') {
-        return <InitialPasswordPage exchange={exchange} signup={purpose === 'signup'} />
+        return <InitialPasswordPage key={user?.id} exchange={exchange} signup={purpose === 'signup'} />
     }
 
     return null

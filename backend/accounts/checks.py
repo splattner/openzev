@@ -8,10 +8,27 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
+from django.core.exceptions import ImproperlyConfigured
+from django.utils.http import is_same_domain
 
 from . import mfa_crypto, stored_credentials
+from .password_policy import PasswordPolicyValidator
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
+
+
+@register(Tags.security)
+def password_blocklist_available(app_configs, **kwargs):
+    """Check the packaged data before an operator needs password recovery."""
+    try:
+        PasswordPolicyValidator()
+    except (OSError, ImproperlyConfigured):
+        return [Error(
+            "The password blocklist is missing or damaged.",
+            hint="Restore the complete backend package for this release.",
+            id="accounts.E017",
+        )]
+    return []
 
 
 def _is_public_https_origin(value):
@@ -173,6 +190,22 @@ def production_configuration_configured(app_configs, **kwargs):
                 id="accounts.E005",
             )
         )
+    else:
+        frontend = str(settings.FRONTEND_URL).strip().removesuffix("/")
+        # Match the browser's serialized origin. Leave Django's trust list untouched.
+        origins = settings.CSRF_TRUSTED_ORIGINS
+        if _is_public_https_origin(frontend):
+            host = urlparse(frontend).netloc.lower().removesuffix(":443")
+            matched = f"https://{host}" in origins or any(
+                origin.startswith("https://*.") and is_same_domain(host, urlparse(origin).netloc.lstrip("*"))
+                for origin in origins
+            )
+            if not matched:
+                errors.append(Warning(
+                    "The frontend origin does not match CSRF_TRUSTED_ORIGINS.",
+                    hint="Compare FRONTEND_URL with the trusted origins. Omit spaces, default port :443 and trailing slashes.",
+                    id="accounts.W003",
+                ))
 
     email_backend = str(settings.EMAIL_BACKEND).strip()
     console_backend = "django.core.mail.backends.console.EmailBackend"

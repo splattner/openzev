@@ -19,7 +19,7 @@ from accounts.models import ApiKey, AppSettings, MagicLinkToken, OAuthExchangeCo
 from accounts.session_revocation import revoke_sessions
 from audit.models import AuditEvent, AuditEventSource
 from testing.factories import ParticipantFactory
-from testing.helpers import authenticate, make_user
+from testing.helpers import authenticate, bind_oauth_exchange, make_user
 from zev import onboarding
 from zev.models import ZevAccessGrant
 from zev.services import ensure_participant_account, get_participant_onboarding_link, send_participant_onboarding_link
@@ -57,7 +57,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         self.user.password_from_participant_link = True
         self.user.save(update_fields=["password_from_participant_link"])
         client = APIClient()
-        response = client.post("/api/v1/auth/token/", {"email": self.user.email, "password": PASSWORD})
+        response = client.post("/api/v1/auth/token/", {"email": self.user.email, "password": PASSWORD}, format="json")
         self.assertEqual(response.status_code, 200)
         for token_class, cookie in ((AccessToken, "openzev_access"), (RefreshToken, "openzev_refresh")):
             token = token_class(response.cookies[cookie].value)
@@ -85,7 +85,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 f"/api/v1/zev/participants/{self.participant.pk}/", {"address_line1": address}, format="json",
             )
             self.assertEqual(response.status_code, 200, response.data)
-            signed_in = APIClient().post("/api/v1/auth/token/", {"email": self.user.email, "password": PASSWORD})
+            signed_in = APIClient().post("/api/v1/auth/token/", {"email": self.user.email, "password": PASSWORD}, format="json")
             self.assertEqual(signed_in.status_code, 200, signed_in.data)
 
     def test_edits_copy_send_and_magic_request_preserve_password_and_pending_flag(self):
@@ -149,12 +149,12 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 self.assertTrue(self.user.must_change_password)
                 payload = {"mfa_token": challenge.data["mfa_token"], "code": "123456"}
                 with patch("accounts.mfa.verify_mfa_code", return_value=(False, None, "invalid_code")):
-                    self.assertEqual(client.post(MFA, payload).status_code, 400)
+                    self.assertEqual(client.post(MFA, payload, format="json").status_code, 400)
                 self.user.refresh_from_db()
                 self.assertEqual(self.user.password, original)
                 self.assertTrue(self.user.must_change_password)
                 with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
-                    self.assertEqual(client.post(MFA, payload).status_code, 200)
+                    self.assertEqual(client.post(MFA, payload, format="json").status_code, 200)
                 self.user.refresh_from_db()
                 self.assertFalse(self.user.has_usable_password())
                 self.assertFalse(self.user.must_change_password)
@@ -180,8 +180,8 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 notify.assert_called_once()
                 self.client.credentials()
                 self.assertFalse(second.onboarding_tokens.filter(revoked_at__isnull=True).exists())
-                self.assertEqual(APIClient().post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 404)
-                self.assertEqual(APIClient().post(MAGIC, {"token": magic.token}).status_code, 400)
+                self.assertEqual(APIClient().post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 404)
+                self.assertEqual(APIClient().post(MAGIC, {"token": magic.token}, format="json").status_code, 400)
                 self.assertEqual(self.client.get(ME).status_code, 200)
                 self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
 
@@ -260,9 +260,11 @@ class ParticipantPasswordRecoveryTests(TestCase):
         self.assertFalse(self.participant.onboarding_tokens.filter(revoked_at__isnull=True).exists())
         key.refresh_from_db()
         self.assertIsNone(key.revoked_at)
-        self.assertEqual(APIClient().post("/api/v1/auth/oauth/token-exchange/", {
+        pending = APIClient()
+        bind_oauth_exchange(pending, "pending-before-link-recovery")
+        self.assertEqual(pending.post("/api/v1/auth/oauth/token-exchange/", {
             "code": "pending-before-link-recovery",
-        }).status_code, 400)
+        }, format="json").status_code, 400)
         replay = APIClient()
         replay.credentials(HTTP_AUTHORIZATION=f"Bearer {proof}")
         self.assertEqual(replay.post(RESET, {"new_password": "Replay-password42!"}).status_code, 401)
@@ -301,12 +303,19 @@ class ParticipantPasswordRecoveryTests(TestCase):
     def test_invalid_password_does_not_spend_recovery_permission(self):
         self.choose_password()
         self.link_login()
-        for payload in ({"new_password": "short"}, {"new_password": None}, {"new_password": 42}, {}, []):
+        for payload in ({"new_password": "fourteen words"}, {"new_password": "openZEV-admin-2026"},
+                        {"new_password": None}, {"new_password": 42}, {}, []):
             with self.subTest(payload=payload):
                 self.assertEqual(self.client.post(RESET, payload, format="json").status_code, 400)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertIsNotNone(self.client.get(ME).data["password_recovery_expires_at"])
+        replacement = "  lilac ridge and snow  "
+        self.assertEqual(self.client.post(RESET, {"new_password": replacement}).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(replacement))
+        self.assertFalse(self.user.check_password(replacement.strip()))
+        self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
 
     def test_api_keys_and_missing_csrf_cannot_recover(self):
         self.choose_password()
@@ -315,7 +324,9 @@ class ParticipantPasswordRecoveryTests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
         self.assertEqual(self.client.post(RESET, {"new_password": PASSWORD}).status_code, 403)
         csrf_client = APIClient(enforce_csrf_checks=True)
-        self.link_login(client=csrf_client)
+        csrf_client.credentials(HTTP_X_CSRFTOKEN=csrf_client.get("/api/v1/auth/csrf/").data["csrfToken"])
+        self.assertEqual(self.link_login(client=csrf_client).status_code, 200)
+        csrf_client.credentials()
         self.assertEqual(csrf_client.post(RESET, {"new_password": PASSWORD}).status_code, 403)
 
     def test_revocation_and_promotion_invalidate_permission(self):
@@ -336,11 +347,11 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 response = self.link_login(door, APIClient())
                 self.assertNotIn("openzev_access", response.cookies)
                 with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
-                    completed = self.client.post(MFA, {"mfa_token": response.data["mfa_token"], "code": "123456"})
+                    completed = self.client.post(MFA, {"mfa_token": response.data["mfa_token"], "code": "123456"}, format="json")
                 self.assertEqual(completed.status_code, 200)
                 self.assertIsNotNone(self.client.get(ME).data["password_recovery_expires_at"])
         with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
-            response = self.client.post(MFA, {"mfa_token": mfa.issue_challenge(self.user), "code": "123456"})
+            response = self.client.post(MFA, {"mfa_token": mfa.issue_challenge(self.user), "code": "123456"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
 
@@ -364,12 +375,12 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 else:
                     token = magic_links.issue(user)
                     url, data = MAGIC, {"token": token.token}
-                challenge = client.post(url, data)
+                challenge = client.post(url, data, format="json")
                 self.assertTrue(challenge.data["mfa_required"])
                 self.assertNotIn("openzev_access", challenge.cookies)
                 completed = client.post(MFA, {
                     "mfa_token": challenge.data["mfa_token"], "code": pyotp.TOTP(secret).now(),
-                })
+                }, format="json")
                 self.assertEqual(completed.status_code, 200, completed.data)
                 user.refresh_from_db()
                 self.assertEqual(user.password, original_password)
@@ -405,7 +416,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
                     "participant_link": True, "password_recovery": grants_recovery,
                 })
                 with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
-                    response = APIClient().post(MFA, {"mfa_token": challenge, "code": "123456"})
+                    response = APIClient().post(MFA, {"mfa_token": challenge, "code": "123456"}, format="json")
                 self.assertEqual(response.status_code, 200)
                 for token_class, cookie in ((AccessToken, "openzev_access"), (RefreshToken, "openzev_refresh")):
                     token = token_class(response.cookies[cookie].value)
@@ -430,7 +441,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 code = mfa.issue_recovery_codes(self.user)[0]
                 client = APIClient()
                 challenge = self.link_login(door, client)
-                response = client.post(MFA, {"mfa_token": challenge.data["mfa_token"], "code": code})
+                response = client.post(MFA, {"mfa_token": challenge.data["mfa_token"], "code": code}, format="json")
                 self.assertEqual(response.status_code, 200)
                 signed_in = AuditEvent.objects.get(action_type="auth.login", actor_user=self.user, source=source)
                 self.assertEqual(signed_in.metadata_json["method"], "recovery_code")
@@ -457,7 +468,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         with patch("accounts.views.record_audit_event", side_effect=RuntimeError("audit unavailable")), \
                 patch("accounts.views.notifications.notify") as notify, self.captureOnCommitCallbacks(execute=True):
             with self.assertRaises(RuntimeError):
-                self.client.post(ME + "change-password/", {"old_password": PASSWORD, "new_password": "Replacement42!"})
+                self.client.post(ME + "change-password/", {"old_password": PASSWORD, "new_password": "Replacement-new42!"})
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertTrue(self.user.must_change_password)
@@ -478,7 +489,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
             return original()
 
         with patch("accounts.models.User.objects.locked", side_effect=revoke_before_lock):
-            response = self.client.post(MFA, {"mfa_token": challenge, "code": "123456"})
+            response = self.client.post(MFA, {"mfa_token": challenge, "code": "123456"}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("openzev_access", response.cookies)
 
@@ -519,7 +530,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         self.choose_password(pending=True)
         ZevAccessGrant.objects.create(zev=self.participant.zev, user=self.user, role="viewer")
         token = onboarding.get_or_create_for_participant(self.participant)
-        self.assertEqual(self.client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 404)
+        self.assertEqual(self.client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 404)
         self.assertEqual(self.link_login("magic").status_code, 400)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
@@ -529,7 +540,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         self.choose_password(pending=True)
         User.objects.filter(pk=self.user.pk).update(is_active=False)
         token = onboarding.get_or_create_for_participant(self.participant)
-        self.assertEqual(self.client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 404)
+        self.assertEqual(self.client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 404)
         self.assertEqual(self.link_login("magic").status_code, 400)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
@@ -558,7 +569,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
                 user = ensure_participant_account(participant)
                 _, token = get_participant_onboarding_link(participant)
                 client = APIClient()
-                self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 200)
+                self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 200)
                 if door == "magic":
                     magic = magic_links.issue(user)
                     url, data = MAGIC, {"token": magic.token}
@@ -579,7 +590,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
 
                 def consume():
                     try:
-                        return APIClient().post(url, data)
+                        return APIClient().post(url, data, format="json")
                     finally:
                         connections.close_all()
 
@@ -608,7 +619,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
         user = ensure_participant_account(participant)
         _, token = get_participant_onboarding_link(participant)
         client = APIClient()
-        self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 200)
+        self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 200)
         proof = client.cookies["openzev_access"].value
         waiting, mutex, arrivals = Event(), Lock(), []
 
@@ -650,7 +661,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
                 user.save(update_fields=["password"])
                 _, token = get_participant_onboarding_link(participant)
                 client = APIClient()
-                self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}).status_code, 200)
+                self.assertEqual(client.post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 200)
                 seeking_lock = Event()
                 original_locked = User.objects.locked
 
@@ -672,11 +683,11 @@ class PasswordRecoveryLockTests(TransactionTestCase):
                             self.assertTrue(seeking_lock.wait(5))
                             self.assertFalse(future.done())
                             if action == "recovery":
-                                self.assertEqual(client.post(RESET, {"new_password": "Replacement42!"}).status_code, 200)
+                                self.assertEqual(client.post(RESET, {"new_password": "Replacement-new42!"}).status_code, 200)
                             else:
                                 ZevAccessGrant.objects.create(zev=participant.zev, user=user, role="viewer")
                             write_finished = timezone.now()
                     magic = future.result(timeout=10)
                 self.assertGreaterEqual(magic.created_at, write_finished)
-                signed_in = APIClient().post(MAGIC, {"token": magic.token})
+                signed_in = APIClient().post(MAGIC, {"token": magic.token}, format="json")
                 self.assertEqual(signed_in.status_code, 200 if action == "recovery" else 400)
