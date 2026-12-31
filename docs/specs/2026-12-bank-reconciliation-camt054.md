@@ -445,11 +445,20 @@ of the billing hub, route `/billing/payments`.
   Preselect a sole match. Show the outstanding amount below the selected
   invoice. Reject fractional cents and guard against double clicks. Send the
   same original balance on retry after a lost response. Report any remainder.
-- Closing a remainder names the amount and keeps existing bookings. Submit the displayed balance with an optional note and refuse stale balances.
-- `PaymentRows` hides Assign until the Swiss booking date and for totals or when no funds remain. If a decision
-  removes the focused row, `useListFocus` moves focus to the list.
+- Only writers see actions on open payments. Left-align the buttons under
+  the actions heading in tables and on a full-width line below the outcome
+  in cards. **Assign** comes first with a compact outline and lines up across
+  rows even when the closing label changes. It requires a CHF credit with a
+  positive balance on or after the Swiss booking date. Batch totals without
+  details cannot be assigned.
+- **Close without an invoice** or **Close remainder** stays visible in red
+  even when assignment is unavailable. Confirmation warns that the payer's
+  name and message will be permanently deleted. Closing a remainder names
+  the amount and keeps existing bookings. Submit the displayed balance with
+  an optional note and refuse stale balances.
+- Cancelling either dialog returns focus to its opener. If a decision removes
+  the focused row, `useListFocus` moves focus to the list.
 - `ImportHistory` shows all five counts in a disclosure below the list.
-- Read-only access sees the same lists without actions.
 
 Types `BankImport`, `BankImportResult`, `BankTransaction`,
 `BankTransactionStatus` and `BankTransactionReason` live in `src/types/api.ts`.
@@ -478,9 +487,13 @@ Requests use `src/lib/api/bankPayments.ts`. Components, the focus hook and
 - `backend/zev/test_transfer.py`, `test_purge.py`, `test_participant_retention.py`,
   `backend/privacy/test_sweep.py`, `backend/exports/test_participant_data.py` and
   `backend/backups/` cover section 9.
-- `frontend/tests/bank-payments.test.ts` (29 tests): paging, sorting, choices and default amounts,
-  several files with one failure, empty state, booking in full and in part,
-  double click, refusal, focus, closing with a note, read-only access.
+- `frontend/tests/bank-payments.test.ts` (32 tests) covers paging, sorting,
+  choices and default amounts, several files with one failure, empty state,
+  booking in full and in part, double click, refusal, row action visibility
+  and order, focus after Escape, Cancel and row removal, warnings about
+  deleting payer details, closing with a note and read-only access.
+- `frontend/screenshots/billing-presentation.spec.ts` checks that **Assign**
+  lines up on payment cards with different closing labels.
 
 ### Acceptance criteria
 

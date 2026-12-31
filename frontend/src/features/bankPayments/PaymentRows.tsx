@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan } from '@fortawesome/free-solid-svg-icons'
+import type { MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { ResponsiveTableHead, SortableHeader } from '../../components/tableSorting'
@@ -10,6 +11,14 @@ import type { BankTransaction } from '../../types/api'
 import { canAssign, hasRemainder } from './bankPayments'
 
 const signedAmount = (payment: BankTransaction) => Number(payment.amount) * (payment.is_reversal ? -1 : 1)
+
+function dialogOpener(payment: BankTransaction, open: (payment: BankTransaction) => void) {
+    return (event: MouseEvent<HTMLButtonElement>) => {
+        // Safari leaves clicked buttons unfocused. Let the dialog remember its opener.
+        event.currentTarget.focus()
+        open(payment)
+    }
+}
 
 export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering, onOrder, count }: {
     payments: BankTransaction[]
@@ -31,7 +40,7 @@ export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering,
     }
     const canAct = canWrite && payments.some((payment) => payment.status === 'open')
     return (
-        <div className="table-card invoice-rows">
+        <div className="table-card invoice-rows payment-rows">
             {/* Explicit roles keep table semantics when narrow containers turn the table into cards. */}
             <table role="table" tabIndex={-1}>
                 <ResponsiveTableHead role="rowgroup">
@@ -67,11 +76,19 @@ export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering,
                                 <td role="cell" className="invoice-actions-cell">
                                     <div className="invoice-row-actions">
                                         {canAssign(payment) && (
-                                            <button type="button" className="button button-secondary button-compact" onClick={() => onAssign(payment)}>
+                                            <button
+                                                type="button"
+                                                className="button button-outline button-compact"
+                                                onClick={dialogOpener(payment, onAssign)}
+                                            >
                                                 {t('pages.bankPayments.assign.action')}
                                             </button>
                                         )}
-                                        <button type="button" className="button button-secondary button-compact" onClick={() => onDismiss(payment)}>
+                                        <button
+                                            type="button"
+                                            className="button button-secondary button-destructive button-compact"
+                                            onClick={dialogOpener(payment, onDismiss)}
+                                        >
                                             <FontAwesomeIcon icon={faBan} fixedWidth />
                                             {hasRemainder(payment) ? t('pages.bankPayments.dismiss.rest') : t('pages.bankPayments.dismiss.action')}
                                         </button>

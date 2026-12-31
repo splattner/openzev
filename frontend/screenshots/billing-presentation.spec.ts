@@ -208,6 +208,31 @@ test('BFE warnings preserve the invoice review link and only eligible drafts off
   await capture('invoices')
 })
 
+test('Assign lines up on mid-width payment cards with different closing labels', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 })
+  await mockApi(page)
+  const payment = {
+    zev: '42', booked_on: '2026-09-01', status: 'open', currency: 'CHF', amount: '100.00', is_reversal: false,
+  }
+  const results = [
+    { ...payment, id: 'full', debtor_name: 'Anna', remaining: '100.00', reason: 'no_reference', payments: [] },
+    { ...payment, id: 'partial', debtor_name: 'Ben', remaining: '4.25', reason: 'overpaid',
+      payments: [{ invoice_id: '1', invoice_number: 'R-1', amount_chf: '95.75' }] },
+  ]
+  await page.route('**/api/v1/invoices/bank-transactions/**', route => route.fulfill({
+    json: { count: results.length, next: null, previous: null, results },
+  }))
+  await page.goto('/billing/payments')
+  const cards = page.locator('.payment-rows tbody tr')
+  await expect(cards.first()).toHaveCSS('display', 'grid')
+  await expect(cards.getByRole('button', { name: 'Close without an invoice' })).toBeVisible()
+  await expect(cards.getByRole('button', { name: 'Close remainder' })).toBeVisible()
+  const assign = cards.getByRole('button', { name: 'Assign', exact: true })
+  await expect(assign).toHaveCount(2)
+  const [full, partial] = await assign.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().left))
+  expect(partial).toBeCloseTo(full, 0)
+})
+
 test('settling an invoice keeps focus on its row when the menu becomes a button', async ({ page }) => {
   const sent: Invoice = {
     ...invoice, status: 'sent', pdf_url: null, paid_chf: '10.00', outstanding_chf: '113.45',
