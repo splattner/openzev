@@ -7,8 +7,11 @@ elsewhere in the API, and a token never exceeds the account that created it.
 
 from __future__ import annotations
 
-from rest_framework.exceptions import PermissionDenied
+from enum import Enum, auto
 
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
+
+from accounts.privileged_mfa import enforcing
 from zev import access
 from zev.models import Participant
 
@@ -31,16 +34,45 @@ def can_create_token(user, zev, participant=None) -> bool:
     A whole-ZEV token needs a view of the whole ZEV. A participant token also
     goes to the participant themself, or to a manager acting for them.
     """
-    if participant is None:
-        return access.can_view(user, zev)
-    if participant.user_id == user.pk and participant.pk in _own_participant_ids(user, zev):
-        return True
-    return access.can_manage(user, zev)
+    if participant is not None and participant.zev_id != zev.pk:
+        return False
+    return _classify(user, zev, participant.pk if participant else None) is not TokenAccess.DENIED
 
 
-def token_is_still_valid(token: AnalyticsToken) -> bool:
-    """The token's creator can still reach what it is scoped to."""
-    return can_create_token(token.created_by, token.zev, token.participant)
+class TokenAccess(Enum):
+    DENIED = auto()
+    OWN = auto()
+    PRIVILEGED = auto()
+
+
+def token_access(token: AnalyticsToken, zev) -> TokenAccess:
+    """Resolve the grant and its assurance requirement together."""
+    if token.zev_id != zev.pk:
+        return TokenAccess.DENIED
+    return _classify(token.created_by, zev, token.participant_id)
+
+
+def _classify(user, zev, participant_id) -> TokenAccess:
+    if zev.disabled_at is not None:
+        return TokenAccess.DENIED
+    if participant_id is None:
+        allowed = access.can_view(user, zev)
+    elif participant_id in _own_participant_ids(user, zev):
+        return TokenAccess.OWN
+    else:
+        allowed = access.can_manage(user, zev)
+    return TokenAccess.PRIVILEGED if allowed else TokenAccess.DENIED
+
+
+def check_token_access(token: AnalyticsToken, zev) -> TokenAccess:
+    scope = token_access(token, zev)
+    if (
+        scope is TokenAccess.PRIVILEGED
+        and enforcing()
+        and (not token.issued_with_mfa or token.created_by.must_change_password)
+    ):
+        raise AuthenticationFailed("Invalid or revoked analytics token.")
+    return scope
 
 
 def resolve_visibility(request, zev) -> Visibility:
@@ -54,7 +86,9 @@ def resolve_visibility(request, zev) -> Visibility:
         if zev.disabled_at is not None:
             # An admin switched the community off; no external tool reads it meanwhile.
             raise PermissionDenied("This ZEV is disabled.")
-        if not token_is_still_valid(token):
+        # Discard any grant memo from authentication before deciding visibility.
+        access.invalidate(user)
+        if check_token_access(token, zev) is TokenAccess.DENIED:
             raise PermissionDenied("The account that created this token no longer has access.")
         if token.participant_id is None:
             return Visibility(full=True)

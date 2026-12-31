@@ -18,7 +18,7 @@ export function shellRoleFor(user: Pick<User, 'role'> | null | undefined, relati
 
 /** Mirror self-setup eligibility for ordinary accounts. A viewer or participant may still create a ZEV. */
 export function canResumeSignup(user: User | null): boolean {
-    return user?.role === 'user' && !user.impersonated_by && !user.must_change_password
+    return user?.role === 'user' && !user.impersonated_by && !user.must_change_password && !user.privileged_mfa
         && Boolean(user.may_create_zev) && user.memberships !== undefined
         && !user.memberships.some(m => m.access === 'manager' && !m.zev_disabled)
 }

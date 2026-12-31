@@ -26,6 +26,7 @@ vi.mock('../src/features/account/TwoFactorSection', () => ({ TwoFactorSection: (
 describe('OAuth callback feedback', () => {
     it.each([
         ['oauth_error=email_not_verified', 'account.linkEmailNotVerified', 'error'],
+        ['oauth_error=privileged_mfa_required', 'mfaGate.signInAgain', 'error'],
         ['oauth_error=session_revoked', 'reauth.expired', 'error'],
         ['oauth_error=invalid_state', 'reauth.expired', 'error'],
         ['oauth_error=mfa_claim_missing', 'auth.oauth.errors.mfa_claim_missing', 'error'],

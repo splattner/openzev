@@ -15,6 +15,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Literal
 
+from django.conf import settings
 from django.core import signing
 from django.db import transaction
 from django.utils import timezone
@@ -78,6 +79,7 @@ def issue_challenge(
     return signer.sign_object({
         "user": user.pk, "sv": user.session_version, "participant_link": participant_link,
         "password_recovery": password_recovery, "method": method,
+        "must_change_password": user.must_change_password,
     })
 
 
@@ -107,6 +109,15 @@ def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
         if (payload.get("method") in (None, "password") and not payload.get("password_recovery")
                 and user.temporary_password_expired):
             raise MfaChallengeError("expired_challenge")
+        if "must_change_password" in payload:
+            if payload["must_change_password"] is not user.must_change_password:
+                raise MfaChallengeError("invalid_challenge")
+        elif payload.get("method") in (None, "password") and not payload.get("password_recovery"):
+            # Legacy password challenges are safe only for settled ordinary accounts.
+            from .privileged_mfa import privileged
+
+            if user.must_change_password or privileged(user):
+                raise MfaChallengeError("invalid_challenge")
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
         return MfaChallenge(
@@ -169,24 +180,27 @@ def grace_deadline(user: User, *, app_settings: AppSettings | None = None):
     return since + timedelta(days=app_settings.mfa_grace_period_days)
 
 
-def compliance_status(user: User, *, app_settings: AppSettings, has_factor: bool) -> dict | None:
-    """Where ``user`` stands against the MFA policy, for the admin accounts
-    list — ``None`` when the policy is off.
+def compliance_status(user: User, *, app_settings: AppSettings, has_factor: bool, privileged=False) -> dict | None:
+    """Project the earliest applicable deadline without per-account queries.
 
-    ``has_factor`` is passed in rather than recomputed with ``has_any_factor``:
-    the caller (``AdminUserSerializer``) already has it from prefetched
-    relations, and this function must not query.
+    The optional enrolment write gate uses just the instance policy. The two
+    status views include privileged access, whose authentication gate runs
+    independently and may be immediate (no scheduled deadline).
     """
     deadline = grace_deadline(user, app_settings=app_settings)
-    if deadline is None:
+    if privileged:
+        cutover = settings.PRIVILEGED_MFA_ENFORCE_AT
+        if cutover is None or deadline is None or cutover < deadline:
+            deadline = cutover
+    elif deadline is None:
         return None
     if has_factor:
         compliance = "compliant"
-    elif timezone.now() < deadline:
+    elif deadline is not None and timezone.now() < deadline:
         compliance = "grace"
     else:
         compliance = "overdue"
-    return {"status": compliance, "deadline": deadline.isoformat()}
+    return {"status": compliance, "deadline": deadline.isoformat() if deadline else None}
 
 
 def removal_blocked(user: User, *, leaving: int) -> bool:
@@ -196,7 +210,11 @@ def removal_blocked(user: User, *, leaving: int) -> bool:
     Refused regardless of the grace period — the grace period is for people
     who have not enrolled yet, not a way back out once they have.
     """
-    return leaving == 0 and AppSettings.load().mfa_required
+    from . import privileged_mfa
+
+    return leaving == 0 and (
+        AppSettings.load().mfa_required or privileged_mfa.privileged(user)
+    )
 
 
 def factor_count(user: User) -> int:
@@ -205,11 +223,18 @@ def factor_count(user: User) -> int:
     return int(has_totp(user)) + user.webauthn_credentials.count()
 
 
-def drop_recovery_codes_if_unprotected(user: User) -> None:
-    """Recovery codes recover into a factor; with none left they are dead
-    weight (and re-enrolling issues a fresh set anyway)."""
+def finish_factor_removal(user: User, response) -> None:
+    """Retire proof when the final factor goes, under the same account lock."""
     if not has_any_factor(user):
+        from .cookies import clear_auth_cookies
+        from .privileged_mfa import revoke_verified_keys
+        from .session_revocation import revoke_sessions
+
         MfaRecoveryCode.objects.filter(user=user).delete()
+        revoke_verified_keys(user)
+        revoke_sessions(user)
+        clear_auth_cookies(response)
+        response["X-OpenZEV-Session-Ended"] = "true"
 
 
 def consume_recovery_code(user: User, code: str) -> bool:

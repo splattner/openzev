@@ -8,6 +8,8 @@ import { consumeOAuthAlert } from '../lib/meteringAlertLogin'
 import { oauthTokenExchange } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
+import { MfaChallengeForm } from '../components/MfaChallengeForm'
+import type { LinkChallenge } from '../lib/api/public'
 
 /** Exchange the single-use code for session cookies, then reload the signed-in user. */
 export function OAuthCallbackPage() {
@@ -17,6 +19,7 @@ export function OAuthCallbackPage() {
     const [exchanged, setExchanged] = useState(false)
     const [error, setError] = useState<{ message: string; temporary?: boolean }>()
     const didRun = useRef(false)
+    const [challenge, setChallenge] = useState<LinkChallenge>()
 
     useEffect(() => {
         if (didRun.current) return
@@ -37,7 +40,10 @@ export function OAuthCallbackPage() {
         }
 
         oauthTokenExchange(code)
-            .then(() => setExchanged(true))
+            .then(result => {
+                if (result.mfaRequired) setChallenge(result)
+                else setExchanged(true)
+            })
             .catch((err) => {
                 const failure = requestFailureMessage(err, t)
                 setError(failure ? { message: failure, temporary: true } : { message: t('auth.oauth.errors.exchangeFailed') })
@@ -45,7 +51,18 @@ export function OAuthCallbackPage() {
     }, [searchParams, t])
 
     const errorTitle = error?.temporary ? 'auth.pageTitle' : 'auth.oauth.errors.title'
-    useDocumentTitle(t(error ? errorTitle : 'auth.oauth.completing'))
+    useDocumentTitle(t(challenge ? 'auth.mfa.title' : error ? errorTitle : 'auth.oauth.completing'))
+
+    if (challenge) {
+        return (
+            <main className="center-screen">
+                <MfaChallengeForm className="card verify-card" challenge={challenge}
+                    prompt={t('pages.magicSignIn.mfaPrompt')} destination={consumeOAuthAlert}>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.mfa.title')}</h1>
+                </MfaChallengeForm>
+            </main>
+        )
+    }
 
     if (error) {
         return (

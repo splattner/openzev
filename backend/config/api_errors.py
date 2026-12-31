@@ -19,6 +19,10 @@ class CredentialsUnavailable(APIException):
 
 
 def api_exception_handler(exc, context):
+    from accounts.privileged_mfa import PrivilegedMfaRequired
+
+    if isinstance(exc, PrivilegedMfaRequired):
+        exc.record_denial(context["request"])
     if isinstance(exc, CredentialError):
         exc = CredentialsUnavailable({
             "code": "credentials_unavailable",

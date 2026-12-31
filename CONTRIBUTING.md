@@ -160,6 +160,9 @@ stack, including a narrow (~400 px) viewport. All user-facing text goes through
 From `frontend/`, set `SITE_URL`, `APP_URL`, or both. Serve the landing page
 with HTML/CSS gzip and the production app through nginx with its same-origin
 API. Use a loopback app seeded with `seed_demo` and Playwright Chromium.
+Complete first sign-in and enrolment in that isolated demo. Supply a fresh
+authenticator or recovery code via `MEASURE_ADMIN_MFA_CODE` and, if enrolled,
+`MEASURE_PARTICIPANT_MFA_CODE`. Keep codes out of logs and source control.
 
 ```bash
 SITE_URL=http://127.0.0.1:8081 APP_URL=http://127.0.0.1:8080 npm run measure:loading

@@ -47,10 +47,13 @@ def test_openapi_documents_coded_auth_errors(db):
             return schema["components"]["schemas"][body["$ref"].split("/")[-1]]
         return body
 
+    rejection = response_schema(schema["paths"]["/api/v1/auth/token/refresh/"]["post"]["responses"]["401"])
+    assert rejection["required"] == ["detail"]
+    assert rejection["properties"]["code"]["type"] == "string"
     for path, success, errors in [
         ("token/", "200", ["401", "429", "503"]),
         ("token/mfa/", "200", ["429", "503"]),
-        ("me/mfa/totp/", "200", ["503"]),
+        ("me/mfa/totp/", "200", ["403", "503"]),
         ("me/mfa/totp/confirm/", "200", ["503"]),
         ("register/", "201", ["429", "503"]),
     ]:

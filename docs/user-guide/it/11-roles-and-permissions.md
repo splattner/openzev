@@ -390,6 +390,39 @@ configuri in **Account → Sicurezza → Autenticazione a due fattori**.
 
 ![Scheda Sicurezza dell’account](../screenshots/16b-account-security.png)
 
+### Accesso con privilegi
+
+L’accesso con due fattori è obbligatorio per gli amministratori della piattaforma e dei team,
+per chi può creare comunità e per chi può gestire o consultare un’intera comunità, anche tramite
+un team o un ruolo attivo di emittente o rappresentante. La regola vale per l’intero account,
+anche per leggere le fatture. Per i soli partecipanti non cambia nulla.
+
+1. Se i diritti sono cambiati, acceda di nuovo. Se richiesto, imposti o cambi prima la password.
+   Ha 15 minuti dall’accesso per completare la configurazione. Se non ha ancora impostato
+   la prima password e il termine è scaduto, scelga **Password dimenticata?**.
+2. Registri una passkey o un’app di autenticazione e salvi i codici di recupero offline.
+   Deve mantenere almeno un fattore. Se il tempo scade acceda di nuovo.
+3. Acceda con la passkey oppure con la password o un fornitore esterno e un codice dell’app
+   o di recupero. Attenda il prossimo codice se ha appena configurato l’app.
+
+Se accede solo tramite un fornitore esterno, scelga **Aggiungi una passkey**
+e confermi con il codice inviato al suo indirizzo e-mail verificato. Se
+preferisce iniziare con un’app di autenticazione, imposti una password prima
+che entri in vigore l’obbligo.
+
+**Prima di aggiornare**, provi le passkey all’indirizzo HTTPS esatto o configuri
+`MFA_ENCRYPTION_KEYS`. Verifichi l’accesso e il recupero con un secondo amministratore.
+La regola entra in vigore subito. Per concedere tempo agli utenti, imposti
+`PRIVILEGED_MFA_ENFORCE_AT` su tutti i server con lo stesso valore, ad esempio
+`2027-01-15T09:00:00+01:00`. Fino a quel momento è possibile accedere con un solo fattore.
+Dopo la migrazione esegua `python manage.py privileged_mfa_status`. Configuri i fattori in
+**Account → Sicurezza**, acceda con due fattori e sostituisca le chiavi API esistenti,
+anche quelle di sola lettura e MCP, e i token di analisi per comunità intere o altri
+partecipanti. Alla scadenza queste credenziali devono provenire da un accesso con due fattori.
+L’amministrazione separata di Django chiude. Usi **Piattaforma** in openZEV.
+In **Piattaforma → Account → Utenti** il filtro del secondo fattore include gli
+account con privilegi anche se l’obbligo generale è disattivato.
+
 ### Conferma dell’identità
 
 Per modificare i metodi di accesso o l’autenticazione a due fattori, sostituire i codici di
@@ -434,9 +467,9 @@ visualizzato solo nei browser che supportano le passkey.
 Da questo momento, dopo la password le verrà richiesto il codice a 6 cifre. Se non ha il telefono
 con sé, scelga **Usa invece un codice di recupero**. La verifica è richiesta anche per l’accesso
 tramite il link di invito o il link monouso richiesto dalla pagina della fattura e ricevuto
-per e-mail. Il codice QR da solo apre soltanto la fattura. L’accesso tramite un fornitore di identità
-esterno resta invariato, a meno che l’amministratore non richieda al fornitore di attestare l’uso di
-un secondo fattore.
+per e-mail. Il codice QR da solo apre soltanto la fattura. Per gli account con privilegi
+che hanno configurato un fattore, anche con un fornitore esterno occorre il codice di openZEV,
+già durante la transizione. L’amministratore può richiedere anche la verifica del fornitore.
 
 In **Codici di recupero**, l’azione **Rigenera codici** richiede una conferma. I codici attuali
 cessano subito di funzionare e i nuovi vengono mostrati una sola volta.
@@ -446,6 +479,9 @@ cessano subito di funzionare e i nuovi vengono mostrati una sola volta.
 > di recupero. Se ha anche un’app di autenticazione, usi il codice a 6 cifre. A questo punto la
 > pagina di accesso propone anche **Accedi invece con una passkey**. Conservi i codici di recupero
 > in un luogo sicuro. Le permettono di accedere con la password se non può usare la passkey.
+
+Se può rimuovere l’ultimo fattore, la rimozione elimina i codici di recupero, chiude tutte
+le sessioni e revoca le chiavi API e i token di analisi emessi dopo l’accesso con due fattori.
 
 ### Obbligo per tutti gli utenti (amministratori)
 
@@ -463,13 +499,19 @@ Utenti**. Per gli account interessati la colonna Sicurezza indica «2FA richiest
 fattore** limita l’elenco a questi account. In alto compare anche il numero di account che devono
 ancora configurare un secondo fattore.
 
-Dopo la scadenza, chi non ha configurato alcun fattore non può più modificare i dati né nell’app né
-tramite API. La lettura dei dati rimane possibile. Le chiavi API sono credenziali separate e non
-consentono di completare la configurazione di un secondo fattore. L’obbligo non si applica quindi
-alle chiavi API. Chi accede esclusivamente con una chiave emessa prima dell’introduzione
-dell’obbligo può continuare a usarla senza configurare un secondo fattore.
+Dopo la scadenza la regola blocca la maggior parte delle modifiche anche tramite API.
+La lettura dei dati e le chiavi API rimangono disponibili per gli account ordinari.
+Per l’accesso con privilegi continuano a valere le regole più restrittive.
 
 ### Accesso bloccato?
+
+Gli amministratori non possono reimpostare i propri fattori. La reimpostazione chiude le
+sessioni e revoca le chiavi API e i token di analisi emessi dopo l’accesso con due fattori.
+Se tutti gli amministratori sono bloccati, un operatore autorizzato verifica separatamente
+l’identità di un amministratore attivo, registra l’autorizzazione ed esegue
+`python manage.py recover_password USER --reset-mfa`. Imposta la nuova password al prompt e la
+consegna in modo sicuro. L’operazione viene registrata e genera una notifica di sicurezza.
+Configuri subito i fattori e controlli il registro di audit. Senza `--reset-mfa` i fattori rimangono.
 
 Al secondo passaggio dell’accesso con password inserisca uno dei codici di recupero. Se ha perso
 sia i dispositivi sia i codici, si rivolga a un amministratore. Con **Piattaforma → Account →

@@ -65,6 +65,13 @@ console gets the same overview across users. Each credential keeps its own model
 | `admin` | same as above | every API key, analytics token, price feed token and push token, with owner |
 | API key, analytics token, price feed token, push token | `401`: only a session authenticates (`CookieJWTAuthentication` is the one authentication class), so a credential cannot enumerate credentials | same |
 
+Privileged accounts need a verified session to administer credentials.
+During the [MFA rollout](2026-09-two-factor-authentication.md#73b-privileged-access)
+replace API keys of privileged owners and analytics tokens with access beyond
+the creator's own live participation. An MFA reset or removal of the final
+factor revokes MFA-issued keys and analytics tokens. Price-only and supplementary
+push credentials retain their existing scope.
+
 **Analytics tokens are private to their creator.** `AnalyticsTokenViewSet.get_queryset` returns the caller's own
 non-revoked tokens, or all non-revoked tokens for an admin. The earlier rule that a ZEV manager sees and
 revokes tokens of their ZEV is removed: a participant's token is their own business, and a manager has no need
@@ -90,7 +97,8 @@ impersonation session is refused all four (`403`): each one outlives the imperso
 clears `push_token_prefix`, `push_token_hash` and both timestamps; `clear_credential()` and `issue_push_token()`
 keep them consistent.
 
-No other model changes. The `ApiKey` and `AnalyticsToken` models are untouched.
+The [privileged MFA policy](2026-09-two-factor-authentication.md#73b-privileged-access)
+adds `issued_with_mfa` to `ApiKey` and `AnalyticsToken` with application and database defaults of false.
 
 ### 4.2 Aggregated row (not stored)
 
@@ -112,6 +120,7 @@ No other model changes. The `ApiKey` and `AnalyticsToken` models are untouched.
   "last_used_at": "<iso>" | null,
   "status": "active" | "expired",
   "actions": ["revoke"] | ["rotate", "revoke"],
+  "requires_mfa_rotation": true | false, // API keys and analytics only
   "manage_url": "/…" | null          // frontend path where the owner manages the thing behind the credential
 }
 ```
@@ -214,7 +223,9 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
   `account.tokens.emptyTitle` appears below the "New" buttons.
 - A row shows: name; type badge; scope line (ZEV, participant and/or meter as present); access badge (`Read-only`,
   `Read and write`, `Read`, `Delivers readings`); `prefix…`; created; last used (or "never used"); expiry (or "no
-  expiry"); "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
+  expiry"). Both lists flag `requires_mfa_rotation` with a warning. It is true for active unverified
+  credentials of active owners with privileged reach (account authority for API keys, live token scope
+  for analytics), including before enforcement. Own-participation analytics stay exempt. Show an "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
 - Row actions by `actions`: **Revoke** (confirmation dialog, danger) calling the endpoint of §5.3; **Rotate** for
   energy tokens. Rotation and revocation cannot overlap. While a rotation is pending or a new secret
   is visible, creation and source navigation are hidden. Revoking the displayed credential clears its secret.
@@ -301,8 +312,8 @@ The [price feed tests](2026-12-price-feed.md#6-validation-and-recovery) also cov
 
 | Module | Count | Covers |
 |---|---|---|
-| `accounts/test_credentials.py` | 24 | Personal and admin lists, timestamps, scope, actions, source links, rotation and revocation |
-| `analytics/test_tokens.py` | 31 | updated: `test_a_manager_neither_sees_nor_revokes_a_participants_token` replaces the manager-sees-ZEV-tokens test, `test_a_manager_sees_the_tokens_they_made_themself` added; admin still sees all; impersonation refuses and audits creation but allows attributed revocation |
+| `accounts/test_credentials.py` | 25 | Personal and admin lists, timestamps, scope, actions, source links, MFA rotation and revocation |
+| `analytics/test_tokens.py` | 38 | MFA cutover, reset and scope changes during reads, `test_a_manager_neither_sees_nor_revokes_a_participants_token` replaces the manager-sees-ZEV-tokens test, `test_a_manager_sees_the_tokens_they_made_themself` added; admin still sees all; impersonation refuses and audits creation but allows attributed revocation |
 | `metering/test_supplementary_api.py` | +9 | `RevokePushTokenTests`: creation time on issue, holder revokes and keeps source and readings, the token stops working, rotate issues a new one afterwards, revoking twice 400, admin only besides the holder, audited without the secret, solar manager source 400, a disabled ZEV hides the source from its participant |
 | `metering/test_supplementary_ingest.py` | +1 | `push_token_last_used_at` set on first use and not rewritten within the window |
 | `zev/test_transfer.py` | – | `SchemaParityTests` lists the two new fields as excluded from the archive (transfer archives carry no credentials) |
@@ -311,7 +322,7 @@ Frontend (`frontend/tests/`):
 
 | File | Count | Covers |
 |---|---|---|
-| `tokens-section.test.ts` | 33 | Lists, filters, creation, revocation, source navigation, rotation, live feature checks and retry |
+| `tokens-section.test.ts` | 34 | Lists, filters, creation, revocation, source navigation, MFA rotation, live feature checks and retry |
 | `credentials-helpers.test.ts` | 6 | price feed option binding, counts and filters; `analyticsScopeOptions` for grants, roles, participant records, ended rows, disabled communities, the administrator's extra communities, no memberships |
 | `secret-reveal.test.ts` | 3 | shows, copies and dismisses; copy failure; caller wording and test id |
 | `admin-credentials-page.test.ts` | 10 | complete scope ordering; every kind with owner and counts; a ZEV-held push token shows the community as owner; revoke only for non-revoked; revoke as admin through the kind after confirmation; type filter reaches the server; initial load and error hide filters and counts, with retry on error; an empty inventory without filters versus a filter matching nothing, with Clear filters |

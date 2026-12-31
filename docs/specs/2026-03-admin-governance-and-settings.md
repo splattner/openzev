@@ -83,6 +83,8 @@ Singleton pattern with `pk=1` enforced by `save()` plus a `singleton_enforcer = 
 - Model `clean()` and DRF share `validate_map_tiles`. A custom provider requires a nonblank credit and an HTTPS URL with `{z}`, `{x}` and `{y}` outside the authority. Allow a leading `{s}.` subdomain and `{r}` for retina tiles. Reject credentials, fragments, whitespace, control characters, backslashes, double quotes, angle brackets and other or unmatched braces. Validate a sample URL with Django's `URLValidator` without contacting the provider. Partial updates use the stored value of the omitted field.
 
 The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_policy_changed_at` live on the same singleton; they are specified in `2026-09-two-factor-authentication.md` §4.4.
+Changing them cannot relax [privileged MFA](2026-09-two-factor-authentication.md#73b-privileged-access),
+which protects administration and billing reads and writes independently.
 
 `analytics_min_participants_for_aggregate` (`PositiveSmallIntegerField`, null = the platform default, 3 to 100) also lives there: the smallest community whose ZEV-wide analytics totals a participant may see. It is specified in `2026-10-analytics-dataset-api.md` §6a; admin-only, shown with its read-only `analytics_min_participants_default` and `analytics_min_participants_floor`.
 

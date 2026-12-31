@@ -126,7 +126,7 @@ Fill in every value. The examples below assume the instance is reached at
 |---|---|---|
 | `SECRET_KEY` | *(generated, see below)* | Required for Django signatures |
 | `JWT_SIGNING_KEY` | *(generate separately)* | Required for access and refresh tokens. [Upgrade instructions](#signing-key-upgrades-and-rotation) |
-| `DJANGO_ADMIN_ENABLED` | `False` | Keeps Django's separate `/admin/` login disabled. Use the platform pages for normal administration; enable Django admin only behind a private network or ingress/nginx allowlist. |
+| `DJANGO_ADMIN_ENABLED` | `False` | Keep it disabled during preparation. The separate Django site returns 404 once privileged MFA takes effect. Use the platform pages in openZEV. |
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
@@ -141,6 +141,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
 | `CREDENTIAL_ENCRYPTION_KEYS` | *(generate separately below)* | Set before upgrading for OAuth, onboarding links and invoice access QR codes |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |
+| `PRIVILEGED_MFA_ENFORCE_AT` | *(empty for immediate enforcement)* | Optional fixed cutover for upgrades. See [privileged access](11-roles-and-permissions.md#privileged-access) before upgrading |
 | `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, openZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, a Fernet key as for `MFA_ENCRYPTION_KEYS`)* | Encrypts the API keys participants enter to connect Solar Manager. Setting it also switches the [own energy data](20-energy-data.md) feature on (an admin can still switch it off); without it only push and file sources work |
 
@@ -541,6 +542,8 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 ### 6. Back up and update
 
+**Privileged accounts require two factors immediately by default.** Before deploying, [check the sign-in methods, recovery and credential rotation](11-roles-and-permissions.md#privileged-access). To stage the change, set the same fixed `PRIVILEGED_MFA_ENFORCE_AT` on every server before the first restart.
+
 Before upgrading, check [outbound proxy settings](#outbound-proxies) and
 retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
@@ -927,8 +930,9 @@ Then:
 
 1. Open the instance in the browser and sign in with that email address and
    password.
-2. Under **Account → Security**, turn on two-factor authentication or add a
-   passkey for the admin account.
+2. Follow the setup prompt to register a passkey or authenticator app, save the
+   recovery codes securely, then sign in again with two factors.
+   During a staged upgrade, start under **Account → Security**.
 3. Create the other people's accounts in **Platform → Accounts → Users**, or
    create a community and its first manager with the wizard in **Platform → ZEVs** —
    see [Platform Administration](14-admin-console.md).
@@ -937,8 +941,9 @@ Then:
    To limit sign-up, turn it off under **Platform → Settings → Functions**,
    or set `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
 
-Use `createsuperuser` again whenever you need another admin and cannot sign in
-— for example, if the only admin account was locked out.
+Before opening access to others, check a second administrator can sign in.
+For lost credentials, follow the [recovery procedure](11-roles-and-permissions.md#locked-out).
+The same setup prompt applies to privileged demo accounts.
 
 ## Demo Accounts
 
@@ -1047,6 +1052,10 @@ To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
 If you received an invitation, open the emailed link, complete any two-factor
 prompt and set your password.
+For [privileged access](11-roles-and-permissions.md#privileged-access), add a
+passkey or authenticator app when prompted, save your recovery codes, then sign
+in again. If the setup period ends before you set a password,
+use **Forgot your password?** to request a new link.
 
 If the security check fails during sign-in from an email, retry at the code
 prompt if it’s open. Otherwise

@@ -93,6 +93,12 @@ Mit `&format=csv` erhalten Sie eine CSV-Datei, zum Beispiel für eine Tabellenka
 
 ## Analyse-Tokens
 
+Sobald die Zwei-Faktor-Pflicht für erweiterte Rechte gilt, melden Sie sich mit
+zwei Faktoren an und ersetzen Sie Tokens für ganze Gemeinschaften oder andere
+Teilnehmer. Aktualisieren Sie das Token auch im Dashboard. Ein Token für die
+eigene aktive Teilnahme bleibt gültig. Beim Zurücksetzen der Faktoren werden
+Analyse-Tokens aus Zwei-Faktor-Anmeldungen widerrufen.
+
 Ein API-Schlüssel hat dieselben Rechte wie Ihr ganzes Konto. Erstellen Sie für ein Werkzeug, das nur
 Diagramme zeichnet, stattdessen ein **Analyse-Token**. Es kann nur diesen einen Endpunkt für einen
 ZEV (oder einen Teilnehmer darin) lesen, läuft ab und lässt sich einzeln widerrufen.

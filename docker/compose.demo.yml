@@ -2,6 +2,7 @@
 services:
   backend: &direct
     environment:
+      WEBAUTHN_ORIGIN: http://localhost:8080
       NUM_PROXIES: 0
       TRUSTED_PROXY_CIDRS: ""
   migrate: *direct

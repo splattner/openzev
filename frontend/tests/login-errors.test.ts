@@ -272,6 +272,7 @@ it.each([
 })
 
 const links = [
+    ['/oauth/callback', '/oauth/callback?code=example', '/auth/oauth/token-exchange/', OAuthCallbackPage],
     ['/signin/:token?', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
     ['/join/:prefix', '/join/example#s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
 ] as const
@@ -295,7 +296,6 @@ async function mountPublicPage(path: string, entry: string, Page: typeof MagicSi
 
 it.each([
     ...links,
-    ['/oauth/callback', '/oauth/callback?code=example', '/auth/oauth/token-exchange/', OAuthCallbackPage],
     ['/confirm-email-change', '/confirm-email-change?token=example', '/auth/confirm-email-change/', ConfirmEmailChangePage],
 ] as const)('shows a retry delay and a way back to sign-in on %s', async (path, entry, endpoint, Page) => {
     const mock = mockSignedOutSession()

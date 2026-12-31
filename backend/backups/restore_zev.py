@@ -28,6 +28,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import models, DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from invoices.bank_balances import BankSnapshot
 from zev.models import MANAGING_ROLES
@@ -523,6 +524,11 @@ def restore_zev(
                     apps.get_model("invoices.BankTransaction").objects.filter(zev_id=zev_id, pk=pk).update(
                         transferred_total_chf=total, transferred_local_chf=local,
                     )
+                # This archive predates any later factor reset. A community
+                # restore cannot attest to a credential's current MFA status.
+                apps.get_model("analytics.AnalyticsToken").objects.filter(
+                    zev_id=zev_id, issued_with_mfa=True, revoked_at=None,
+                ).update(revoked_at=timezone.now())
                 # Raw deserialization bypasses save(); enforce the global identity rule here.
                 for point in MeteringPoint.objects.filter(zev_id=zev_id):
                     try:

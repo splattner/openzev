@@ -35,7 +35,7 @@ from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import build_diff, build_instance_snapshot, record_audit_event
 
-from . import mfa, notifications, reauth
+from . import mfa, notifications, privileged_mfa, reauth
 from .authentication import CookieJWTAuthentication
 from .api_keys import hash_secret
 from .cookies import (
@@ -380,6 +380,7 @@ def _authorization_url(provider: OAuthProvider, state_token: str, challenge: str
 
 def _start_authorization(
     provider: OAuthProvider, *, user: User | None = None, from_participant_link: bool = False,
+    linked_with_mfa: bool = False,
     approval: reauth.Approval | None = None,
 ) -> Response:
     state_token = secrets.token_urlsafe(32)
@@ -389,7 +390,7 @@ def _start_authorization(
     state = OAuthState.objects.create(
         state=state_token, provider=provider, binding=binding, user=user,
         session_version=user.session_version if user else None,
-        from_participant_link=from_participant_link,
+        from_participant_link=from_participant_link, linked_with_mfa=linked_with_mfa,
     )
     if approval is not None:
         reauth.remember(_link_key(state.state_hash, provider), approval)
@@ -420,6 +421,7 @@ def oauth_link_initiate(request, provider_slug: str):
     user = lock_current_session(request)
     return _start_authorization(
         provider, user=user, from_participant_link=is_participant_link_session(request.auth),
+        linked_with_mfa=privileged_mfa.verified(request.auth),
         approval=reauth.require(request, user),
     )
 
@@ -485,6 +487,18 @@ def _finish_link(request, state, provider_uid, user_info, frontend_url):
     ).first()
     if linking_user is None:
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
+    needs_proof = (
+        privileged_mfa.enforcing() and privileged_mfa.privileged(linking_user)
+        and (not state.linked_with_mfa or linking_user.must_change_password)
+    )
+    if needs_proof:
+        _record_auth_event(
+            request, action_type="oauth.link_refused", user=linking_user,
+            summary="Refused OAuth linking: authorizing session no longer sufficient.",
+            event_status=AuditEventStatus.DENIED,
+            metadata={"provider": provider_slug, "reason": "privileged_mfa_required"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=privileged_mfa_required")
     if (linking_user.must_change_password or state.session_version is None
             or state.session_version != linking_user.session_version):
         _record_auth_event(
@@ -632,6 +646,8 @@ def oauth_callback(request, provider_slug: str):
         _record_login_failure(request, provider_slug, "invalid_state")
         return HttpResponseRedirect(f"{frontend_url}/{return_page}?oauth_error=invalid_state")
     if provider.require_mfa_claim and not mfa.amr_satisfies_mfa(user_info.get("amr")):
+        # Spec 2026-09-two-factor-authentication.md §5.4 (door 4): this flag
+        # never substitutes for local MFA on privileged sign-ins.
         target = linking_user
         if not linking:
             known = SocialAccount.objects.select_related("user").filter(provider=provider, uid=provider_uid).first()

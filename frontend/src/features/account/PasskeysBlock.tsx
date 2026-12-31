@@ -19,7 +19,7 @@ interface Props {
     passkeys: Passkey[]
     /** Called with the recovery codes when this passkey was the first factor. */
     onRecoveryCodes: (codes: string[]) => void
-    onRemove: (passkey: Passkey, onConfirm: () => void) => void
+    onRemove?: (passkey: Passkey, onConfirm: () => void) => void
 }
 
 /**
@@ -63,7 +63,10 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
             }
         },
         onError: (error, { passkey }) => {
-            if (error instanceof PasskeyCancelledError || apiErrorPayload(error)?.code === 'reauth_cancelled') return
+            if (
+                error instanceof PasskeyCancelledError
+                || ['privileged_mfa_required', 'reauth_cancelled'].includes(String(apiErrorPayload(error)?.code))
+            ) return
             errors.showApiError(error, t(passkey ? 'common.error' : 'account.passkeys.addFailed'), ['name'])
         },
     })
@@ -78,7 +81,8 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
 
     const removeMutation = useMutation({
         mutationFn: removePasskey,
-        onSuccess: () => {
+        onSuccess: sessionEnded => {
+            if (sessionEnded) return
             refresh()
             pushToast(t('account.passkeys.removedSuccess'), 'success')
         },
@@ -117,8 +121,8 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
                             <button
                                 type="button"
                                 className="button button-danger button-compact"
-                                disabled={removeMutation.isPending}
-                                onClick={() => onRemove(passkey, () => removeMutation.mutate(passkey.id))}
+                                disabled={!onRemove || removeMutation.isPending}
+                                onClick={() => onRemove?.(passkey, () => removeMutation.mutate(passkey.id))}
                             >
                                 {t('account.mfa.remove')}
                             </button>

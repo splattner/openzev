@@ -70,6 +70,7 @@ This directory captures key architectural decisions for openZEV.
 - [0065: Verify the existing account for one credential operation](0065-sensitive-action-reauthentication.md)
 - [0066: Protect stored OAuth and link credentials by use](0066-stored-credentials.md) (amends 0024)
 - [0067: Bind OAuth authorization codes to one browser transaction with S256 PKCE](0067-oauth-s256-pkce.md)
+- [0068: Require session proof of MFA for privileged access](0068-privileged-mfa.md)
 - [0069: Verify the client address across the trusted proxy chain](0069-trusted-proxy-chain.md)
 - [0070: Bind browser policy to the frontend build and cookie scope](0070-browser-policy.md)
 - [0073: Limit password checks across sign-in aliases](0073-password-sign-in-limits.md)

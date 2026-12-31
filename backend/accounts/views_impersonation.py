@@ -3,6 +3,8 @@
 Issue target-user tokens, preserve the original session, and audit start and end.
 """
 
+from django.db import transaction
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -26,15 +28,20 @@ from .cookies import (
     set_auth_cookies,
 )
 from .jwt_utils import IMPERSONATOR_SESSION_CLAIM, SESSION_CLAIM, impersonator_of, make_jwt_for_user
+from .privileged_mfa import enforcing, verified
 from .models import User
 from .permissions import IsAdmin
-from .serializers import UserSerializer
-from .session_revocation import validate_refresh_token
+from .serializers import SessionRejectionSerializer, UserSerializer
+from .session_revocation import is_session_current, lock_current_session, validate_refresh_token
 
 # Impersonation covers the account's full access.
 # Admin and inactive accounts are excluded.
 
 ACTION_TYPE = "impersonation.issue_token"
+EXPIRED_IMPERSONATION = {
+    "detail": "Impersonation ended. Sign in again.",
+    "code": "impersonation_session_expired",
+}
 
 
 def _record(request, *, summary, event_status=AuditEventStatus.SUCCESS, target=None,
@@ -73,7 +80,21 @@ class ImpersonateParticipantView(APIView):
             )
         super().permission_denied(request, message=message, code=code)
 
+    @extend_schema(request=None, responses={200: dict, 403: SessionRejectionSerializer})
+    @transaction.atomic
     def post(self, request, user_id: int, *args, **kwargs):
+        # A pending issuer cannot use the resulting session, even before cutover.
+        issuer = lock_current_session(request)
+        if not issuer.is_admin or issuer.must_change_password:
+            _record(
+                request, summary="Denied impersonation because the administrator is no longer eligible.",
+                event_status=AuditEventStatus.DENIED, target_id=str(user_id),
+            )
+            if issuer.must_change_password:
+                return Response({
+                    "code": "initial_password_required", "detail": "Set your password before continuing.",
+                }, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "Administrator access required."}, status=status.HTTP_403_FORBIDDEN)
         try:
             target_user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
@@ -114,7 +135,9 @@ class ImpersonateParticipantView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        tokens = make_jwt_for_user(target_user, impersonator=(request.user.pk, request.user.session_version))
+        tokens = make_jwt_for_user(
+            target_user, impersonator=(issuer.pk, issuer.session_version), mfa_verified=verified(request.auth),
+        )
 
         _record(
             request,
@@ -165,6 +188,7 @@ class StopImpersonationView(APIView):
     authentication_classes = [StopImpersonationAuthentication]
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=None, responses={200: dict, 400: SessionRejectionSerializer})
     def post(self, request, *args, **kwargs):
         impersonator_id = impersonator_of(request.auth)
         if not impersonator_id:
@@ -177,18 +201,14 @@ class StopImpersonationView(APIView):
         try:
             token = validate_refresh_token(admin_refresh)
             if (str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token)
-                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)):
+                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)
+                    or not is_session_current(request.auth, request.user)
+                    or (enforcing() and not verified(token))):
                 raise TokenError("The parked session does not belong to this impersonation.")
             serializer = TokenRefreshSerializer(data={"refresh": admin_refresh})
             serializer.is_valid(raise_exception=True)
         except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
-            response = Response(
-                {
-                    "detail": "Your admin session expired. Sign in again.",
-                    "code": "impersonation_session_expired",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            response = Response(EXPIRED_IMPERSONATION, status=status.HTTP_400_BAD_REQUEST)
             clear_auth_cookies(response)
         else:
             response = Response({"detail": "Impersonation ended."})

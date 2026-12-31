@@ -4,6 +4,7 @@ Production Compose mounts database passwords separately from the environment.
 """
 import os
 import secrets
+from datetime import datetime
 from pathlib import Path
 import environ
 from celery.schedules import crontab
@@ -122,6 +123,7 @@ MIDDLEWARE = [
     # Issues the CSRF cookie and protects Django admin. DRF views check CSRF explicitly.
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.privileged_mfa.AdminMfaBoundary",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -374,9 +376,26 @@ ANALYTICS_MIN_PARTICIPANTS_FOR_ZEV_AGGREGATE = env.int(
 # is: prepend the new key, run `manage.py rotate_mfa_key`, then drop the old
 # key. Generate one with:
 #     python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# Empty by default: MFA enrolment is refused (503) until this is set, rather
+# Empty by default: TOTP enrolment is refused (503) until this is set, rather
 # than falling back to a weaker guarantee. See accounts.checks.mfa_key_configured.
 MFA_ENCRYPTION_KEYS = env.list("MFA_ENCRYPTION_KEYS", default=[])
+
+
+def privileged_mfa_cutover(value):
+    """A fixed instant, never a sliding grace period on each restart."""
+    if not value:
+        return None
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.tzinfo is not None:
+            return instant
+    except ValueError:
+        pass
+    raise ImproperlyConfigured("PRIVILEGED_MFA_ENFORCE_AT must be an ISO 8601 timestamp with a UTC offset.")
+
+
+PRIVILEGED_MFA_ENFORCE_AT = privileged_mfa_cutover(env("PRIVILEGED_MFA_ENFORCE_AT", default=""))
+
 
 # OAuth clients and reusable participant links. Keep the same independent
 # newest-first keyring on the backend and worker (ADR 0066).
@@ -454,6 +473,7 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ["X-OpenZEV-Session-Ended"]
 CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256", "x-reauth-token")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 

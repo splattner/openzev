@@ -151,6 +151,7 @@ describe('needsTwoFactor', () => {
         expect(needsTwoFactor(account({ mfa_compliance: { status: 'compliant', deadline: '2026-01-01T00:00:00Z' } }))).toBe(false)
         expect(needsTwoFactor(account({ mfa_compliance: grace() }))).toBe(true)
         expect(needsTwoFactor(account({ mfa_compliance: overdue() }))).toBe(true)
+        expect(needsTwoFactor(account({ mfa_compliance: { status: 'overdue', deadline: null } }))).toBe(true)
     })
 })
 

@@ -525,6 +525,18 @@ See [team access](2026-12-access-teams.md) for actions and visibility.
 reading `request.auth` while authentication is still running. The impersonated account remains
 the actor; explicit caller attribution is preserved. Ordinary sessions and API keys add no marker.
 Both account and external credential refusals record `auth.impersonation.refused` (`DENIED`).
+When a signed, unexpired impersonation refresh is rejected, record
+`impersonation.end` with its target ID, `impersonated_by` and reason
+`refresh_rejected`. Never infer attribution from invalid or expired tokens.
+
+**Privileged access.** A restricted sign-in adds `privileged_setup` to `auth.login`.
+The authentication gate records `auth.mfa.privileged_required` (`DENIED`) with
+method, route name and next step. A failed audit write is logged separately
+and preserves the original 403. A key rejected during a lock wait retains
+the 401 response without a browser MFA denial event. `auth.mfa.reset` reports counts of removed
+factors, revoked MFA-issued API keys and analytics tokens. Emergency operator recovery records that
+event and `auth.password.recovered` with source `management_command`.
+
 The initial password gate records `auth.initial_password_required` (`DENIED`) with
 the method and URL name. To limit writes before request throttling, the cache
 admits the first event per minute for each account, session version and read/write

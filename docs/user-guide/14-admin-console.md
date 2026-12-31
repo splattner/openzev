@@ -242,6 +242,7 @@ the token and userinfo hosts, including private providers.
 Choose whether every account must use two-factor authentication, and the grace
 period they get, in **Platform → Settings → Security**. See
 [Roles and Permissions → Requiring it for everyone](11-roles-and-permissions.md#requiring-it-for-everyone-administrators).
+The grace period has no effect on [privileged access](11-roles-and-permissions.md#privileged-access).
 
 If the policy cannot be loaded initially, the controls stay disabled. Choose **Retry** in the error notice to load it again without reloading the page.
 

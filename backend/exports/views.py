@@ -63,13 +63,16 @@ def _get_owned_job_or_error(request, job_id, *, for_download=False) -> tuple[Exp
         return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
     if job.requester_id != request.user.id:
         return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
+    actor = job.requester
     if for_download and job.export_type == ExportType.PARTICIPANT_DATA:
         if not lock_export_participant(job.zev_id, job.participant_id):
             return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
-        access.refresh_write_access(job.requester, job.zev)
-    if not can_request(job.requester, job.zev, job.export_type):
+        # Only the authenticated instance carries the session or key proof.
+        actor = request.user
+        access.refresh_write_access(actor, job.zev)
+    if not can_request(actor, job.zev, job.export_type):
         return None, Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
-    if not matches_binding(job) or not scoped_jobs(job.requester).filter(pk=job.pk).exists():
+    if not matches_binding(job) or not scoped_jobs(actor).filter(pk=job.pk).exists():
         return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
     return job, None
 

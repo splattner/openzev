@@ -234,6 +234,7 @@ Token- und Userinfo-Hosts, auch bei privaten Anbietern.
 Legen Sie unter **Plattform → Einstellungen → Sicherheit** fest, ob jedes Konto
 Zwei-Faktor-Authentifizierung nutzen muss und welche Übergangsfrist gilt. Siehe
 [Rollen und Berechtigungen → Für alle vorschreiben](11-roles-and-permissions.md#für-alle-vorschreiben-administratoren).
+Die Übergangsfrist hat keinen Einfluss auf [erweiterte Rechte](11-roles-and-permissions.md#erweiterte-rechte).
 
 Kann die Richtlinie anfangs nicht geladen werden, bleiben die Steuerungen deaktiviert. Wählen Sie **Erneut
 versuchen** in der Fehlermeldung, um sie ohne Neuladen der Seite erneut zu laden.

@@ -33,7 +33,7 @@ export function VerifyEmailPage() {
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
 
     const continueSignIn = useCallback((user: User) => {
-        if (user.must_change_password) setStep('set-password')
+        if (user.must_change_password && user.privileged_mfa !== 'sign_in') setStep('set-password')
         else navigate('/', { replace: true })
     }, [navigate])
 

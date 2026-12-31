@@ -69,6 +69,20 @@ class MyCredentialsTests(CredentialsTestCase):
         self.assertEqual(set(api_key["scope"]), set(energy["scope"]))
         self.assertTrue(all(value is None for value in api_key["scope"].values()))
 
+    def test_rotation_warning_only_for_unverified_credentials_with_privileged_scope(self):
+        own = self.rows()
+        self.assertFalse(own["analytics"]["requires_mfa_rotation"])
+        self.assertFalse(own["api_key"]["requires_mfa_rotation"])
+        key = make_key(self.manager)
+        token = make_analytics(self.manager, self.zev)
+        for verified in (False, True):
+            if verified:
+                for credential in (key, token):
+                    credential.issued_with_mfa = True
+                    credential.save(update_fields=["issued_with_mfa"])
+            for row in self.rows(self.manager).values():
+                self.assertEqual(row["requires_mfa_rotation"], not verified)
+
     def test_no_secret_or_hash_is_ever_listed(self):
         text = client_for(self.holder_user).get(ME).content.decode()
 

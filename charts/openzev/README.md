@@ -225,11 +225,26 @@ Verify login and refresh before reopening traffic.
 In debug mode, an empty JWT key generates a temporary key per settings load.
 Set a shared development key to keep sessions across restarts or replicas.
 
+## Privileged MFA upgrade
+
+Privileged MFA takes effect immediately unless you set
+`backend.extraEnv.PRIVILEGED_MFA_ENFORCE_AT` to a fixed future ISO 8601
+instant with an offset. Apply the same setting to all backend replicas.
+Single-factor access remains possible during preparation. Back up the
+database and encryption keys, migrate, drain old replicas and run
+`python manage.py privileged_mfa_status` in the updated backend. Test
+passkeys or TOTP, a second administrator and recovery before cutover.
+After signing in with MFA, replace privileged API keys (including MCP)
+and analytics tokens for entire communities or other participants.
+Older credentials lose that access. See the
+[operator procedure](../../docs/specs/2026-09-two-factor-authentication.md#73b-privileged-access).
+
 ## Two-factor encryption key
 
 Two-factor (TOTP) secrets are encrypted at rest with a Fernet key that is
 deliberately independent of `SECRET_KEY` (ADR 0021). Until one is set, users
-cannot enrol a second factor and the backend logs a system-check warning.
+cannot enrol an authenticator app and the backend logs a system-check warning.
+Passkeys remain available.
 
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -358,10 +373,9 @@ Passkeys need no encryption key — only TOTP does.
 
 ## Django admin
 
-Django admin defaults to `DEBUG` (`DJANGO_ADMIN_ENABLED`); its separate session
-login bypasses the JWT MFA flow, so any production use needs a private backend
-hostname and an ingress allowlist. Keep public `/admin/...` routes pointed at
-the frontend for the platform pages.
+The separate Django admin site returns 404 once privileged MFA takes effect,
+even when `DJANGO_ADMIN_ENABLED` is true. Keep it disabled during preparation.
+Route public `/admin/...` requests to the frontend for the platform pages.
 
 ## API documentation pages
 

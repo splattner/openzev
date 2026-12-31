@@ -163,7 +163,9 @@ class PasskeyDetailView(APIView):
         serializer = WebAuthnCredentialSerializer(stored, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         reauth.require(request, request.user)
-        serializer.save()
+        if "name" in serializer.validated_data:
+            stored.name = serializer.validated_data["name"]
+            stored.save(update_fields=["name"])
         return Response(serializer.data)
 
     @transaction.atomic
@@ -184,14 +186,15 @@ class PasskeyDetailView(APIView):
         reauth.require(request, user)
         name = stored.name
         stored.delete()
-        mfa.drop_recovery_codes_if_unprotected(user)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        mfa.finish_factor_removal(user, response)
         _audit(
             request, "auth.passkey.removed", user,
             f"Removed passkey '{name}' for {user.email or user.username}.",
             actor=user, metadata={"name": name},
         )
         notifications.notify(user, "passkey_removed", request=request, detail=name)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return response
 
 
 class PasskeyAuthenticateBeginView(APIView):

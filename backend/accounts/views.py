@@ -17,7 +17,7 @@ from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.views.decorators.vary import vary_on_cookie
 from redis.exceptions import RedisError
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.utils.text import slugify
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
@@ -29,7 +29,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
-from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, reauth
+from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, privileged_mfa, reauth
 from config.api_errors import ApiErrorSerializer
 from config.logging import Event
 from config.safe_format import render_with_fallback
@@ -40,7 +40,6 @@ from .models import (
     AppSettings,
     EmailVerificationToken,
     FeatureFlag,
-    MfaRecoveryCode,
     TotpDevice,
     User,
     UserRole,
@@ -48,6 +47,7 @@ from .models import (
 )
 from .serializers import (
     AdminUserSerializer, SelfUserSerializer, UserSerializer, UserCreateSerializer, ChangePasswordSerializer, CustomTokenObtainPairSerializer,
+    SessionRejectionSerializer,
     ApiKeySerializer, ApiKeyCreateSerializer, AdminApiKeySerializer,
     AppSettingsSerializer,
     PublicAppSettingsSerializer,
@@ -56,7 +56,7 @@ from .serializers import (
     VatRateSerializer,
     WebAuthnCredentialSerializer,
 )
-from .authentication import enforce_csrf
+from .authentication import enforce_csrf, lock_credential_issuer
 from .initial_password import validate_replacement
 from .jwt_utils import has_initial_setup, impersonator_of, is_participant_link_session, password_recovery_deadline
 from .session_revocation import (
@@ -80,12 +80,13 @@ from .permissions import IsAdmin, SignInCsrf
 from .schema import sign_in_schema
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
+from .views_impersonation import EXPIRED_IMPERSONATION
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
 from audit.services import build_diff, record_audit_event
 from zev import access as zev_access
 from zev import onboarding as zev_onboarding
-from zev.models import Participant
+from zev.models import Participant, TeamMembership
 from invoices.email_context import build_verification_email_context
 
 logger = logging.getLogger(__name__)
@@ -251,30 +252,57 @@ class CookieTokenRefreshView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [AuthRefreshThrottle]
 
+    @extend_schema(request=None, responses={200: dict, 401: SessionRejectionSerializer})
     def post(self, request, *args, **kwargs):
         refresh_token = read_cookie(request, REFRESH_COOKIE)
-        if not refresh_token:
+        parked = bool(read_cookie(request, ADMIN_REFRESH_COOKIE) or read_cookie(request, ADMIN_ACCESS_COOKIE))
+        if not refresh_token and not parked:
             response = Response({"detail": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
             # Never clear a new session from a late, pre-login 401.
             retire_legacy_jwts(request, response)
             return response
 
         enforce_csrf(request)
+        if not refresh_token:
+            return _reject_refresh(request, None, parked)
 
         serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
         try:
             validate_refresh_token(refresh_token)
             serializer.is_valid(raise_exception=True)
         except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
-            response = Response({"detail": "Token is invalid or expired."}, status=status.HTTP_401_UNAUTHORIZED)
-            clear_auth_cookies(response)
-            return response
+            return _reject_refresh(request, refresh_token, parked)
 
         new_access = serializer.validated_data["access"]
         new_refresh = serializer.validated_data.get("refresh", refresh_token)
         response = Response({"detail": "Token refreshed."})
         set_auth_cookies(request, response, access=new_access, refresh=new_refresh)
         return response
+
+
+def _reject_refresh(request, raw, parked):
+    # A signed but revoked refresh identifies a terminated impersonation.
+    # Never infer audit identities from invalid tokens or parked cookies.
+    try:
+        token = RefreshToken(raw) if raw else None
+    except TokenError:
+        token = None
+    issuer_id = impersonator_of(token)
+    if issuer_id:
+        record_audit_event(
+            request=request, action_category=AuditActionCategory.AUTH, action_type="impersonation.end",
+            target_type="accounts.User", target_id=str(token[jwt_settings.USER_ID_CLAIM]),
+            summary="Ended impersonation after the current session could not be refreshed.",
+            metadata={"impersonated_by": issuer_id, "reason": "refresh_rejected"},
+        )
+    if issuer_id or parked:
+        response = Response(EXPIRED_IMPERSONATION, status=status.HTTP_401_UNAUTHORIZED)
+        clear_auth_cookies(response, access_cookie=ADMIN_ACCESS_COOKIE, refresh_cookie=ADMIN_REFRESH_COOKIE)
+    else:
+        response = Response({"detail": "Token is invalid or expired."}, status=status.HTTP_401_UNAUTHORIZED)
+    clear_auth_cookies(response)
+    return response
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -363,6 +391,9 @@ class UserListCreateView(generics.ListCreateAPIView):
         return (
             User.objects.all()
             .select_related("totp_device")
+            .annotate(is_team_admin=Exists(TeamMembership.objects.filter(
+                user_id=OuterRef("pk"), role=TeamMembership.Role.ADMIN, team__retired_at=None,
+            )))
             .prefetch_related(
                 zev_access.active_grants_prefetch(),
                 Prefetch(
@@ -438,6 +469,8 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
             return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
+        zev_access.refresh_write_access(self.request.user)
+        self.check_permissions(self.request)
         was_active = serializer.instance.is_active
         was_pending = serializer.instance.must_change_password
         reactivating = not was_active and serializer.validated_data.get("is_active")
@@ -485,6 +518,8 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
                 instance.delete()
         except User.DoesNotExist as exc:
             raise Http404 from exc
+        except privileged_mfa.PrivilegedMfaRequired:
+            raise  # The API handler records this denial once, after rollback.
         except (zev_access.NoManagerLeft, zev_access.AccountRelationshipsChanged,
                 PermissionDenied, DjangoPermissionDenied) as exc:
             changed = isinstance(exc, zev_access.AccountRelationshipsChanged)
@@ -618,7 +653,7 @@ def _serialize_me(user, token=None):
     return data
 
 
-@api_view(["GET", "PATCH"])
+@api_view(["GET", "HEAD", "PATCH"])
 @permission_classes([IsAuthenticated])
 def me(request):
     """Current user: retrieve or partial-update own profile.
@@ -627,7 +662,15 @@ def me(request):
     includes a nested ``impersonated_by`` object so the frontend can render
     the impersonation banner without reading any token from storage.
     """
-    if request.method == "GET":
+    if request.method in {"GET", "HEAD"}:
+        step = None if isinstance(request.auth, ApiKey) else privileged_mfa.restriction(request.user, request.auth)
+        if step:
+            # No community names, preferences or participant relationships.
+            return Response({
+                **UserSerializer(request.user).data, "preferred_zev": None,
+                "memberships": [], "has_usable_password": request.user.has_usable_password(),
+                "privileged_mfa": step,
+            })
         data = _serialize_me(request.user, request.auth)
         token = request.auth
         # An API key authenticates as exactly one user and carries no
@@ -1216,7 +1259,9 @@ class MfaStatusView(APIView):
         device = getattr(user, "totp_device", None)
         passkeys = user.webauthn_credentials.all()
         protected = mfa.has_any_factor(user)
-        deadline = mfa.grace_deadline(user)
+        compliance = mfa.compliance_status(
+            user, app_settings=AppSettings.load(), has_factor=protected, privileged=privileged_mfa.privileged(user),
+        )
         return Response({
             "totp": TotpDeviceSerializer(device).data if device is not None else None,
             "passkeys": WebAuthnCredentialSerializer(passkeys, many=True).data,
@@ -1225,11 +1270,11 @@ class MfaStatusView(APIView):
             ),
             # Whether the policy applies to this account; the enrolment gate
             # acts on it.
-            "required": deadline is not None,
+            "required": compliance is not None,
             # An ISO datetime rather than a bare date: the deadline is a
             # moment, and the gate compares it with now. Null once enrolled —
             # there is nothing left to enforce.
-            "grace_until": deadline.isoformat() if deadline is not None and not protected else None,
+            "grace_until": compliance["deadline"] if compliance and not protected else None,
         })
 
 
@@ -1264,10 +1309,8 @@ class TotpDeviceView(APIView):
         except mfa_crypto.MfaCryptoError as exc:
             logger.error(Event.TOTP_SETUP_FAILED, extra={"error_code": exc.reason})
             return Response(
-                {
-                    "code": "totp_not_configured",
-                    "detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is missing or invalid.",
-                },
+                {"code": "totp_not_configured",
+                 "detail": "MFA_ENCRYPTION_KEYS is missing or invalid. Try a passkey."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         device.save()
@@ -1300,7 +1343,9 @@ class TotpDeviceView(APIView):
         reauth.require(request, request.user)
         was_active = device.is_active
         device.delete()
-        mfa.drop_recovery_codes_if_unprotected(request.user)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        if was_active:
+            mfa.finish_factor_removal(request.user, response)
 
         record_audit_event(
             request=request,
@@ -1317,7 +1362,7 @@ class TotpDeviceView(APIView):
         # how the account is secured, so it is not worth a notice.
         if was_active:
             notifications.notify(request.user, "totp_removed", request=request)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return response
 
 
 class TotpEnrolConfirmView(APIView):
@@ -1428,12 +1473,15 @@ class AdminMfaResetView(APIView):
         target = {user.pk: user for user in users}.get(pk)
         if target is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
+
+        zev_access.refresh_write_access(request.user)
+        self.check_permissions(request)
+        if target.pk == request.user.pk:
+            return Response({"detail": "Another administrator must reset your factors."},
+                            status=status.HTTP_400_BAD_REQUEST)
         reauth.require_admin(request)
-        totp_removed = TotpDevice.objects.filter(user=target).delete()[0]
-        passkeys_removed = target.webauthn_credentials.all().delete()[0]
-        codes_removed = MfaRecoveryCode.objects.filter(user=target).delete()[0]
+        removed, revoked = privileged_mfa.reset_factors(target)
         revoke_sessions(target)
-        removed = {"totp": totp_removed, "passkeys": passkeys_removed, "recovery_codes": codes_removed}
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.AUTH,
@@ -1444,7 +1492,7 @@ class AdminMfaResetView(APIView):
             target_display=target.email or target.username,
             summary=f"Reset two-factor authentication for {target.email or target.username}.",
             user=request.user,
-            metadata={"removed": removed},
+            metadata={"removed": removed, **revoked},
         )
         # Only when there was something to remove: resetting an account with no
         # factors changes nothing the person could act on.
@@ -1480,10 +1528,11 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
         expires_at = serializer.validated_data.get("expires_at") or default_api_key_expiry()
 
         with transaction.atomic():
-            user = lock_current_session(request)
+            user = lock_credential_issuer(request)
             reauth.require(request, user)
             api_key = ApiKey.objects.create(
                 user=user,
+                issued_with_mfa=privileged_mfa.verified(request.auth),
                 name=serializer.validated_data["name"],
                 read_only=serializer.validated_data.get("read_only", False),
                 prefix=prefix,
@@ -1503,6 +1552,7 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
             metadata={
                 "prefix": api_key.prefix,
                 "read_only": api_key.read_only,
+                "issued_with_mfa": api_key.issued_with_mfa,
                 "expires_at": api_key.expires_at,
             },
         )

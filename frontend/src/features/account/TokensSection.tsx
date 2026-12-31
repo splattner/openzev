@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
+import { IssueText } from '../../components/IssueText'
 import { Badge } from '../../components/Badge'
 import { FormFieldError } from '../../components/FormFieldError'
 import { FormModal } from '../../components/FormModal'
@@ -330,6 +331,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                                         {t(status === 'expired' ? 'account.apiKeys.expiredBadge' : 'account.apiKeys.expiringBadge')}
                                     </Badge>
                                 )}
+                                {credential.requires_mfa_rotation && <div><IssueText tone="warning">{t('account.tokens.rotateMfa')}</IssueText></div>}
                                 {scope && <small className="muted" style={{ display: 'block' }}>{scope}</small>}
                                 <small className="muted" style={{ display: 'block' }}>
                                     <code>{credential.prefix}…</code>

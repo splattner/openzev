@@ -146,8 +146,16 @@ or passkeys. The origin and promotion contract is defined in
 | Password login | Yes, if a TOTP device or passkey exists |
 | Magic link, onboarding link, email verification | Yes, same rule (link already spent for magic links) |
 | Passkey login | No — it is the factor |
-| OAuth login | **No.** The IdP owns authentication. A provider with `require_mfa_claim` refuses the login unless `amr` names an MFA method (`mfa.OAUTH_MFA_AMR_VALUES`; `pwd` alone does not count) |
-| API key / MCP | No; keys cannot reach the MFA surface |
+| OAuth login | Local challenge for privileged accounts with factors. Provider `require_mfa_claim` separately enforces its UserInfo check |
+| API key / MCP | No interactive challenge. Privileged access requires a key issued after MFA and no pending password change |
+
+[Privileged setup and assurance](2026-09-two-factor-authentication.md#73b-privileged-access)
+apply independently to sensitive reads and writes. After email verification,
+set the required password first. Enrol a first factor in the restricted session,
+then sign in again before creating a community. The OAuth callback rechecks
+the initiating session's proof for account linking. If that proof is insufficient,
+the account page receives `oauth_error=privileged_mfa_required`. Creators
+already linked to a participant use Account to resume at `/?setup=zev`.
 
 `AppSettings.mfa_required` is a single instance-wide switch (needs `MFA_ENCRYPTION_KEYS`).
 After `mfa_grace_period_days` it blocks unsafe methods for interactive sessions through
@@ -328,14 +336,28 @@ into the attacker's account.
   links. It starts no session. Any second factor still applies at the next
   sign-in. Revoking sessions also invalidates outstanding reset links.
   See [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
-- Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which bumps the
-  user's sessions. Recovery codes (ten, single use) are issued with the first factor.
+- Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which
+  ends the user's sessions and revokes MFA-issued keys. Single-use recovery
+  codes are issued with the first factor. Removing the last optional factor
+  also ends sessions and revokes those keys. Both paths revoke analytics tokens
+  issued with MFA too. The 204 response clears auth
+  cookies and signals `X-OpenZEV-Session-Ended: true` to the browser.
 
 ### 5.10 Impersonation
 
 Admin, inactive and pending password setup targets are refused. The admin's own tokens are parked in backup cookies
 and restored by `POST /auth/users/stop-impersonation/`. Both ends are audited
 (`impersonation.issue_token`, `impersonation.end`).
+
+The issuing administrator must remain active, retain the role and have no
+pending password change. Match `impersonator_sv` even during MFA preparation.
+Refuse pending issuers with 403 `initial_password_required` before parking
+cookies even during preparation. After cutover require MFA proof on the
+impersonation and parked tokens. Only stop authenticates a stale issuer for
+cleanup. It returns 400
+`impersonation_session_expired` and clears both cookie pairs when restoration
+fails. A rejected impersonation refresh also clears both pairs and returns
+401 with the same code, including when access expired before stop.
 
 Impersonation must not issue credentials that remain usable after the session ends.
 `CookieJWTAuthentication.authenticate` calls `enforce_impersonation_limits` for cookie and bearer
@@ -399,7 +421,7 @@ and session replacement do not emit `auth.login`.
 
 Other account events in the `auth` category include `auth.login_failed`,
 `auth.mfa.challenge_failed`, `auth.mfa.enrolled`,
-`auth.mfa.enrolment_required`, `password.set_initial`, `password.reset_requested`, `password.reset`, `user.create`,
+`auth.mfa.enrolment_required`, `auth.mfa.privileged_required`, `password.set_initial`, `password.reset_requested`, `password.reset`, `user.create`,
 `user.update`, `user.delete`, `oauth.provision`, `oauth.provision_refused`,
 `oauth.link`, `oauth.link_refused`, `oauth.unlink`, `oauth.login_failed`,
 `invoice_link.magic_link_requested`, `impersonation.end`,

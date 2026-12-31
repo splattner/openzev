@@ -263,12 +263,19 @@ def refresh_write_access(user, zev=None) -> None:
         authority.pop(user.pk, None)
     invalidate(user)
     try:
-        user.refresh_from_db(fields=["role", "is_superuser", "is_active"])
+        user.refresh_from_db(fields=[
+            "role", "is_superuser", "is_active", "may_create_zev", "must_change_password", "session_version",
+        ])
     except type(user).DoesNotExist as exc:
         user.pk = None  # Keep the actor snapshot without a deleted account's audit FK.
         raise PermissionDenied("This account is no longer active.") from exc
     if not user.is_active:
         raise PermissionDenied("This account is no longer active.")
+    # A wait can cross a grant activation, team promotion or the rollout
+    # deadline. An authenticated actor cannot gain new authority on reload.
+    from accounts import privileged_mfa
+
+    privileged_mfa.recheck_write(user)
     if zev is not None:
         try:
             zev.refresh_from_db(fields=["disabled_at"])

@@ -34,6 +34,8 @@
  * Personas are the seed_demo accounts (admin, owner, manager, viewer, anna,
  * ben, clara, mixed, household, organisation, treuhand, former, newcomer);
  * any other name is taken as "<name>@openzev.local" with "<name>1234".
+ * For enrolled local fixtures supply a fresh UI_REVIEW_MFA_<PERSONA>
+ * environment value, e.g. UI_REVIEW_MFA_ADMIN. Keep codes out of plans.
  *
  * Steps run in order before the shot: { "click": sel }, { "fill": sel, "value": v },
  * { "press": key }, { "hover": sel }, { "waitFor": sel }, { "wait": ms },
@@ -41,6 +43,7 @@
  * A failing step is recorded in the report and the shot is still taken, so a
  * broken interaction is visible rather than silently skipped.
  */
+import { signInToDemo, verifyDemoSession } from '../../../frontend/scripts/demo-session.mjs'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -70,22 +73,16 @@ if (!plan.outDir) {
 const ZEV = plan.zev === undefined ? 'ZEV STWEG Sonnenhof' : plan.zev
 fs.mkdirSync(OUT, { recursive: true })
 
-const credentials = name => [`${name}@openzev.local`, `${name}1234`]
+const identity = name => ({ api: API, email: `${name}@openzev.local`, role: name === 'admin' ? 'admin' : 'user' })
+const demoSessions = new Map()
 
 // A dotted lowercase token on screen is almost always a missing translation.
 const I18N_KEY = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_]+){2,}$/
 
 async function signIn(context, persona) {
-  const [email, password] = credentials(persona)
-  const bootstrap = await context.request.get(`${API}/auth/csrf/`, { maxRedirects: 0 })
-  if (!bootstrap.ok()) throw new Error(`CSRF bootstrap failed (${bootstrap.status()})`)
-  const { csrfToken } = await bootstrap.json()
-  const resp = await context.request.post(`${API}/auth/token/`, {
-    data: { email, password },
-    headers: { Origin: new URL(API).origin, 'X-CSRFToken': csrfToken },
-    maxRedirects: 0,
+  await signInToDemo(context.request, {
+    ...identity(persona), base: BASE, password: `${persona}1234`, codeVariable: `UI_REVIEW_MFA_${persona.toUpperCase()}`,
   })
-  if (!resp.ok()) throw new Error(`sign-in as ${email} failed (${resp.status()}); is seed_demo loaded?`)
   if (!ZEV) return
   const cookies = await context.cookies(API)
   const token = (cookies.find(c => c.name === '__Host-openzev_access') ?? cookies.find(c => c.name === 'openzev_access'))?.value
@@ -169,7 +166,12 @@ const contexts = new Map()
 
 async function contextFor(persona, lang, forcedColors) {
   const key = `${persona}|${lang}|${forcedColors}`
-  if (contexts.has(key)) return contexts.get(key)
+  if (contexts.has(key)) {
+    const context = contexts.get(key)
+    await verifyDemoSession(context.request, identity(persona))
+    demoSessions.set(persona, context)
+    return context
+  }
   const context = await browser.newContext({
     locale: lang === 'de' ? 'de-CH' : lang,
     reducedMotion: 'reduce',
@@ -184,7 +186,15 @@ async function contextFor(persona, lang, forcedColors) {
       // Storage may be unavailable in a frame.
     }
   }, lang)
-  await signIn(context, persona)
+  // Use the current cookies after a rotation, and stop if a step ended or switched identity.
+  const previous = demoSessions.get(persona)
+  if (previous) {
+    await context.addCookies(await previous.cookies(API))
+    await verifyDemoSession(context.request, identity(persona))
+  } else {
+    await signIn(context, persona)
+  }
+  demoSessions.set(persona, context)
   contexts.set(key, context)
   return context
 }

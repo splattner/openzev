@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from accounts.api_keys import generate_key
 from accounts.authentication import ApiKeyAuthentication, CookieJWTAuthentication, lock_credential_issuer
 from accounts.permissions import NotWhileImpersonating
+from accounts.privileged_mfa import verified
 from accounts.throttling import ApiKeyRateThrottle
 from audit.models import AuditActionCategory
 from audit.services import record_audit_event
@@ -145,17 +146,18 @@ class AnalyticsTokenViewSet(
 
     @extend_schema(request=AnalyticsTokenCreateSerializer, responses={201: AnalyticsTokenSerializer})
     def create(self, request, *args, **kwargs):
-        serializer = AnalyticsTokenCreateSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
         full_key, prefix, hashed_key = generate_key(TOKEN_NAMESPACE)
         with transaction.atomic():
-            user = lock_credential_issuer(request)
+            request.user = lock_credential_issuer(request)
+            serializer = AnalyticsTokenCreateSerializer(data=request.data, context={"request": request})
+            serializer.is_valid(raise_exception=True)
+            data = serializer.validated_data
             token = AnalyticsToken.objects.create(
                 name=data["name"],
                 zev=data["zev"],
                 participant=data.get("participant"),
-                created_by=user,
+                created_by=request.user,
+                issued_with_mfa=verified(request.auth),
                 prefix=prefix,
                 hashed_key=hashed_key,
                 expires_at=data.get("expires_at"),
@@ -164,6 +166,7 @@ class AnalyticsTokenViewSet(
                 request, "create", token, f"Created analytics token '{token.name}'.",
                 {
                     "prefix": prefix,
+                    "issued_with_mfa": token.issued_with_mfa,
                     "zev_id": str(token.zev_id),
                     "participant_id": str(token.participant_id) if token.participant_id else None,
                     "expires_at": token.expires_at,

@@ -83,13 +83,7 @@ def credential_key_configured(app_configs, **kwargs):
 def mfa_key_configured(app_configs, **kwargs):
     """Warn when no usable key is configured for TOTP secret encryption.
 
-    Not an error: an instance with MFA_ENCRYPTION_KEYS unset just cannot
-    enrol anyone in two-factor authentication yet (accounts.mfa_crypto
-    refuses with a 503 naming this setting) — a valid, if incomplete, state
-    for a fresh or upgraded deployment. Surfacing it here means `manage.py
-    check`, which CI already runs, catches a deployment that meant to
-    require MFA but never set the key.
-
+    Passkey-only installations can enforce privileged MFA without this key.
     A malformed key is a warning too: it stops authenticator codes, but recovery
     codes and passkeys still work, so it must not stop the instance.
     """
@@ -110,8 +104,8 @@ def mfa_key_configured(app_configs, **kwargs):
         ]
     return [
         Warning(
-            "MFA_ENCRYPTION_KEYS is not configured. Two-factor authentication "
-            "enrolment will be refused until it is set.",
+            "MFA_ENCRYPTION_KEYS is not configured. TOTP is unavailable. "
+            "Verify passkeys work before enforcing privileged MFA.",
             hint=(
                 'Generate one with `python -c "from cryptography.fernet import '
                 'Fernet; print(Fernet.generate_key().decode())"` and set it as '
@@ -120,6 +114,26 @@ def mfa_key_configured(app_configs, **kwargs):
             id="accounts.W001",
         )
     ]
+
+
+@register(Tags.security)
+def privileged_mfa_rollout(app_configs, **kwargs):
+    from .privileged_mfa import enforcing
+
+    warnings = []
+    if not enforcing():
+        warnings.append(Warning(
+            f"Privileged MFA is deferred until {settings.PRIVILEGED_MFA_ENFORCE_AT.isoformat()}.",
+            hint="Run manage.py privileged_mfa_status and test administrator sign-in before cutover.",
+            id="accounts.W068",
+        ))
+    if settings.ADMIN_ENABLED:
+        warnings.append(Warning(
+            "Django admin is unavailable once privileged MFA takes effect.",
+            hint="Use the openZEV administration pages and disable DJANGO_ADMIN_ENABLED.",
+            id="accounts.W069",
+        ))
+    return warnings
 
 
 @register(Tags.security)

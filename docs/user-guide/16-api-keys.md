@@ -219,7 +219,7 @@ Revocation preserves the record so you can still trace past actions.
 | `403 This API key is read-only.` | The key was created read-only and the request is not a `GET`/`HEAD`/`OPTIONS`. Create a new key without the flag. |
 | `403 This endpoint cannot be used with an API key.` | See [Endpoints closed to keys](#endpoints-closed-to-keys). |
 | `429 Request was throttled.` | Over the hourly limit. Wait for `Retry-After`, or slow the script down. |
-| `401` on a key that worked yesterday | Check the expiry in the key list; an expired key is refused exactly like a revoked one. |
+| `401` on a key that worked yesterday | Check expiry first. After a change in permissions or an MFA rollout, sign in with two factors, replace any key marked for replacement and update your script. |
 
 ## Security notes
 

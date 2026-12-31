@@ -85,17 +85,18 @@ def split_key(raw_key: str, namespace: str = KEY_NAMESPACE) -> tuple[str, str] |
     return prefix, secret
 
 
-def touch_last_used(credential, field: str = "last_used_at") -> None:
+def touch_last_used(credential, field: str = "last_used_at") -> bool:
     """Record the use of a key or token, at most once per ``API_KEY_LAST_USED_RESOLUTION``.
 
-    Throttled so that reads do not become writes.
+    Return whether an update was attempted and might have waited for revocation.
     """
     now = timezone.now()
     last = getattr(credential, field)
     if last is not None and now - last < settings.API_KEY_LAST_USED_RESOLUTION:
-        return
+        return False
     type(credential).objects.filter(pk=credential.pk).update(**{field: now})
     setattr(credential, field, now)
+    return True
 
 
 def default_api_key_expiry():

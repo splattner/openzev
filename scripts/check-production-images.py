@@ -1,4 +1,5 @@
 """Smoke-test the three locally built openzev-smoke-* images with Docker."""
+import base64
 import gzip
 import json
 import re
@@ -102,7 +103,7 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         return response.status, response.headers, response.read()
 
 
-def check_private_response(name, path, expected, expected_json=None, **kwargs):
+def check_private_response(name, path, expected, expected_json=None, *, return_json=False, **kwargs):
     status, headers, body = request(name, path, **kwargs)
     # A proxy must not append a second, potentially conflicting cache policy.
     policies = headers.get_all("Cache-Control")
@@ -113,7 +114,7 @@ def check_private_response(name, path, expected, expected_json=None, **kwargs):
         assert header not in headers, (*details, header)
     if expected_json is not None:
         assert json.loads(body) == expected_json, details
-    return headers
+    return json.loads(body) if return_json else headers
 
 
 def check_browser_headers(headers):
@@ -154,15 +155,28 @@ def check_impersonation(proxy, backend, prefix):
     # Exercise a response larger than nginx's default 4 KiB on Linux. Both
     # pairs of JWTs carry the account holders' JSON-escaped display names.
     password = uuid.uuid4().hex
-    target = docker("exec", backend, "python", "-c", """
-import django, sys
+    target, recovery_code = docker("exec", backend, "python", "-c", """
+import django, pyotp, sys
 django.setup()
-from accounts.models import User
-User.objects.create_user('smoke-admin', password=sys.argv[1], role='admin', first_name='Σ' * 70)
-print(User.objects.create_user('smoke-member', first_name='Λ' * 70).pk)
-""", password).splitlines()[-1]
-    login = check_private_response(proxy, "/api/v1/auth/token/", 200, extra_headers=csrf_headers(proxy),
-                                   body=json.dumps({"username": "smoke-admin", "password": password}).encode())
+from django.utils import timezone
+from accounts.mfa import issue_recovery_codes
+from accounts.models import TotpDevice, User
+admin = User.objects.create_user('smoke-admin', password=sys.argv[1], role='admin', first_name='Σ' * 70)
+device = TotpDevice(user=admin, confirmed_at=timezone.now())
+device.set_secret(pyotp.random_base32())
+device.save()
+member = User.objects.create_user('smoke-member', first_name='Λ' * 70)
+print(member.pk, issue_recovery_codes(admin)[0])
+""", password).splitlines()[-1].split()
+    challenge = check_private_response(
+        proxy, "/api/v1/auth/token/", 200, return_json=True, extra_headers=csrf_headers(proxy),
+        body=json.dumps({"username": "smoke-admin", "password": password}).encode(),
+    )
+    assert challenge["mfa_required"]
+    login = check_private_response(
+        proxy, "/api/v1/auth/token/mfa/", 200, extra_headers=csrf_headers(proxy),
+        body=json.dumps({"mfa_token": challenge["mfa_token"], "code": recovery_code}).encode(),
+    )
     cookies = SimpleCookie()
     for header in login.get_all("Set-Cookie"):
         cookies.load(header)
@@ -426,6 +440,7 @@ def main():
                     "INVOICE_LINK_THROTTLE_RATE": "1/hour",
                     "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
                     "JWT_SIGNING_KEY": f"{CANARY}-{secrets.token_urlsafe(32)}",
+                    "MFA_ENCRYPTION_KEYS": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
                     "CACHE_URL": "redis://valkey:6379/1",
                     "CELERY_BROKER_URL": "redis://valkey:6379/0",

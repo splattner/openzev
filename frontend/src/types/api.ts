@@ -18,6 +18,8 @@ export interface User {
     last_name: string
     role: UserRole
     must_change_password: boolean
+    /** A restricted /auth/me response omits community data until sign-in is complete. */
+    privileged_mfa?: 'enrol' | 'password' | 'sign_in'
     /** A null preference falls back to the first selectable community by name. */
     preferred_zev: string | null
     /** From /auth/me: whether this account has a usable password. */
@@ -142,11 +144,11 @@ export interface Membership {
     participants: MembershipParticipant[]
 }
 
-/** Where an account stands against `AppSettings.mfa_required`; `null` when the policy is off. */
+/** The earliest applicable requirement. Null compliance means neither policy applies. */
 export interface MfaCompliance {
     status: 'compliant' | 'grace' | 'overdue'
-    /** ISO datetime: when enrolment stops being optional. */
-    deadline: string
+    /** ISO datetime, or null when privileged access requires MFA immediately. */
+    deadline: string | null
 }
 
 /** A user as the admin accounts list returns it: the account plus where it belongs and its second factors. */
@@ -588,6 +590,7 @@ export interface CredentialScope {
 
 /** One row of the Tokens & keys list. Never carries a secret. */
 export interface AccessCredential {
+    requires_mfa_rotation?: boolean
     kind: CredentialKind
     id: string
     name: string

@@ -688,8 +688,11 @@ Kontos.
 ### Was Sie sonst noch wissen sollten
 
 - **Kontrollieren Sie wiederhergestellte Links und Tokens.** Die Sicherung enthält, ob
-  Analyse-Tokens, Einladungslinks und Rechnungs-Zugangslinks widerrufen waren. Widerrufen Sie jene,
-  die durch die Wiederherstellung wieder gültig wurden.
+  Analyse-Tokens, Einladungslinks und Rechnungs-Zugangslinks widerrufen waren. Beim Wiederherstellen
+  einer Gemeinschaft werden nach Zwei-Faktor-Anmeldung ausgestellte Analyse-Tokens widerrufen.
+  So bleiben sie auch nach einem Zurücksetzen der Faktoren gesperrt. Ersetzen Sie diese Tokens in
+  verbundenen Dashboards. Prüfen Sie alle anderen Zugangsdaten, insbesondere nach Wiederherstellung
+  der gesamten Installation, und widerrufen Sie wieder aktiv gewordene Zugangsdaten.
 - **Eine gelöschte Gemeinschaft wird** mit allem, was die Sicherung enthält, **neu angelegt**. Ihre
   alten Audit-Ereignisse bleiben unverändert bestehen.
 - **Rechnungs-PDFs** werden unter ihren ursprünglichen Namen wiederhergestellt. Dateien zu

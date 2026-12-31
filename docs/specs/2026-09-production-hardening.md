@@ -466,7 +466,9 @@ Regression coverage:
   including over-limit uploads, must carry one `Cache-Control: private, no-store`
   header. Browser headers are checked on SPA routes, JS and CSS, token pages,
   API success and method errors, rejected uploads (413) and proxy failures (502).
-  Both nginx proxies serve an impersonation response with over 4 KiB of cookies.
+  For each nginx proxy, the smoke administrator signs in with a password and
+  a one-time MFA recovery code before requesting impersonation. The proxy
+  must serve the impersonation response with over 4 KiB of cookies.
   The image job runs `browser-policy.spec.ts`
   against the frontend image with intercepted test origins, Chromium's PDF
   viewer, a virtual passkey, mock tiles and a mock identity provider.

@@ -12,7 +12,7 @@ interface Props {
     device: TotpDevice | null
     /** Called with the recovery codes when this was the account's first factor. */
     onRecoveryCodes: (codes: string[]) => void
-    onRemove: (onConfirm: () => void) => void
+    onRemove?: (onConfirm: () => void) => void
 }
 
 /** Authenticator-app (TOTP) enrolment and removal. Spec
@@ -36,7 +36,11 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
             setEnrolment(data)
             setConfirmCode('')
         },
-        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
+        onError: (error) => {
+            const code = apiErrorPayload(error)?.code
+            if (code === 'privileged_mfa_required' || code === 'reauth_cancelled') return
+            pushToast(formatApiError(error, t('common.error')), 'error')
+        },
     })
 
     const confirmMutation = useMutation({
@@ -49,7 +53,9 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
             pushToast(t('account.mfa.enabledSuccess'), 'success')
         },
         onError: (error) => {
-            if (apiErrorPayload(error)?.code === 'reauth_expired') {
+            const code = apiErrorPayload(error)?.code
+            if (code === 'privileged_mfa_required') return
+            if (code === 'reauth_expired') {
                 setEnrolment(null)
                 setConfirmCode('')
             }
@@ -59,7 +65,8 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
 
     const removeMutation = useMutation({
         mutationFn: removeTotp,
-        onSuccess: () => {
+        onSuccess: sessionEnded => {
+            if (sessionEnded) return
             refresh()
             pushToast(t('account.mfa.removedSuccess'), 'success')
         },
@@ -79,8 +86,8 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
                     <button
                         type="button"
                         className="button button-danger button-compact"
-                        disabled={removeMutation.isPending}
-                        onClick={() => onRemove(() => removeMutation.mutate())}
+                        disabled={!onRemove || removeMutation.isPending}
+                        onClick={() => onRemove?.(() => removeMutation.mutate())}
                     >
                         {t('account.mfa.remove')}
                     </button>

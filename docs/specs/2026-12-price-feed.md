@@ -26,6 +26,8 @@ Migration `tariffs.0025_price_feed_token` adds `PriceFeedToken` with a UUID prim
 
 Both require an active creator with password setup complete and an enabled community. Failed access checks suspend use until access returns. Explicit revocation is permanent. Independent-login protection (`protect_account_login`) retires price credentials alongside API keys. Transfer archives and backups exclude them so a restore cannot reactivate a revoked token. Issue replacements after restore.
 
+Existing price-only feeds remain usable at the privileged MFA cutover under these checks. New credentials for privileged accounts require a verified session ([ADR 0068](../adr/0068-privileged-mfa.md)).
+
 All paths below are under `/api/v1/price-feed/`. Credential management uses `CookieJWTAuthentication`, `IsAuthenticated` and `NotWhileImpersonating` with `destroy` exempt. The views apply `never_cache` at dispatch. The [API response middleware](2026-09-production-hardening.md#http-response-caching) sets the final `Cache-Control: private, no-store` header, including on errors.
 
 | Request | Contract |
@@ -72,6 +74,6 @@ The [guide](../user-guide/23-price-feed.md) maps `price` to evcc’s `value` wit
 
 ## 6. Validation and recovery
 
-`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (25 functions, 47 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
+`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (26 functions, 48 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
 
 Disable the flag to suspend access. Revoke affected tokens before re-enabling. Keep the additive table on application rollback. Dropping it discards all token records.

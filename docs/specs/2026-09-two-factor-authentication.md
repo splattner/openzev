@@ -41,7 +41,7 @@ renews an existing session rather than creating one.
 | 1 | [views.py:75](../../backend/accounts/views.py#L75) | `POST /token/` | password | challenged |
 | 2 | [views.py:610](../../backend/accounts/views.py#L610) | `POST /verify-email/` | emailed token | challenged if enrolled |
 | 3 | [views.py:664](../../backend/accounts/views.py#L664) | `POST /me/set-initial-password/` | emailed token | unaffected |
-| 4 | [views_oauth.py:508](../../backend/accounts/views_oauth.py#L508) | `POST /oauth/token-exchange/` | IdP assertion | IdP owns it |
+| 4 | [views_oauth.py](../../backend/accounts/views_oauth.py) | `POST /oauth/token-exchange/` | IdP login | Plus local MFA for privileged access (§7.3b) |
 | 5 | [invoices/views_public.py:273](../../backend/invoices/views_public.py#L273) | magic-link consume | emailed magic link | challenged |
 | 6 | [zev/views_public.py:80](../../backend/zev/views_public.py#L80) | onboarding-link consume | emailed onboarding link | challenged |
 | 7 | [views_impersonation.py:138](../../backend/accounts/views_impersonation.py#L138) | `POST /users/<id>/impersonate/` | an existing admin session | not challenged |
@@ -273,10 +273,9 @@ reason `api_keys.py` is:
 - `key_problem() -> str | None` returns the `reason` why the keys are unusable, or `None`. The system
   check, the health probe and the policy validation share it.
 
-**When unset.** Enrolment is refused with `503 totp_not_configured` and a `detail` naming the setting; the policy
-field cannot be set (§4.4). Existing deployments therefore upgrade cleanly — nobody has a factor
-yet — and the first person to try enrolling is told exactly what to configure, rather than
-silently getting a weaker guarantee. A Django system check (`accounts.checks.mfa_key_configured`,
+**When unset.** TOTP setup returns `503 totp_not_configured` and the optional policy
+cannot be enabled (§4.4). Passkeys and the privileged requirement remain available.
+A Django system check (`accounts.checks.mfa_key_configured`,
 `accounts.W001`, severity `Warning`) surfaces it in `manage.py check`, which CI already runs, and
 `SystemHealthView` reports it as a named condition.
 
@@ -363,7 +362,7 @@ is bound to the initiating session and deadline. Overdue enrolment permits
 | `me/passkeys/` | GET | `IsAuthenticated` | List (`WebAuthnCredentialSerializer`) |
 | `me/passkeys/register/begin/` | POST | `IsAuthenticated` | `PublicKeyCredentialCreationOptions`; `residentKey: "preferred"`, `userVerification: "required"` (ADR 0020) |
 | `me/passkeys/register/complete/` | POST | `IsAuthenticated` | `{credential, name}` → verifies attestation (user verification required), stores the credential, returns `{passkey, recovery_codes}`. `409` if the credential ID is already registered anywhere |
-| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. Removal also refuses the last sign-in method with `409 last_login_method` in addition to the MFA policy guard |
+| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. The TOTP removal guard also applies. Removing the last sign-in method returns `409 last_login_method` |
 
 **As shipped.** `me/mfa/` returns `required` (the policy is on — for every account since #761) and
 `grace_until` as an ISO **datetime** (a moment the gate compares with now, not a bare date), which is
@@ -433,12 +432,12 @@ behalf (`2026-03-community-and-access.md`).
 
 | Door | Behaviour | Rationale |
 |---|---|---|
-| OAuth token-exchange (4) | The IdP owns authentication. If the assertion carries `amr` naming an MFA method, honour it and do **not** double-challenge. A new per-provider `OAuthProvider.require_mfa_claim` (default `False`, migration `0017`, editable in the admin provider form) makes requiring that assertion opt-in. Provisioning, linking and URL restrictions follow the OAuth provider policy in `2026-03-admin-governance-and-settings.md`. The MFA `amr` claim is read from the **userinfo** response — the codebase does not parse ID tokens — and accepted as a list or a space-separated string against the RFC 8176 method values | Double-challenging a user who already did WebAuthn at their IdP is friction with no security gain |
+| OAuth token-exchange (4) | Privileged accounts with factors must also complete a local challenge. Other accounts keep provider login. `OAuthProvider.require_mfa_claim` (default `False`) still requires an accepted UserInfo `amr` at callback when enabled | UserInfo alone cannot establish session proof (§7.3b) |
 | Magic link (5) | If the account has any factor (TOTP or a passkey), the consume endpoint returns an MFA challenge instead of a session | MFA must not be bypassable by requesting an email |
 | Onboarding link (6) | Same as (5) | Same |
 | Email verification (2) | The verification page handles a challenge with `MfaChallengeForm` before loading the account or showing password setup | Normally reached before enrolment. A challenge response sets no session cookies. |
 | Initial password (3) | `set_initial_password` requires a live initial setup or participant recovery grant, or [restricted credential confirmation](2026-12-sensitive-action-reauthentication.md) | The browser session alone cannot establish a password |
-| Impersonation (7) | The target is **not** challenged; the admin already authenticated | The right control here is step-up on the admin's side, which is out of scope (§2) |
+| Impersonation (7) | The target is **not** challenged; the administrator's live session must still satisfy the privileged MFA requirement, independently of the target's enrolment | The target cannot supply a factor for the administrator; separate step-up confirmation for impersonation is out of scope (§2) |
 
 ### 5.5 Throttling
 
@@ -608,9 +607,8 @@ resolving the caller, on both the cookie and the `Authorization: Bearer` paths. 
 the caller *is* authenticated, just not allowed to do this yet — and records
 `auth.mfa.enrolment_required` (`AuditEventStatus.DENIED`) first. Skipped entirely, in order:
 
-1. **Safe methods** (`GET`/`HEAD`/`OPTIONS`). Reading was never gated by holding a second factor,
-   only by being signed in at all; this feature only forecloses acting further, not seeing what is
-   already there.
+1. **Safe methods** (`GET`/`HEAD`/`OPTIONS`). The independent privileged requirement in §7.3b
+   applies to these methods too.
 2. **An active impersonation session** (`token[IMPERSONATOR_CLAIM]` set) — the same exemption
    `MfaEnrolmentGate` makes in the browser: an admin cannot enrol a factor on someone else's behalf,
    so the *impersonated* account's compliance state is not this request's to answer for.
@@ -621,7 +619,8 @@ the caller *is* authenticated, just not allowed to do this yet — and records
    `passkey-authenticate-{begin,complete}`, `oauth-link-initiate`, `social-account-delete`), and
    self-protective account actions with no capability to grant (`me`, `change-password`,
    `set-initial-password`, `reset-password`, `email-change-request`, `email-change-confirm`, `sessions-revoke-own`,
-   `token_refresh`, `token-mfa`, and `api-key-detail` for `DELETE` only — revoking a key removes
+   `token_refresh`, `token-mfa`, `verify-email`, `oauth-login-initiate`, `oauth-token-exchange`,
+   `logout`, and `api-key-detail` for `DELETE` only — revoking a key removes
    capability, renaming or minting one does not).
 4. Otherwise: `not AppSettings.load().mfa_required`, or
    `mfa.compliance_status(...)` is not `"overdue"` (grace period still running, or the account
@@ -666,6 +665,158 @@ reads still work; an active impersonation session is exempt regardless of the ta
 an API key keeps working on an overdue account; the check fires on the cookie path too, and a token
 refresh is never caught by it.
 
+### 7.3b Privileged access
+
+[ADR 0068](../adr/0068-privileged-mfa.md) adds a stronger requirement, independent
+of `AppSettings`. `accounts.privileged_mfa.privileged` checks `is_admin` (including
+superusers), `may_create_zev`, administration of a non-retired team and any
+`zev.access.viewable_zev_ids`. This includes active direct and team viewer and
+manager grants, plus issuer and representative roles via account, participation
+or team. Participant-only relationships and future or expired grants alone do
+not qualify. Use current authority on every request, including API keys, plus
+the existing rechecks on locked account writes and community authority reloads.
+
+**Proof and renewal.** Only a user-verified independent passkey sign-in or a
+password or OAuth sign-in completed with local TOTP or a recovery code sets
+`mfa_verified: true` on the refresh and access JWTs. Every newly issued challenge, including OAuth,
+binds `must_change_password` and checks it again under the user lock before
+spending a code. Legacy password challenges missing that state are accepted
+only for non-privileged accounts with no required password change.
+The one-time OAuth exchange can return the same HTTP 200
+`{mfa_required: true, mfa_token, methods}` as a password login, without cookies.
+This applies to enrolled privileged users even during rollout. An IdP that
+lacks `amr` can still be used if its additional claim check is disabled.
+Participant-link provenance excludes proof and keeps independent-login checks.
+Impersonation requires the administrator's verified session and
+`impersonator_sv` matching the active administrator without a pending password
+change. Check both accounts on access and refresh, including issuer revocation
+before cutover. Legacy impersonation without an issuer version must restart.
+Refuse admin targets. Only stop permits a stale issuer for cookie cleanup,
+without restoring a revoked or unverified session after cutover.
+
+**Setup.** After cutover, a new privileged sign-in without proof or with a
+required password change carries `mfa_setup_until`, an absolute Unix timestamp
+15 minutes from sign-in. Activation marks an invitation without independent login credentials as
+`must_change_password` under the account lock, including existing participants
+promoted through an invitation. Refresh and credential replacement preserve proof
+and that deadline without extending it. Existing sessions cannot acquire
+either through renewal. `sv` revocation invalidates both. Registration alone
+never grants proof. A weak setup cookie stays restricted after demotion.
+
+The authentication class returns 403 `privileged_mfa_required` for restricted
+requests including reads, subject to the following exceptions under `auth/`.
+
+- Public sign-in ceremonies, recovery, refresh, logout and ending impersonation
+  keep their own checks. No new permission to access community data follows.
+- GET or HEAD `me/` returns the identity fields of `UserSerializer`,
+  `preferred_zev: null`, `memberships: []`, `has_usable_password` and
+  `privileged_mfa`. The last field is absent for unrestricted sessions.
+- Both `password` and `enrol` allow POST `me/reauth/` to confirm the permitted
+  setup operation. Confirmation does not upgrade the session.
+- `password` permits the pending password step with proof or when no factor
+  exists. Use POST `me/set-initial-password/` for a pending password, or
+  `me/change-password/` with the current password.
+- `enrol` means a live setup session with no pending password change or factor.
+  Allow POST `me/mfa/totp/`, `me/mfa/totp/confirm/` and
+  `me/passkeys/register/{begin,complete}/`. A user who signs in only through
+  an external provider can confirm a first passkey by email when an enabled
+  independent provider attests the account address. Email alone does not
+  authorize TOTP setup or privileged access.
+- `sign_in` requires a new sign-in,
+  including after enrolment, on expiry or when an old weak session gains a grant.
+  An activated passwordless invitee or creator whose setup expires can use
+  the password reset flow from `/forgot-password`, then sign in and enrol.
+  A denial during password entry switches to this recovery action. A denial
+  during factor setup replaces stale controls with a link to sign in.
+
+`MfaEnrolmentGate` renders `PrivilegedMfaSetup` before the shell or settings
+queries, presents the recovery codes once, then directs the user to sign in
+again via `/login`. The separate sign-out action ends all sessions. A mid-session denial clears cached queries even on a
+download returning a JSON error as a blob. DRF records the denial
+after the rejected view's atomic block rolls back, including a denial when a
+lock wait crossed cutover. Authority reloads after lock waits check session
+and key revocation even during preparation, including on participant data
+downloads before opening the file. Impersonated writes recheck the originating
+administrator's proof and both session versions at that boundary. The sign-in and verification
+callbacks handle challenges. Self-registration resumes community creation after
+authentication, with links to the account and sign-out. A creator with a
+participant inbox can also use the Account link to `/?setup=zev` until
+they manage an enabled community.
+
+During preparation, GET `me/mfa/` reports `required: true` for privileged
+accounts. Before enrolment, `grace_until` is the earlier of the configured
+cutover and any instance-wide deadline. Enrolled privileged accounts must
+retain a factor, including during preparation. When factor policy permits
+removal, `reauth.has_other_login` still requires a usable password, another
+passkey or an enabled independent provider. Otherwise DELETE returns 409
+`last_login_method`. Participant links, TOTP and recovery codes do not count
+as alternative sign-in methods.
+`TwoFactorSection` disables removal of the only required factor. For
+optional removal the confirmation explains the effect on sessions and keys.
+
+**Other credentials and audit.** `accounts.0038_mfa_issuance` depends on
+`0037_protect_login_credentials`. Both new noneditable Boolean fields default
+to false in Django and the database so older processes can insert rows during
+rollout or rollback. `ApiKey.issued_with_mfa` records issuance proof. REST and MCP return
+401 for an unverified privileged key (even read-only or after a lock wait) or
+pending password change. REST, MCP and analytics reload credentials and
+check authority after a last-use update that could have waited for revocation.
+`OAuthState.linked_with_mfa` records proof at link
+initiation. Recheck it, password state and session version under lock at
+callback. `analytics.0002_mfa_issuance` independently follows
+`analytics.0001_initial` and adds `AnalyticsToken.issued_with_mfa` with the
+same defaults. A whole-community or other-participant token requires proof
+and no pending password change. Only current self-participation is exempt.
+Existing price-only and supplementary push integrations keep their limited
+reach (ADR 0068). A factor reset revokes MFA-issued API keys and analytics
+tokens alongside sessions, as does
+voluntary removal of an ordinary account's last factor. That DELETE returns
+204, clears both session cookies and sends `X-OpenZEV-Session-Ended: true`.
+The client clears its queries and identity and returns to login. Removing one
+of several factors returns 204 without that header and keeps the session.
+Rename and removal take the user lock before reading a passkey. Renaming
+updates only its name so it cannot recreate a reset credential. Session logout alone
+leaves keys independent. `auth.login` marks `privileged_setup` when applicable.
+`auth.mfa.privileged_required` records method, URL name and step on denial.
+The audit write uses a savepoint so its failure preserves the denial. The
+administrator reset notification is scheduled only after commit.
+`auth.mfa.reset` includes factor counts, `verified_keys_revoked` and
+`analytics_tokens_revoked`. Revoked sessions and keys after a lock wait
+return 401 without recording a misleading missing-MFA denial. Updating
+another account or resetting its factors rechecks the acting administrator
+after locking the target. A gated deletion records only the MFA denial.
+
+**Upgrade and recovery.** Back up the database and encryption keys. Migrate
+before starting the new code. Drain old nodes and deploy the same settings on
+all replicas. An empty `PRIVILEGED_MFA_ENFORCE_AT` enforces immediately.
+For preparation, set one future ISO 8601 instant with an offset (warning
+`accounts.W068`). Invalid timestamps stop startup. Before that time run
+`manage.py privileged_mfa_status`, test a second administrator, origin,
+authenticator and recovery, and replace old API keys and privileged analytics
+tokens after MFA. The inventory counts both, including tokens for currently
+accessible data even when the integration feature is off.
+The inventory reports aggregate counts only. The Django admin site returns
+404 at enforcement even with a previous session (`accounts.W069` when enabled).
+Missing TOTP keys do not disable enforcement. Configure passkeys or restore
+the correct keys before proceeding.
+
+Use a recovery code or another administrator's reset first. With independently
+verified operator access, `manage.py recover_password USER --reset-mfa` is
+limited to active admins. It records management-command password recovery
+and MFA reset, sends a security notification and requires fresh enrolment.
+It never issues a session. Record operator identity and approval outside
+the affected account. Roll back by isolating privileged access, stopping
+traffic, reverting code and migrating back to the parent if necessary. Old
+code loses enforcement and dropping the fields loses proof history. Revoke
+old keys and sessions before restoring traffic. Never undo resets by restoring
+old credentials. Roll back both app migrations together. When integrating,
+merge `accounts.0038_mfa_issuance` by full name with any parallel leaves.
+
+`test_privileged_mfa.py` covers sign-in doors, grants, keys, rollout,
+recovery and deadlines. `test_admin_route.py` covers the separate site.
+`privileged-mfa.spec.ts` covers the identity dialog, retry with proof and
+recovery codes at both viewport sizes with a mocked API.
+
 ### 7.4 `AdminSystemSettingsPage`
 
 **File:** `frontend/src/pages/AdminSystemSettingsPage.tsx` · Route `/admin/system-settings`
@@ -686,13 +837,14 @@ After a failed refresh, cached policy values remain editable unless the encrypti
 
 **File:** `frontend/src/pages/AdminAccountsPage.tsx`
 
-Each account row gains a **Reset two-factor** action (admin only), behind a confirmation dialog
+Other accounts have a **Reset two-factor** action (admin only), behind a confirmation dialog
 naming the user and what will be removed. The row also shows which factors the account has (from
 `AdminUserSerializer.mfa_methods`) — see `2026-03-community-and-access.md` §6.4.
+Self-reset returns 400 and the action is absent from the administrator's own row.
 An admin reset also signs the account out of every session it holds (`revoke_sessions`, ADR 0022): whoever
 was inside may have been let in by the factors that were just removed.
-The row also shows, while the policy is on, a compliance badge — "2FA required · due
-`<date>`" during the grace period, "2FA overdue" once it has passed — and there is a "Needs setup"
+The row also shows a compliance badge under either policy — "2FA required · due
+`<date>`" during the grace period, "2FA overdue" once it has passed, or "2FA required" for immediate privileged enforcement. There is a "Needs setup"
 filter for exactly those accounts (`AdminUserSerializer.mfa_compliance`, `mfa.compliance_status`) —
 see `2026-03-community-and-access.md` §6.1 and §6.4.
 
@@ -800,7 +952,7 @@ provider without the requirement unaffected). TOTP tests pin the clock
 with a `totp_step` helper so replay protection never collides with a real 30-second step. The
 Passkeys, the policy, the removal guard and the admin reset shipped with PR 3 (below).
 
-**Passkey coverage**: `accounts/test_passkeys.py`, 68 tests, driving py_webauthn end to end
+**Passkey coverage**: `accounts/test_passkeys.py`, 69 tests, driving py_webauthn end to end
 through a small software authenticator (real `none` attestations, real ES256 assertions, nothing
 about the library mocked): `PasskeyRegistrationTests` (13), `PasskeyLoginTests` (18, including that a
 successful login stamps `User.last_login`),
@@ -917,10 +1069,10 @@ Plus `npm run lint`, `npm run lint:style`, the hex sweep, `npm run test:unit`, `
 - [x] An admin can reset another user's factors, and `auth.mfa.reset` records who did it (D3).
 - [x] The TOTP secret is never returned once the device is confirmed, and never stored in plain text.
 - [x] `MFA_ENCRYPTION_KEYS` is independent of `SECRET_KEY`; rotating `SECRET_KEY` does not affect enrolled users (D4).
-- [x] With the key unset, enrolment is refused with a message naming the setting, and `manage.py check` warns.
-- [x] The requirement is the single global `AppSettings.mfa_required` switch, and every account gets the grace period before its writes are refused.
+- [x] With the key unset, TOTP enrolment is refused with a message naming the setting, and `manage.py check` warns.
+- [x] The optional `AppSettings.mfa_required` grace period is independent of mandatory privileged MFA for reads and writes.
 - [x] Every enrolment, challenge failure, removal, reset and recovery use appears in the platform audit log.
-- [x] An account with no factor keeps the pre-MFA login path unchanged (`test_account_without_a_factor_is_unaffected`). The regression test covers that path rather than a byte-for-byte comparison with 1.15.0.
+- [x] Ordinary accounts with no factor keep the existing login path (`test_account_without_a_factor_is_unaffected`).
 - [x] All new user-facing strings exist in de, en, fr and it.
 
 ---

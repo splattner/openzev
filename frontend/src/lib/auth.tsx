@@ -13,8 +13,8 @@ import {
     updateProfile,
 } from './api/auth'
 import type { User } from '../types/api'
-import { captureSignIn } from './api/client'
-import { apiErrorPayload } from './api/errors'
+import { apiErrorPayload, sessionErrorCode } from './api/errors'
+import { api, captureSignIn, sessionEnded } from './api/client'
 import { runSessionExchange } from './linkVisit'
 import { getPasskey } from './webauthn'
 
@@ -114,6 +114,34 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             })
             .finally(() => setIsLoading(false))
     }, [bootUser])
+
+    // A dated grant or the enforcement deadline can take effect while a tab
+    // is open. Retire its cache and show setup without replaying the request.
+    useEffect(() => {
+        if (!user || user.privileged_mfa === 'sign_in') return
+        const version = userSessionVersion
+        const id = api.interceptors.response.use(response => {
+            if (sessionVersion.current === version && sessionEnded(response)) {
+                invalidateSessionRequests()
+                setUser(null)
+                void resetQueryCache()
+            }
+            return response
+        }, async error => {
+            const code = await sessionErrorCode(error)
+            if (sessionVersion.current === version && user.impersonated_by && code === 'impersonation_session_expired') {
+                invalidateSessionRequests()
+                setUser(null)
+                await resetQueryCache()
+            } else if (sessionVersion.current === version && code === 'privileged_mfa_required') {
+                invalidateSessionRequests()
+                setUser({ ...user, memberships: [], preferred_zev: null, privileged_mfa: 'sign_in' })
+                await resetQueryCache()
+            }
+            throw error
+        })
+        return () => api.interceptors.response.eject(id)
+    }, [user, userSessionVersion, resetQueryCache])
 
     const value = useMemo<AuthContextValue>(
         () => ({
@@ -224,13 +252,24 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             },
             async stopImpersonation() {
                 invalidateSessionRequests()
+                const version = sessionVersion.current
                 await resetQueryCache()
                 try {
                     await stopImpersonationRequest()
                 } catch (error) {
-                    if (apiErrorPayload(error)?.code === 'impersonation_session_expired') setUser(null)
+                    if (sessionVersion.current === version) {
+                        if (apiErrorPayload(error)?.code === 'impersonation_session_expired') {
+                            invalidateSessionRequests()
+                            setUser(null)
+                            await resetQueryCache()
+                        } else {
+                            // Keep the identity, but never revive requests from before stop.
+                            setUserSessionVersion(version)
+                        }
+                    }
                     throw error
                 }
+                if (sessionVersion.current !== version) return
                 setIsLoading(true)
                 setUser(null)
                 try {

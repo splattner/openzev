@@ -1,4 +1,4 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import i18next from 'i18next'
 import type { CsrfToken } from '../../types/api'
 
@@ -140,6 +140,10 @@ api.interceptors.request.use(async (config: AuthRequest) => {
   return config
 })
 
+export function sessionEnded(response: AxiosResponse): boolean {
+  return response.headers?.['x-openzev-session-ended'] === 'true'
+}
+
 async function refreshAccessToken(version: string): Promise<void> {
   await writeSession(async () => {
     if (version !== currentVersion()) throw new AxiosError('Session changed before refresh')
@@ -176,6 +180,12 @@ api.interceptors.response.use(
     try {
       await refreshPromise
     } catch (refreshError) {
+      // Preserve the terminal impersonation signal for the caller, including
+      // stop when the access cookie expired before it reached the view.
+      if (axios.isAxiosError<{ code?: string }>(refreshError)
+          && refreshError.response?.data?.code === 'impersonation_session_expired') {
+        throw refreshError
+      }
       // An offline refresh cannot confirm that a browser session has ended.
       if (originalRequest.method === 'get' && originalRequest.url === '/auth/me/') throw refreshError
       throw error

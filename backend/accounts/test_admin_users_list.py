@@ -17,7 +17,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from testing.helpers import authenticate, make_user, create_managed_zev
-from zev.models import Participant
+from zev.models import Participant, Team, TeamMembership
 
 from .models import AppSettings, TotpDevice, UserRole, WebAuthnCredential
 
@@ -187,6 +187,28 @@ class MfaComplianceFieldTests(TestCase):
     def test_none_when_the_policy_is_off(self):
         make_user("mc_free", UserRole.USER)
         self.assertIsNone(self._rows()["mc_free"]["mfa_compliance"])
+
+    def test_active_grants_and_team_administrators_need_setup_even_without_the_global_policy(self):
+        owner = make_user("mc_owner", UserRole.USER)
+        zev = create_managed_zev(name="Community", owner=owner, zev_type="vzev", invoice_prefix="MC")
+        participant = make_user("mc_participant", UserRole.USER)
+        _participant(zev, participant)
+        team_admin = make_user("mc_team", UserRole.USER)
+        TeamMembership.objects.create(user=team_admin, team=Team.objects.create(name="Team"), role="admin")
+
+        # Exercise the immediate policy using a verified administrator.
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from .jwt_utils import MFA_VERIFIED_CLAIM
+
+        token = RefreshToken.for_user(self.admin)
+        token[MFA_VERIFIED_CLAIM] = True
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.access_token}")
+        with override_settings(PRIVILEGED_MFA_ENFORCE_AT=None):
+            rows = self._rows()
+        for account in (owner, team_admin, self.admin):
+            self.assertEqual(rows[account.username]["mfa_compliance"], {"status": "overdue", "deadline": None})
+        self.assertIsNone(rows[participant.username]["mfa_compliance"])
 
     def test_grace_before_the_deadline(self):
         self._set_policy(mfa_required=True, mfa_grace_period_days=30)

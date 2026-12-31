@@ -1,28 +1,40 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { signInToDemo } from '../scripts/demo-session.mjs'
 import type { Page } from '@playwright/test'
 
 // Helpers use Playwright assertions; keep these request-level regressions in
 // the unit suite without invoking the screenshot runner or a demo server.
 vi.mock('@playwright/test', async () => ({ expect: (await import('vitest')).expect }))
 
-import { accessCookie, API_BASE, DEMO_ZEV_NAME, getAdminToken, pinDemoZev } from '../screenshots/helpers'
+import { accessCookie, API_BASE, DEMO_ZEV_NAME, USER, getAdminToken, pinDemoZev } from '../screenshots/helpers'
 
 function mockPage(cookieValues: Array<string | undefined>, status = 200) {
   const cookies = vi.fn()
   for (const value of cookieValues) {
     cookies.mockResolvedValueOnce(value ? [{ name: 'openzev_access', value }] : [])
   }
-  const get = vi.fn().mockResolvedValue({ ok: () => true, status: () => 200, json: async () => ({ csrfToken: 'masked' }) })
-  const post = vi.fn().mockResolvedValue({ ok: () => status === 200, status: () => status })
+  const post = vi.fn().mockResolvedValue({ ok: () => status === 200, status: () => status, json: async () => ({}) })
+  const get = vi.fn()
+    .mockResolvedValueOnce({ ok: () => true, json: async () => ({ csrfToken: 'masked' }) })
+    .mockResolvedValue({ ok: () => true, json: async () => ({ email: USER, role: 'admin' }) })
   const page = {
     context: () => ({ cookies }),
-    request: { get, post },
+    request: { post, get },
   } as unknown as Page
-  return { page, cookies, get, post }
+  return { page, cookies, post, get }
 }
 
 describe('screenshot authentication', () => {
+  it.each(['base', 'api'])('refuses a non-loopback %s before sending credentials', async field => {
+    const { page, post } = mockPage([])
+    await expect(signInToDemo(page.request, {
+      base: 'http://localhost', api: API_BASE, email: USER, role: 'admin', password: 'example',
+      codeVariable: 'SCREENSHOT_MFA_CODE', [field]: 'https://other.example',
+    })).rejects.toThrow('isolated loopback demo')
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('prefers a production session over a stale debug cookie', () => {
     expect(accessCookie([
       { name: 'openzev_access', value: 'old' }, { name: '__Host-openzev_access', value: 'current' },
@@ -39,7 +51,7 @@ describe('screenshot authentication', () => {
   it('logs in exactly once when the context has no API access cookie', async () => {
     const { page, get, post } = mockPage([undefined, 'new-access'])
     await expect(getAdminToken(page)).resolves.toBe('new-access')
-    expect(get).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
+    expect(get).toHaveBeenCalledWith(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
     expect(post).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/token/`, {
       data: { email: expect.any(String), password: expect.any(String) },
       headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': 'masked' },
@@ -47,9 +59,40 @@ describe('screenshot authentication', () => {
     })
   })
 
+  it('finishes a demo MFA challenge and verifies the profile before using the cookie', async () => {
+    const { page, post, get } = mockPage([undefined, 'verified'])
+    post.mockResolvedValueOnce({
+      ok: () => true, status: () => 200, json: async () => ({ mfa_required: true, mfa_token: 'pending' }),
+    })
+    vi.stubEnv('SCREENSHOT_MFA_CODE', 'example')
+    try {
+      await expect(getAdminToken(page)).resolves.toBe('verified')
+      expect(post).toHaveBeenLastCalledWith(`${API_BASE}/auth/token/mfa/`, {
+        maxRedirects: 0,
+        headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': 'masked' },
+        data: { mfa_token: 'pending', code: 'example' },
+      })
+      expect(get).toHaveBeenCalledWith(`${API_BASE}/auth/me/`, { maxRedirects: 0 })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('refuses a different administrator account', async () => {
+    const { page, get } = mockPage([undefined, 'other'])
+    get.mockResolvedValueOnce({ ok: () => true, json: async () => ({ email: 'other@example.test', role: 'admin' }) })
+    await expect(getAdminToken(page)).rejects.toThrow('complete password and MFA setup')
+  })
+
+  it('refuses a setup-only administrator cookie', async () => {
+    const { page, get } = mockPage([undefined, 'restricted'])
+    get.mockResolvedValueOnce({ ok: () => true, json: async () => ({ email: USER, role: 'admin', privileged_mfa: 'enrol' }) })
+    await expect(getAdminToken(page)).rejects.toThrow('complete password and MFA setup')
+  })
+
   it('reports a throttled login without retrying it', async () => {
     const { page, post } = mockPage([undefined], 429)
-    await expect(getAdminToken(page)).rejects.toThrow('Admin login failed (429)')
+    await expect(getAdminToken(page)).rejects.toThrow('Demo login failed (429)')
     expect(post).toHaveBeenCalledTimes(1)
   })
 

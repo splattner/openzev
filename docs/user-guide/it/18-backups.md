@@ -652,9 +652,10 @@ i link di accesso per partecipanti in tutte le comunità dell’account.
 
 ### Altre informazioni utili
 
-- **Controlli i link e i token ripristinati.** Il backup conserva lo stato di revoca dei token di
-  analisi, dei link di invito e dei link di accesso alle fatture. Revochi nuovamente quelli
-  tornati attivi con il ripristino.
+- **Controlli i link e i token ripristinati.** Il ripristino di una comunità revoca i token di analisi
+  emessi dopo un accesso con due fattori, evitando di riattivarli dopo una reimpostazione dei fattori.
+  Li sostituisca nei pannelli collegati. Verifichi anche le altre credenziali, i link di invito e i link
+  alle fatture, in particolare dopo il ripristino dell’istanza. Revochi quelli tornati attivi.
 - **Una comunità eliminata viene ricreata** con tutti i dati presenti nel backup. Gli eventi
   precedenti rimangono invariati nel registro di audit.
 - **I PDF delle fatture vengono ripristinati con i nomi originali.** I file delle fatture che non

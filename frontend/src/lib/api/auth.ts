@@ -29,7 +29,7 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
-import { api, postSession, sessionTimeout } from './client'
+import { api, sessionEnded, postSession, sessionTimeout } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
 
@@ -106,8 +106,8 @@ export async function confirmTotpEnrolment(code: string): Promise<{ recovery_cod
   return data
 }
 
-export async function removeTotp(): Promise<void> {
-  await api.delete('/auth/me/mfa/totp/')
+export async function removeTotp(): Promise<boolean> {
+  return sessionEnded(await api.delete('/auth/me/mfa/totp/'))
 }
 
 /** Regenerates all ten recovery codes, returned once. Invalidates the old set. */
@@ -136,8 +136,8 @@ export async function renamePasskey(id: string, name: string): Promise<Passkey> 
   return data
 }
 
-export async function removePasskey(id: string): Promise<void> {
-  await api.delete(`/auth/me/passkeys/${id}/`)
+export async function removePasskey(id: string): Promise<boolean> {
+  return sessionEnded(await api.delete(`/auth/me/passkeys/${id}/`))
 }
 
 /** Options for navigator.credentials.get(). `email` only narrows the allowed
@@ -338,8 +338,8 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
   return data
 }
 
-export async function oauthTokenExchange(code: string): Promise<void> {
-  await postSession('/auth/oauth/token-exchange/', { code })
+export async function oauthTokenExchange(code: string): Promise<LoginResult> {
+  return requestLogin('/auth/oauth/token-exchange/', { code })
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

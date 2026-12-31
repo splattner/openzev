@@ -35,10 +35,25 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
 | `token/` · `CustomTokenObtainPairView` | `SignInCsrf` | `password` and either `email` or `username` | 401 `invalid_credentials`, 403 `csrf_failed`, 429 `throttled`, 503 `login_unavailable` |
+| `token/refresh/` · `CookieTokenRefreshView` | `AllowAny` | refresh cookie | 401 `impersonation_session_expired` |
+| `users/{user_id}/impersonate/` · `ImpersonateParticipantView` | `IsAuthenticated`, `IsAdmin` | empty | 403 `initial_password_required` during rollout |
+| `users/stop-impersonation/` · `StopImpersonationView` | `IsAuthenticated` | parked refresh cookie | 400 `impersonation_session_expired` |
 | `token/mfa/` · `TokenMfaView` | `SignInCsrf` | `mfa_token`, `code` | 403 `csrf_failed`, 429 `throttled`, 503 `totp_unavailable` |
-| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | None | 503 `totp_not_configured` |
+| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | empty | 403 `privileged_mfa_required`, 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
+
+Refresh and impersonation use `SessionRejectionSerializer` with optional
+`code` because some pre-existing rejections only return `detail`. The
+browser clears cached data on terminal impersonation expiry.
+
+JWT authentication can also return 403 `privileged_mfa_required` on reads
+and writes. Clear stale application data and prompt for sign-in. A
+`totp_not_configured` response directs the user to try a passkey or ask
+an operator to configure TOTP. Deleting the last passkey without another way
+to sign in returns 409 `last_login_method` and prompts for another sign-in method.
+A key denied by the privileged policy gets the normal invalid-key 401,
+including when the policy changes while waiting on a lock.
 
 The shared API CSRF check answers 403 `csrf_failed` for
 [sign-in](2026-03-community-and-access.md#51-jwt-authentication), cookie writes,

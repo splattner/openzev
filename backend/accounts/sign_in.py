@@ -2,6 +2,7 @@ from enum import StrEnum
 
 from django.db import transaction
 from django.middleware.csrf import rotate_token
+from django.utils import timezone
 from rest_framework.exceptions import ParseError
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -9,7 +10,7 @@ from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
-from . import magic_links, mfa
+from . import magic_links, mfa, privileged_mfa
 from .cookies import set_auth_cookies
 from .jwt_utils import make_jwt_for_user, record_login
 from .models import User
@@ -52,7 +53,9 @@ def complete_sign_in(
     """Call after credential verification, holding the user lock for link recovery."""
     if not isinstance(method, SignInMethod) or not isinstance(local_mfa, mfa.LocalMfa):
         raise ValueError("Expected SignInMethod and LocalMfa values.")
-    if (local_mfa is mfa.LocalMfa.NOT_REQUIRED) != (method in {SignInMethod.PASSKEY, SignInMethod.OAUTH}):
+    second_step = local_mfa in {mfa.LocalMfa.TOTP, mfa.LocalMfa.RECOVERY_CODE}
+    omit_local = method is SignInMethod.PASSKEY or (method is SignInMethod.OAUTH and not second_step)
+    if (local_mfa is mfa.LocalMfa.NOT_REQUIRED) != omit_local:
         raise ValueError("Only passkey and OAuth sign-in may omit local MFA.")
     link_method = method in LINK_SOURCES or method is SignInMethod.LEGACY_PARTICIPANT_LINK
     if link_method != password_recovery or (password_recovery and not participant_link):
@@ -68,7 +71,14 @@ def complete_sign_in(
     if not getattr(request, "sign_in_csrf_checked", False):
         raise ValueError("Sign-in requires CSRF verification.")
 
-    if local_mfa is mfa.LocalMfa.CHECK and mfa.requires_challenge(user):
+    # UserInfo isn't a verified, sign-in-bound ID token. Even an opted-in
+    # provider's amr check is additional to the local privileged boundary.
+    privileged = (
+        not participant_link and (privileged_mfa.enforcing() or method is SignInMethod.OAUTH)
+        and privileged_mfa.privileged(user)
+    )
+    challenge_oauth = method is SignInMethod.OAUTH and privileged and not second_step
+    if (local_mfa is mfa.LocalMfa.CHECK or challenge_oauth) and mfa.requires_challenge(user):
         challenge_origin = participant_link if challenge_participant_link is None else challenge_participant_link
         return Response({
             "mfa_required": True,
@@ -80,7 +90,7 @@ def complete_sign_in(
         })
 
     metadata = {"method": method}
-    if local_mfa in {mfa.LocalMfa.TOTP, mfa.LocalMfa.RECOVERY_CODE}:
+    if second_step:
         first_factor_type = "participant_link" if password_recovery else method
         metadata = {
             "method": f"{first_factor_type}+totp" if local_mfa is mfa.LocalMfa.TOTP else local_mfa,
@@ -93,6 +103,13 @@ def complete_sign_in(
     with transaction.atomic(savepoint=False):
         if password_recovery:
             magic_links.retire_pending_password(user)
+        verified = method is SignInMethod.PASSKEY or (
+            second_step and method in {SignInMethod.PASSWORD, SignInMethod.OAUTH}
+        )
+        setup_until = None
+        if privileged and privileged_mfa.enforcing() and (user.must_change_password or not verified):
+            setup_until = int((timezone.now() + privileged_mfa.SETUP_WINDOW).timestamp())
+            metadata["privileged_setup"] = True
         # A session obtained with a temporary password must not outlive it.
         # Other credentials (including verified email) remain recovery routes.
         deadline = user.temporary_password_expires_at if method is SignInMethod.PASSWORD else None
@@ -100,6 +117,7 @@ def complete_sign_in(
             user, participant_link=participant_link, password_recovery=password_recovery,
             setup_until=deadline.timestamp() if deadline else None,
             independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
+            mfa_verified=verified, mfa_setup_until=setup_until,
             initial_setup=(
                 user.must_change_password and method in {SignInMethod.EMAIL_VERIFICATION, SignInMethod.PASSWORD}
             ) or (

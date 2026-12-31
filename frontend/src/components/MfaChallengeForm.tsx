@@ -11,7 +11,8 @@ import { SignInProfile } from './SignInProfile'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
-export function MfaChallengeForm({ challenge, prompt, className, children, onVerified }: {
+export function MfaChallengeForm({ challenge, prompt, className, children, destination, onVerified }: {
+    destination?: () => string
     /** Email verification owns the profile read, including retry and recovery. */
     onVerified?: (current: () => boolean) => Promise<void>
     challenge: LinkChallenge
@@ -48,7 +49,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onVer
                 if (onVerified) await onVerified(current)
                 else {
                     await completeLinkSignIn()
-                    if (current()) navigate('/', { replace: true })
+                    if (current()) navigate(destination?.() ?? '/', { replace: true })
                 }
             })
         } catch {
@@ -62,7 +63,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onVer
         return (
             <div className={className}>
                 {children}
-                <SignInProfile failed link onLoaded={() => navigate('/', { replace: true })} />
+                <SignInProfile failed link onLoaded={() => navigate(destination?.() ?? '/', { replace: true })} />
             </div>
         )
     }

@@ -1,20 +1,26 @@
 """Analytics tokens: creation rules, what a token can reach, and when it stops working."""
 
 from datetime import timedelta
+from io import StringIO
 from unittest import mock
 
 import pytest
 from django.core.cache import cache
+from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.api_keys import touch_last_used
+from accounts.jwt_utils import make_jwt_for_user
 from accounts.models import FeatureFlag, User
 from analytics.authentication import AnalyticsTokenThrottle
 from analytics.models import AnalyticsToken
+from analytics.serializers import SeriesQuerySerializer
 from analytics.testing import DAY, Community, enable_tokens
 from audit.models import AuditEvent
 from testing.factories import AdminFactory
 from testing.helpers import authenticate, make_user
+from testing.reauth import sensitive
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 SERIES = "/api/v1/analytics/series/"
@@ -132,6 +138,92 @@ def test_feature_flag_off_hides_the_endpoints(community):
 
 # ── using a token ───────────────────────────────────────────────────────────
 
+def test_mfa_cutover_requires_rotation_except_for_own_participation(community, settings):
+    whole = create(community.manager, community, expires_at=None).json()["token"]
+    other = create(community.manager, community, participant=str(community.alice.pk)).json()["token"]
+    own = create(community.alice_user, community, participant=str(community.alice.pk)).json()["token"]
+    result = StringIO()
+    call_command("privileged_mfa_status", stdout=result)
+    assert "Privileged analytics tokens requiring rotation: 2." in result.getvalue()
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    for secret in (whole, other):
+        assert series(bearer(secret), group_by="participant").status_code == 401
+    assert create(community.manager, community).status_code == 403
+    response = series(bearer(own), group_by="participant")
+    assert {row["participant"] for row in response.json()["results"]} == {"Alice Muster"}
+    assert series(bearer(own), group_by="zev").status_code == 403
+
+
+def verified_client(user):
+    return bearer(make_jwt_for_user(user, mfa_verified=True)["access"])
+
+
+def test_verified_analytics_credentials_are_revoked_by_reset(community, settings):
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    response = verified_client(community.manager).post(
+        TOKENS, {"name": "Metering", "zev": str(community.zev.pk)}, format="json",
+    )
+    token = bearer(response.json()["token"])
+    assert series(token, group_by="zev").status_code == 200
+    admin = verified_client(make_user("reset_admin", "admin"))
+    assert sensitive(admin, f"/api/v1/auth/users/{community.manager.pk}/mfa/", method="delete").status_code == 200
+    assert series(token, group_by="zev").status_code == 401
+    assert AuditEvent.objects.get(action_type="auth.mfa.reset").metadata_json["analytics_tokens_revoked"] == 1
+
+
+def test_reset_while_recording_token_usage_stops_the_read(community, settings):
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    manager = verified_client(community.manager)
+    response = manager.post(TOKENS, {"name": "Metering", "zev": str(community.zev.pk)}, format="json")
+    token = bearer(response.json()["token"])
+    admin = verified_client(make_user("reset_admin", "admin"))
+
+    def reset_then_touch(credential):
+        assert sensitive(admin, f"/api/v1/auth/users/{community.manager.pk}/mfa/", method="delete").status_code == 200
+        return touch_last_used(credential)
+
+    with (
+        mock.patch("analytics.authentication.touch_last_used", side_effect=reset_then_touch) as touch,
+        mock.patch("analytics.views.build_series") as build,
+    ):
+        assert series(token, group_by="zev").status_code == 401
+        touch.assert_called_once()
+        build.assert_not_called()
+
+
+def test_reopened_community_requires_proof_at_visibility_check(community, settings):
+    secret = create(community.manager, community).json()["token"]
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    community.zev.disabled_at = timezone.now()
+    community.zev.save(update_fields=["disabled_at"])
+    validate = SeriesQuerySerializer.is_valid
+
+    def reopen(serializer, **kwargs):
+        community.zev.disabled_at = None
+        community.zev.save(update_fields=["disabled_at"])
+        return validate(serializer, **kwargs)
+
+    with mock.patch.object(SeriesQuerySerializer, "is_valid", reopen):
+        assert series(bearer(secret), group_by="zev").status_code == 401
+
+
+def test_own_participation_ending_before_visibility_requires_management_proof(community, settings):
+    secret = create(community.alice_user, community, participant=str(community.alice.pk)).json()["token"]
+    ZevAccessGrant.objects.create(
+        zev=community.zev, user=community.alice_user, role=ZevAccessRole.MANAGER, valid_from=DAY.replace(month=1, day=1),
+    )
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    validate = SeriesQuerySerializer.is_valid
+
+    def end_participation(serializer, **kwargs):
+        community.alice.valid_to = DAY.replace(month=3, day=1)
+        community.alice.save(update_fields=["valid_to"])
+        return validate(serializer, **kwargs)
+
+    with mock.patch.object(SeriesQuerySerializer, "is_valid", end_participation):
+        assert series(bearer(secret), group_by="participant").status_code == 401
+
+
 def test_zev_token_reads_the_series_without_naming_the_zev(community):
     secret = create(community.manager, community).json()["token"]
 
@@ -230,8 +322,9 @@ def test_token_does_not_outlive_its_creators_access(community):
     assert response.status_code == 403
 
 
-def test_participant_token_stops_when_the_participant_leaves(community):
+def test_participant_token_stops_when_the_participant_leaves(community, settings):
     body = create(community.alice_user, community, participant=str(community.alice.pk)).json()
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
     community.alice.valid_to = DAY.replace(month=3, day=1)
     community.alice.save()
 
@@ -253,8 +346,9 @@ def test_inactive_creator_stops_their_tokens(community):
     assert series(bearer(body["token"])).status_code == 401
 
 
-def test_token_of_a_disabled_zev_is_refused(community):
+def test_token_of_a_disabled_zev_is_refused(community, settings):
     body = create(community.manager, community).json()
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
     community.zev.disabled_at = timezone.now()
     community.zev.save()
 
@@ -309,8 +403,6 @@ def test_admin_sees_every_token(community, other):
 
 def test_an_impersonation_session_cannot_mint_a_token(community):
     """The token outlives the impersonation and is used as the account afterwards."""
-    from accounts.jwt_utils import make_jwt_for_user
-
     admin = AdminFactory()
     client = APIClient()
     client.credentials(
@@ -329,8 +421,6 @@ def test_an_impersonation_session_cannot_mint_a_token(community):
 
 
 def test_an_impersonation_session_can_revoke_a_token(community):
-    from accounts.jwt_utils import make_jwt_for_user
-
     token = create(community.manager, community).json()
     admin = AdminFactory()
     client = APIClient()

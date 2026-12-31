@@ -7,6 +7,7 @@ import { fetchMfaStatus } from '../lib/api/auth'
 import { queryKeys } from '../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../lib/appSettings'
 import { mfaGateState } from '../lib/mfaGate'
+import { PrivilegedMfaSetup } from './PrivilegedMfaSetup'
 
 /**
  * Require two-factor enrolment before entering the app (two-factor authentication spec §7.3).
@@ -15,7 +16,7 @@ import { mfaGateState } from '../lib/mfaGate'
  */
 export function MfaEnrolmentGate({ children, waitForStatus = false }: { children: ReactNode; waitForStatus?: boolean }) {
     const { t } = useTranslation()
-    const { isAuthenticated, isImpersonating, logout } = useAuth()
+    const { isAuthenticated, isImpersonating, logout, user } = useAuth()
     const location = useLocation()
     const [dismissed, setDismissed] = useState(false)
     // Read once: the gate re-evaluates on the next navigation or reload, and a
@@ -25,8 +26,10 @@ export function MfaEnrolmentGate({ children, waitForStatus = false }: { children
     const statusQuery = useQuery({
         queryKey: queryKeys.auth.mfa(),
         queryFn: fetchMfaStatus,
-        enabled: isAuthenticated && !isImpersonating,
+        enabled: isAuthenticated && !isImpersonating && !user?.privileged_mfa,
     })
+
+    if (user?.privileged_mfa) return <PrivilegedMfaSetup key={user.id} user={user} />
 
     const status = statusQuery.data
     // An enrolment prompt would unmount the signup form and lose the user's input.

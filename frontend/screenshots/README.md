@@ -46,7 +46,11 @@ Mixing `localhost` and `127.0.0.1` breaks sign-in.
 [Playwright](../screenshots.config.ts) runs these projects in order.
 
 - [`setup`](auth.setup.ts) signs in once as the demo admin. Override credentials
-  with `SCREENSHOT_USER` and `SCREENSHOT_PASSWORD`. Keep the saved cookies in
+  with `SCREENSHOT_USER` and `SCREENSHOT_PASSWORD`. On an isolated seeded stack,
+  finish first sign-in and MFA enrolment in the browser first. Supply a fresh
+  authenticator or one-time recovery code through `SCREENSHOT_MFA_CODE` for
+  setup. Both URLs must be loopback addresses. Never commit or log the code.
+  Setup checks the unrestricted administrator profile before saving a session. Keep the saved cookies in
   `.auth/admin.json` private. On HTTP 429, wait for the throttle to expire.
 - [`capture-data`](capture.setup.ts) ensures Anna's newest Sonnenhof invoice
   has a PDF. Prepare shared fixtures here before parallel captures start.

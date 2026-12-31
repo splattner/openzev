@@ -5,10 +5,10 @@
 import { expect, test as setup } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { accessCookie, AUTH_STATE_PATH, BASE, loginAsAdmin } from './helpers'
+import { accessCookie, AUTH_STATE_PATH, BASE, loginDemoAdmin } from './helpers'
 
 setup('authenticate as admin', async ({ request }) => {
-  await loginAsAdmin(request)
+  await loginDemoAdmin(request)
 
   // The API login sets cookies but opens no page, so add the sidebar preference explicitly.
   const state = await request.storageState()

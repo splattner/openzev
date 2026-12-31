@@ -89,6 +89,14 @@ def window(client, start, end, **params):
     return client.get(SERIES, {"from": start, "to": end, **params})
 
 
+def test_cutover_keeps_existing_price_only_feed_but_gates_new_issuance(community, settings):
+    old = bearer(issue(community.manager, community.zev).json()["token"])
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    assert old.get(SERIES).status_code == 200
+    assert old.get("/api/v1/analytics/series/").status_code == 401
+    assert issue(community.manager, community.zev).status_code == 403
+
+
 def test_one_time_secret_and_last_use(issued, feed):
     token = PriceFeedToken.objects.get(pk=issued["id"])
     assert issued["token"].startswith(f"ozp_{token.prefix}_")

@@ -14,9 +14,11 @@ from django.apps import apps
 from django.core.files.storage import default_storage
 from django.db import IntegrityError
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
+from analytics.models import AnalyticsToken
 from audit.models import AuditEvent
 from backups import restore, restore_zev
 from backups.fixtures import PDF_BYTES, build_world
@@ -108,18 +110,23 @@ class ReplaceInPlaceTests(ZevRestoreTestCase):
             self.assertIn("matching accounts and price sources", str(caught.exception))
         self.assertEqual(rows_outside(self.alpha_id), before)
 
-    def test_missing_link_key_prevents_preview_and_replacement(self):
-        self.damage_alpha()
-        before = zev_rows(self.alpha_id)
-        for dry_run in (True, False):
-            with self.settings(CREDENTIAL_ENCRYPTION_KEYS=[]), self.assertRaisesMessage(
-                restore.RestoreError, "CREDENTIAL_ENCRYPTION_KEYS",
-            ):
-                restore_from(self.raw, self.alpha_id, dry_run=dry_run, force=True)
-            self.assertEqual(zev_rows(self.alpha_id), before)
+    def test_restore_cannot_reactivate_mfa_issued_analytics_tokens_after_reset(self):
+        def issue(zev, prefix):
+            return AnalyticsToken.objects.create(
+                name="Dashboard", zev=zev, created_by=self.world.owner, issued_with_mfa=True,
+                prefix=prefix, hashed_key="0" * 64,
+            )
 
-        restore_from(self.raw, self.alpha_id)
-        self.assertEqual(self.world.alpha_invoice.access_tokens.get().secret, "s" * 32)
+        token = issue(self.world.alpha, "alpha")
+        other = issue(self.world.beta, "beta")
+        raw, _ = build()
+        token.revoked_at = timezone.now()
+        token.save(update_fields=["revoked_at"])
+        restore_from(raw, self.alpha_id)
+        token.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(token.is_revoked)
+        self.assertTrue(other.is_active)
 
     def test_older_email_logs_restore_without_narrowing_another_communitys_subjects(self):
         def old_log_schema(members, manifest):
@@ -136,6 +143,19 @@ class ReplaceInPlaceTests(ZevRestoreTestCase):
         self.assertEqual(zev_rows(self.alpha_id), self.original_alpha)
         other.refresh_from_db()
         self.assertEqual(other.subject, "x" * 501)
+
+    def test_missing_link_key_prevents_preview_and_replacement(self):
+        self.damage_alpha()
+        before = zev_rows(self.alpha_id)
+        for dry_run in (True, False):
+            with self.settings(CREDENTIAL_ENCRYPTION_KEYS=[]), self.assertRaisesMessage(
+                restore.RestoreError, "CREDENTIAL_ENCRYPTION_KEYS",
+            ):
+                restore_from(self.raw, self.alpha_id, dry_run=dry_run, force=True)
+            self.assertEqual(zev_rows(self.alpha_id), before)
+
+        restore_from(self.raw, self.alpha_id)
+        self.assertEqual(self.world.alpha_invoice.access_tokens.get().secret, "s" * 32)
 
     def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
         raw = tamper(self.raw, before_sdat_reception)

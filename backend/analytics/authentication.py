@@ -17,6 +17,7 @@ from accounts.api_keys import split_key, touch_last_used, verify_secret
 from accounts.throttling import InstrumentedRateThrottle
 
 from .models import TOKEN_NAMESPACE, AnalyticsToken
+from .scope import check_token_access
 
 
 def tokens_enabled() -> bool:
@@ -40,18 +41,24 @@ class AnalyticsTokenAuthentication(BaseAuthentication):
         if split is None:
             return None
 
+        token = self._resolve_token(*split)
+        if touch_last_used(token):
+            # Do not trust a credential read before a concurrent reset committed.
+            token = self._resolve_token(*split)
+        return AnonymousUser(), token
+
+    @staticmethod
+    def _resolve_token(prefix, secret):
         # One message for every failure: a caller learns whether their token
         # works, not whether a prefix exists or why it stopped.
         invalid = exceptions.AuthenticationFailed("Invalid or revoked analytics token.")
-        prefix, secret = split
-        token = AnalyticsToken.objects.select_related("created_by", "zev", "participant").filter(prefix=prefix).first()
+        token = AnalyticsToken.objects.select_related("created_by", "zev").filter(prefix=prefix).first()
         if token is None or not verify_secret(secret, token.hashed_key) or not token.is_active:
             raise invalid
         if not tokens_enabled() or not token.created_by.is_active or token.created_by.must_change_password:
             raise invalid
-
-        touch_last_used(token)
-        return AnonymousUser(), token
+        check_token_access(token, token.zev)
+        return token
 
     def authenticate_header(self, request):
         return "Bearer"

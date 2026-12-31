@@ -92,6 +92,11 @@ Add `&format=csv` for a CSV file, for example to open in a spreadsheet.
 
 ## Analytics tokens
 
+When privileged MFA starts, replace tokens for a whole community or another
+participant after signing in with two factors. Update the token in your dashboard.
+A token for your own active participation keeps working. Resetting factors
+revokes analytics tokens issued after two-factor sign-in.
+
 An API key carries your whole account. For a tool that only needs to draw charts,
 create an **analytics token** instead. It can read this one endpoint for one ZEV (or
 one participant of it) and nothing else, expires, and can be revoked on its own.

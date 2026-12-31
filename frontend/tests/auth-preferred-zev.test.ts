@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client'
+import MockAdapter from 'axios-mock-adapter'
+import { api } from '../src/lib/api/client'
 import { act, createElement, useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -6,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '../src/lib/auth'
 import { AppSettingsProvider, useAppSettings } from '../src/lib/appSettings'
 import { queryKeys } from '../src/lib/api/queryKeys'
+import type { LoginResult } from '../src/lib/api/auth'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
 import type { User } from '../src/types/api'
 import { Layout } from '../src/components/Layout'
@@ -120,6 +123,26 @@ describe('AuthProvider.updatePreferredZev serialization', () => {
             await new Promise((resolve) => setTimeout(resolve, 0))
         })
     }
+
+    it('keeps the session while a factor remains and clears private queries on final removal', async () => {
+        const client = new QueryClient()
+        const latest = renderProvider(client)
+        await flush()
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            client.setQueryData(['private'], 'old')
+            mock.onDelete('/auth/me/mfa/totp/').reply(204)
+            await act(async () => { await api.delete('/auth/me/mfa/totp/') })
+            expect(latest.current?.isAuthenticated).toBe(true)
+            expect(client.getQueryData(['private'])).toBe('old')
+            mock.onDelete('/auth/me/passkeys/last/').reply(204, undefined, { 'x-openzev-session-ended': 'true' })
+            await act(async () => { await api.delete('/auth/me/passkeys/last/') })
+            expect(latest.current?.isAuthenticated).toBe(false)
+            expect(client.getQueryData(['private'])).toBeUndefined()
+        } finally {
+            mock.restore()
+        }
+    })
 
     it('persists rapid selections in order so the latest choice wins', async () => {
         const latest = renderProvider()
@@ -340,7 +363,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
     })
 
     it('drops cached and pending participant settings when OAuth signs in an admin', async () => {
-        const exchange = Promise.withResolvers<void>()
+        const exchange = Promise.withResolvers<LoginResult>()
         const oldSettings = Promise.withResolvers<object>()
         const participant = { updated_at: 'participant' }
         const admin = { updated_at: 'admin', mfa_required: true, mfa_grace_period_days: 14 }
@@ -367,7 +390,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(latest.current!.user?.role).toBe('user')
         expect(queryClient.getQueryData(key)).toEqual(participant)
         expect(queryClient.isFetching({ queryKey: key })).toBe(1)
-        await act(async () => exchange.resolve())
+        await act(async () => exchange.resolve({ mfaRequired: false }))
         await flush()
         expect(previousSession()).toBe(false)
         expect(latest.current!.user?.role).toBe('admin')
@@ -447,6 +470,59 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(queryClient.getQueryData(['invoices', 'list', 'all', 'all'])).toBeUndefined()
     })
 
+    it.each(['enrol', 'password', 'download'] as const)('retires private data on an MFA denial during %s', async mode => {
+        const user: User = { ...baseUser('z1'), privileged_mfa: mode === 'download' ? undefined : mode }
+        apiAuth.fetchMe.mockResolvedValue(user)
+        const latest = renderProvider()
+        await flush()
+        queryClient.setQueryData(['private'], 'cached')
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            const denial = { code: 'privileged_mfa_required' }
+            const blob = new Blob([JSON.stringify(denial)], { type: 'application/json' })
+            // jsdom versions without Blob.text still need the browser's response contract.
+            if (!blob.text) Object.assign(blob, { text: async () => JSON.stringify(denial) })
+            mock.onGet('/unrelated').reply(403, { code: 'permission_denied' })
+            mock.onGet('/protected').reply(403, mode === 'download' ? blob : denial)
+            await act(async () => { await expect(api.get('/unrelated')).rejects.toBeDefined() })
+            expect(latest.current?.user).toEqual(user)
+            await act(async () => { await expect(api.get('/protected')).rejects.toBeDefined() })
+            expect(latest.current?.user?.privileged_mfa).toBe('sign_in')
+            expect(latest.current?.user?.preferred_zev).toBeNull()
+            expect(queryClient.getQueryData(['private'])).toBeUndefined()
+            expect(apiAuth.logout).not.toHaveBeenCalled()
+        } finally {
+            mock.restore()
+        }
+    })
+
+    it.each(['read', 'stop'])('clears an impersonation when refresh rejects a %s request', async action => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), impersonated_by: adminUser })
+        const latest = renderProvider()
+        await flush()
+        queryClient.setQueryData(['private'], 'participant')
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            const stop = '/auth/users/stop-impersonation/'
+            apiAuth.stopImpersonation.mockImplementationOnce(() => api.post(stop))
+            mock.onPost(stop).reply(401)
+            mock.onGet('/protected').reply(401)
+            mock.onPost('/auth/token/refresh/').reply(401, { code: 'impersonation_session_expired' })
+            await act(async () => {
+                const request = action === 'stop' ? latest.current!.stopImpersonation() : api.get('/protected')
+                await expect(request).rejects.toMatchObject({
+                    response: { data: { code: 'impersonation_session_expired' } },
+                })
+            })
+            await flush()
+            expect(latest.current?.user).toBeNull()
+            expect(queryClient.getQueryData(['private'])).toBeUndefined()
+            expect(apiAuth.logout).not.toHaveBeenCalled()
+        } finally {
+            mock.restore()
+        }
+    })
+
     it('clears expired impersonation locally without calling logout', async () => {
         apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), impersonated_by: adminUser })
         const error = { isAxiosError: true, response: { data: { code: 'impersonation_session_expired' } } }
@@ -466,20 +542,39 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(apiAuth.logout).not.toHaveBeenCalled()
     })
 
-    it('keeps the impersonation session when stopping fails with a network error', async () => {
+    it('keeps the impersonation after a network error until a subsequent refresh rejects it', async () => {
         const participant = { ...baseUser(null), impersonated_by: adminUser }
         apiAuth.fetchMe.mockResolvedValue(participant)
         const error = new Error('Network unavailable')
         apiAuth.stopImpersonation.mockRejectedValue(error)
         const latest = renderProvider()
         await flush()
+        const previousSession = latest.current!.isCurrentSession
 
         await act(async () => {
             await expect(latest.current!.stopImpersonation()).rejects.toEqual(error)
         })
 
         expect(latest.current?.user).toEqual(participant)
+        expect(previousSession()).toBe(false)
+        expect(latest.current!.isCurrentSession()).toBe(true)
         expect(apiAuth.fetchMe).toHaveBeenCalledTimes(1)
+        queryClient.setQueryData(['private'], 'participant')
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            mock.onGet('/protected').reply(401)
+            mock.onPost('/auth/token/refresh/').reply(401, { code: 'impersonation_session_expired' })
+            await act(async () => {
+                await expect(api.get('/protected')).rejects.toMatchObject({
+                    response: { data: { code: 'impersonation_session_expired' } },
+                })
+            })
+            await flush()
+        } finally {
+            mock.restore()
+        }
+        expect(latest.current?.user).toBeNull()
+        expect(queryClient.getQueryData(['private'])).toBeUndefined()
         expect(apiAuth.logout).not.toHaveBeenCalled()
     })
 
@@ -563,7 +658,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         await flush()
 
         expect(container.querySelector('output')?.textContent).toBe('/login')
-        expect(container.querySelector('.toast')?.textContent).toBe('Your admin session expired. Sign in again.')
+        expect(container.querySelector('.toast')?.textContent).toBe('Impersonation ended. Sign in again.')
         expect(apiAuth.fetchMe).toHaveBeenCalledTimes(1)
         expect(apiAuth.logout).not.toHaveBeenCalled()
     })
