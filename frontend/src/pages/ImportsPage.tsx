@@ -38,6 +38,7 @@ import type { ImportLog, ImportTimestampPosition, ImportTimestampTimezone } from
 import { PageSkeleton } from '../components/PageSkeleton'
 import { BulkDeleteModal } from '../features/imports/BulkDeleteModal'
 import { ImportHistoryTable } from '../features/imports/ImportHistoryTable'
+import { NonImportedIdsPanel } from '../features/imports/NonImportedIdsPanel'
 import { SdatInboxPanel } from '../features/imports/SdatInboxPanel'
 import { ImportProtocolModal } from '../features/imports/ImportProtocolModal'
 import { ImportWizardModal } from '../features/imports/ImportWizardModal'
@@ -1077,6 +1078,12 @@ export function ImportsContent() {
                     key={`${user.id}:${selectedZevId}:${canSubmitSdat}`}
                     zevId={selectedZevId} accountId={user.id} canWrite={canSubmitSdat}
                     importLogs={importLogs} onOpenProtocol={openProtocol}
+                />
+            )}
+            {selectedZevId && selectedZev?.id === selectedZevId && user && !scopeLoading && (
+                <NonImportedIdsPanel
+                    key={`non-imported:${user.id}:${selectedZevId}:${canSubmitSdat}`}
+                    zevId={selectedZevId} canWrite={canSubmitSdat}
                 />
             )}
 

@@ -95,6 +95,7 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
             ZevPart("zev.MeteringPointAssignment", "metering_point__zev"),
             ZevPart("metering.BoundaryMeter", "zev"),
             ZevPart("metering.ReconciliationProfile", "metering_point__zev"),
+            ZevPart("zev.NonImportedMeterId", "zev"),
         ),
     ),
     (

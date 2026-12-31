@@ -14,10 +14,10 @@ from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 from zev import access
 from zev.locks import lock_meter_identities, lock_zev_key_share
-from zev.models import MeteringPoint, Zev
+from zev.models import MeteringPoint, NonImportedMeterId, Zev
 
 from .envelope import profile_valid_on, read_envelope, validate_schema
-from .intake import Refused, audit, check_session, live, original, purge
+from .intake import PENDING, Refused, audit, check_session, live, original, purge
 from .models import ROUTE_FIELDS, SdatDelivery, SdatIntake, SdatMandate, SdatReceiptProof, SdatRoute
 
 
@@ -127,13 +127,23 @@ def resolve(zev_id, blocks, confirmed=()):
     """Set each block's current point. Return one proposal per source that has none.
 
     A meter ID or alias wins over an earlier confirmation, and never leads to another community.
+    An ID recorded as not imported needs no point: mark its blocks to be skipped. Settlement
+    blocks name a community and never use this list.
     """
+    skipped = set(NonImportedMeterId.objects.filter(
+        zev_id=zev_id, meter_id__in={block["source"] for block in blocks if not block["community_id"]},
+    ).values_list("meter_id", flat=True))
     by_source = _points(blocks)
     chosen = {(entry["source"], entry["direction"]): entry["point_id"] for entry in confirmed if entry.get("point_id")}
     targets = {str(key): point for key, point in MeteringPoint.objects.in_bulk(chosen.values()).items()}
     proposals = {}
     for block in blocks:
         key = block["source"], block["direction"]
+        block.pop("skip", None)
+        if block["source"] in skipped and not block["community_id"]:
+            block.pop("point_id", None)
+            block["skip"] = True
+            continue
         point = by_source.get(block["source"])
         if point and not _fits(point, zev_id, block["direction"]):
             raise Refused()
@@ -160,6 +170,33 @@ def assign(delivery):
     delivery.consumer_error = "mapping" if missing else ""
     delivery.consumer_attempt, delivery.consumer_due_at = 0, timezone.now()
     delivery.save(update_fields=["manifest", "proposals", "consumer_error", "consumer_attempt", "consumer_due_at"])
+
+
+def reassign_source(zev_id, source):
+    """Match this community's unfinished deliveries again after recording or removing a non-imported ID.
+
+    Run in the transaction of that change, under the meter identity lock: no new delivery can
+    appear meanwhile. Lock all rows of one kind before the next, in the order used elsewhere.
+    """
+    waiting = SdatDelivery.objects.filter(
+        zev_id=zev_id, consumer="readings", consumed_at=None, consumer_error__in=(*PENDING, "mapping"),
+        intake__state="stored", intake__purged_at=None,
+    )
+    found = [
+        (pk, intake_id, route_id)
+        for pk, intake_id, route_id, manifest in waiting.values_list("pk", "intake_id", "intake__route_id", "manifest")
+        if any(block["source"] == source for block in manifest)
+    ]
+    if not found:
+        return
+    deliveries, intakes, routes = map(set, zip(*found))
+    for model, keys in ((SdatRoute, routes), (SdatIntake, intakes)):
+        list(model.objects.select_for_update().filter(pk__in=keys).order_by("pk").values_list("pk", flat=True))
+    for delivery in waiting.select_for_update(of=("self",)).filter(pk__in=deliveries).order_by("pk"):
+        try:
+            assign(delivery)
+        except Refused:
+            continue  # Another source changed as well. The worker puts the delivery on hold.
 
 
 def scoped_hash(blocks):

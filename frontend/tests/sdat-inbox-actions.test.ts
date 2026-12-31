@@ -7,10 +7,13 @@ import { queryKeys } from '../src/lib/api/queryKeys'
 import { renderWithProviders, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
-const { fetchSdatInbox, sdatAction } = vi.hoisted(() => ({ fetchSdatInbox: vi.fn(), sdatAction: vi.fn() }))
+const { fetchSdatInbox, sdatAction, createNonImportedMeterId } = vi.hoisted(() => ({
+    fetchSdatInbox: vi.fn(), sdatAction: vi.fn(), createNonImportedMeterId: vi.fn(),
+}))
 vi.mock('../src/lib/api/sdatIntakes', () => ({ fetchSdatInbox, sdatAction }))
 vi.mock('../src/features/imports/sdatUpload', async original => ({ ...await original(), uploadSdat: vi.fn() }))
 vi.mock('../src/lib/api/zev', () => ({
+    createNonImportedMeterId,
     fetchMeteringPoints: async () => [{ id: 'a', zev: 'local', meter_type: 'consumption', meter_id: 'CH9999901234500000000000000000001' }],
 }))
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }) }))
@@ -116,4 +119,20 @@ it('shows both full meter identifiers before confirming a mapping', async () => 
     expect(sdatAction).not.toHaveBeenCalled()
     await act(async () => dialog.querySelector<HTMLButtonElement>('.button-primary')!.click())
     expect(sdatAction).toHaveBeenCalledExactlyOnceWith('r', 'mappings', expect.any(AbortSignal), { proposal_id: 'p', point_id: 'a' })
+})
+
+it('records an ID as not imported only after confirmation', async () => {
+    const proposal = { id: 'p', source: 'CH9999901234500000000000000000091', direction: 'consumption' }
+    fetchSdatInbox.mockResolvedValue({ items: [{ id: 'r', state: 'needs_mapping', actions: ['map'], proposals: [proposal] }] })
+    const page = await mount()
+    const skip = [...page.querySelectorAll('button')].find(button => button.textContent === 'pages.imports.inbox.skip')!
+    act(() => skip.click())
+    const dialog = page.querySelector('[role=dialog]')!
+    expect(dialog.textContent).toContain(proposal.source)
+    expect(createNonImportedMeterId).not.toHaveBeenCalled()
+    const calls = fetchSdatInbox.mock.calls.length
+    await act(async () => dialog.querySelector<HTMLButtonElement>('.button-primary')!.click())
+    expect(createNonImportedMeterId).toHaveBeenCalledExactlyOnceWith('local', proposal.source)
+    expect(fetchSdatInbox.mock.calls.length).toBeGreaterThan(calls)
+    expect(sdatAction).not.toHaveBeenCalled()
 })

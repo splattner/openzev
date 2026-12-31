@@ -199,6 +199,10 @@ Without web access, the endpoint must exist in transport settings.
 - Each active ZEV must already exist. Use a 33-character source of uppercase
   letters, digits or hyphens. Use `consumption` or `production`. Existing meter identities must agree with tenant and direction.
   Unknown identities remain subject to mapping checks during reception.
+- A mandate is needed for every delivered ID and direction, also for points that nobody bills.
+  A vZEV can have a virtual metering point, with one ID for consumption and possibly
+  another for feed-in. Without its mandates the whole document is withheld. The community
+  [records these IDs as not imported](2026-03-metering-point-management.md#312-non-imported-ids).
 - Offset-aware ISO validity windows include the start and exclude the end.
   Each mandate must fit its route. Civil supply dates include both endpoints.
   Reject overlapping validity and supply for the same source and direction

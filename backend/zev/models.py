@@ -875,8 +875,12 @@ class AmbiguousMeterIdentity(Exception):
         self.point_ids = list(point_ids)
 
 
-def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude_pk=None, exclude_boundary_pk=None) -> None:
-    """Reject global identity collisions, excluding the edited point, without tenant details."""
+def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude_pk=None, exclude_boundary_pk=None,
+                              grid_meter=False) -> None:
+    """Reject global identity collisions, excluding the edited point, without tenant details.
+
+    A grid meter may be recorded as not imported: SDAT must skip it, because it is no internal point.
+    """
     from metering.models import BoundaryMeter
 
     secondary = normalize_secondary_meter_id(secondary_meter_id)
@@ -894,6 +898,12 @@ def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude
         field: "This meter ID is already in use."
         for field, value in identities.items() if value is not None and value in taken
     }
+    if not grid_meter:
+        skipped = set(NonImportedMeterId.objects.filter(meter_id__in=values).values_list("meter_id", flat=True))
+        errors.update({
+            field: "This ID is recorded as not imported from SDAT deliveries."
+            for field, value in identities.items() if value in skipped
+        })
     if errors:
         raise ValidationError(errors)
 
@@ -1111,6 +1121,48 @@ def protect_archived_assignments(sender, instance, origin, using, **kwargs):
         raise ValidationError("Meter assignments changed. Refresh and try again.")
     if any(markers.values()):
         raise ValidationError("This meter has an assignment to an anonymised participant and must be retained.")
+
+
+class NonImportedMeterId(models.Model):
+    """An ID the grid operator delivers but nobody bills, such as a vZEV's virtual metering point.
+
+    SDAT imports skip its blocks. It is deliberately no ``MeteringPoint``: totals include every
+    point, so its energy would count twice. Communities record IDs independently of each other,
+    but none may match a metering point anywhere (ADR 0042).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="non_imported_meter_ids")
+    meter_id = models.CharField(
+        max_length=33,
+        validators=[RegexValidator(r"\A\S{33}\Z", "Enter all 33 characters of the ID, without spaces.")],
+        help_text="The 33-character SDAT-CH VSENationalID to skip.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["meter_id", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["zev", "meter_id"], name="unique_non_imported_meter_id"),
+        ]
+
+    def __str__(self):
+        return self.meter_id
+
+    def clean(self):
+        if MeteringPoint.objects.filter(
+            models.Q(meter_id=self.meter_id) | models.Q(secondary_meter_id=self.meter_id)
+        ).exists():
+            raise ValidationError({"meter_id": "This ID belongs to a metering point, so its readings must be imported."})
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        from .locks import lock_meter_identities
+
+        lock_meter_identities()
+        self.clean()
+        self.validate_constraints()
+        super().save(*args, **kwargs)
 
 
 class AllocationMode(models.TextChoices):

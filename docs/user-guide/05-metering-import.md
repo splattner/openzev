@@ -241,6 +241,7 @@ an enabled community with a configured route.
 4. If a metering point needs confirmation, verify the source and direction before
    choosing an existing local point. Choose **Review mapping**, check both full
    identifiers, then **Confirm mapping**. The choice applies to this delivery only.
+   Choose **Do not import** for a [calculated point](#ids-that-are-not-imported).
 
 The inbox tracks pending readings and refreshes import history when processing finishes.
 Use **Refresh status** to check for new deliveries. **Processed** means that the import
@@ -267,6 +268,18 @@ If a delivery is rejected or cannot continue, the inbox shows the reason:
 
 openZEV deletes the original file once all its readings are imported, and otherwise
 after 30 days.
+
+## IDs that are not imported
+
+For a vZEV, the grid operator can also deliver the load profile of the virtual metering
+point, which it calculates from all the meters. Imported as a meter, its energy
+would count twice. Record its ID under **Metering → Import history → IDs not imported
+from SDAT**. If the operator uses separate IDs for consumption and feed-in, record both.
+SDAT imports then skip these readings with a note in the protocol. CSV and Excel
+imports do not use the list.
+
+For the SDAT inbox, the operator of your openZEV installation must also approve each of these
+IDs and directions. Otherwise the whole delivery is refused.
 
 ## SDAT-CH Format
 

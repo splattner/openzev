@@ -1,6 +1,7 @@
 """Cross-column identities require validation and persistence in one transaction."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest import skipUnless
 
 from django.core.exceptions import ValidationError
@@ -8,7 +9,8 @@ from django.db import close_old_connections, connection, connections, transactio
 from django.test import TransactionTestCase
 
 from testing.helpers import create_managed_zev
-from zev.models import MeteringPoint
+from testing.postgres import blocked_call
+from zev.models import MeteringPoint, NonImportedMeterId
 from zev.serializers import MeteringPointSerializer
 
 
@@ -196,3 +198,43 @@ class MeterIdentityConcurrencyTests(TransactionTestCase):
         self.assertTrue(MeterReading.objects.filter(metering_point=point).exists())
         point.refresh_from_db()
         self.assertEqual(point.location_description, "Restore ran after import")
+
+    def test_an_id_cannot_become_a_point_and_be_skipped_at_once(self):
+        zev = create_managed_zev(name="Recorded or metered")
+        meter_id = "CH9999901234500000000000000000091"
+        with ThreadPoolExecutor(1) as pool:
+            with transaction.atomic():
+                NonImportedMeterId.objects.create(zev=zev, meter_id=meter_id)
+                contender = blocked_call(
+                    pool, lambda: MeteringPoint.objects.create(zev=zev, meter_id=meter_id), "pg_advisory_xact_lock",
+                )
+            with self.assertRaises(ValidationError):
+                contender.result(timeout=10)
+        self.assertFalse(MeteringPoint.objects.filter(meter_id=meter_id).exists())
+
+    def test_import_holds_the_ids_it_skipped_until_commit(self):
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from metering.importers import sdatch_importer
+        from testing.sdat import build_e66, quarter_block
+
+        zev = create_managed_zev(name="Skipped until commit")
+        entry = NonImportedMeterId.objects.create(zev=zev, meter_id="CH9999901234500000000000000000091")
+        raw = build_e66([quarter_block(entry.meter_id, "2025-06-02T22:00:00Z", 1)])
+        apply = sdatch_importer._apply_plan
+        with ThreadPoolExecutor(1) as pool:
+            removal = []
+
+            @transaction.atomic
+            def remove():
+                NonImportedMeterId.objects.select_for_update().get(pk=entry.pk).delete()
+
+            def commit(**kwargs):
+                removal.append(blocked_call(pool, remove, "zev_nonimportedmeterid"))
+                return apply(**kwargs)
+
+            with patch.object(sdatch_importer, "_apply_plan", side_effect=commit):
+                log = sdatch_importer.import_sdatch(SimpleUploadedFile("skip.xml", raw), zev, None)
+            removal[0].result(timeout=10)
+        self.assertEqual(log.result_status, "unchanged")
+        self.assertFalse(NonImportedMeterId.objects.exists())

@@ -40,6 +40,7 @@ from zev.models import (
     MeteringPoint,
     MeteringPointAssignment,
     MeteringPointType,
+    NonImportedMeterId,
     Participant,
     Party,
     PartyKind,
@@ -242,6 +243,9 @@ def as_format_version(raw, version, *, replace=None):
         manifest["sections"] = [name for name in manifest["sections"] if name != "delivered_documents"]
         manifest["counts"].pop("delivered_documents", None)
         drop = (*drop, "delivered_documents.json")
+    if version < 21:
+        manifest["counts"].pop("non_imported_meter_ids", None)
+        drop = (*drop, "non_imported_meter_ids.json")
     if version < 19:
         # Older exports never contained a bank source or a bank link.
         if "invoices.json" in names:
@@ -349,6 +353,7 @@ class ArchiveShapeTests(TestCase):
         self.assertTrue(all(name.startswith((
             "readings/", "manifest", "zev.", "participants", "parties", "party_roles", "buildings", "metering",
             "tariffs", "charges", "invoices", "bank_transactions", "delivered_documents", "boundary_config.json", "boundary_readings.csv",
+            "non_imported_meter_ids",
         )) for name in names))
         self.assertNotIn("../../etc/passwd.csv", names)
         self.assertTrue(any(name.startswith("readings/.._.._etc_passwd-") for name in names))
@@ -2296,6 +2301,31 @@ class BuildingTransferTests(TestCase):
         copy = Zev.objects.get(pk=result["zev_id"])
         self.assertIsNone(copy.buildings.get(name="Haus A").latitude)
         self.assertFalse(PvPlane.objects.filter(metering_point__zev=copy).exists())
+
+    def test_non_imported_ids_survive_a_round_trip(self):
+        virtual = [f"CH99999012345000000000000000000{n}" for n in (91, 92)]
+        for meter_id in virtual:
+            NonImportedMeterId.objects.create(zev=self.zev, meter_id=meter_id)
+        raw = export_and_clear(self.zev, ["zev", "participants", "metering_points"])
+
+        result = self._import(raw)
+
+        copy = Zev.objects.get(pk=result["zev_id"])
+        self.assertEqual(list(copy.non_imported_meter_ids.values_list("meter_id", flat=True)), virtual)
+        self.assertEqual(result["counts"]["non_imported_meter_ids"], 2)
+        copy.delete()
+        older = Zev.objects.get(pk=self._import(as_format_version(raw, 20))["zev_id"])
+        self.assertFalse(older.non_imported_meter_ids.exists())
+
+    def test_a_non_imported_id_that_is_a_metering_point_here_refuses_the_archive(self):
+        virtual = "CH9999901234500000000000000000091"
+        NonImportedMeterId.objects.create(zev=self.zev, meter_id=virtual)
+        raw = export_and_clear(self.zev, ["zev", "participants", "metering_points"])
+        MeteringPoint.objects.create(zev=create_managed_zev(name="Elsewhere"), meter_id=virtual)
+        with self.assertRaises(ImportFailed) as caught:
+            self._import(raw)
+        self.assertEqual([error["label"] for error in caught.exception.errors], [virtual])
+        self.assertFalse(Zev.objects.filter(name="Copy").exists())
 
     def test_a_format_5_archive_applies_the_participant_address_rule(self):
         raw = as_format_version(export_and_clear(self.zev), 5)

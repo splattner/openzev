@@ -1197,6 +1197,14 @@ export interface MeteringPoint {
     live_state: LiveState | null
 }
 
+/** An ID that SDAT imports skip, such as a vZEV's virtual metering point. */
+export interface NonImportedMeterId {
+    id: string
+    zev: string
+    meter_id: string
+    created_at: string
+}
+
 export interface MeteringPointInput {
     zev: string
     meter_id: string

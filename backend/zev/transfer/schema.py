@@ -10,6 +10,8 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 21 carries the IDs that SDAT imports skip. Without them, a moved
+# community would stop accepting its grid operator's deliveries.
 # Version 20 carries physical grid meter identities, profiles and all revisions.
 # Version 19 carries the payments of imported bank files. Without them, a bank
 # file imported again after a move would book the same money twice.
@@ -42,7 +44,7 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 20
+FORMAT_VERSION = 21
 SUPPORTED_FORMAT_VERSIONS = frozenset(range(1, FORMAT_VERSION + 1))
 
 MANIFEST_NAME = "manifest.json"
@@ -141,6 +143,9 @@ PARTY_ROLES_FILE = "party_roles.json"
 # Format 6: the buildings of the ZEV travel with the metering-point section.
 BUILDINGS_FILE = "buildings.json"
 
+# Format 21: the IDs that SDAT imports skip travel with the metering-point section.
+NON_IMPORTED_METER_IDS_FILE = "non_imported_meter_ids.json"
+
 # Format 19: the payments of imported bank files travel with the invoices they paid.
 BANK_TRANSACTIONS_FILE = "bank_transactions.json"
 
@@ -157,6 +162,7 @@ SUBCOUNT_SECTIONS = {
     "parties": SECTION_PARTICIPANTS,
     "party_roles": SECTION_PARTICIPANTS,
     "buildings": SECTION_METERING_POINTS,
+    "non_imported_meter_ids": SECTION_METERING_POINTS,
     "credits": SECTION_INVOICES,
     "credit_applications": SECTION_INVOICES,
     "bank_transactions": SECTION_INVOICES,

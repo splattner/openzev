@@ -585,6 +585,7 @@ manual import. The inbox can also use a manager-confirmed mapping for that deliv
 | Instance and block IDs | 1–35 characters after trimming | `invalid_document_id` with `element` and `xml_line` |
 | Product/unit | Active energy `8716867000030` in `KWH` | Other unit → `unsupported_unit` (rejects file); reactive `…047` → `reactive_excluded` skip; LEG `…123/…124` → `leg_excluded` skip; unknown product → `unknown_product` |
 | Direction | `ConsumptionMeteringPoint` → IN, `ProductionMeteringPoint` → OUT | `ExchangeMeteringPoint` → `exchange_excluded` skip |
+| Recorded ID | — | ID on the community's [list of non-imported IDs](2026-03-metering-point-management.md#312-non-imported-ids) → `non_imported_excluded` skip, before every check on product, interval and values |
 | Interval | 15/MIN, UTC-aligned, whole slot count, complete positions `1..n` | Missing/unaligned Interval or Resolution → `missing_interval`/`invalid_interval`/`unaligned_interval`/`missing_resolution`; missing/duplicate/conflicting/out-of-range positions → `missing_position`/`duplicate_position`/`conflicting_position`/`invalid_position` (rejects file) |
 | Quality | E88 + absent/`56` → billable (`condition` retained); C38 or `21` → held quarantine | Held rows never enter billing; promotion of predecessors counts as `promoted` |
 | Identity | `VSENationalID` resolves via `zev.models.resolve_metering_point` | Unknown → `unknown_meter`; multi-point → `ambiguous_meter` (both reject file) |
@@ -732,6 +733,13 @@ is a named rejection before any observation write:
    letting dictionary overwrite order choose one (`ambiguous_meter`).
    `ExchangeMeteringPoint` (grid interconnection) blocks are intentional
    `exchange_excluded` skips with a named info issue.
+   Blocks with a [non-imported ID](2026-03-metering-point-management.md#312-non-imported-ids)
+   of this community are skipped the same way as `non_imported_excluded`, with
+   `meter_id` and `block_id`. Of the block checks only schema and block ID precede the skip, so an
+   invalid value nobody uses cannot reject the physical readings. A file with
+   nothing else ends as `unchanged`. New Import locks the IDs it
+   skipped until commit and rejects the file as `unknown_meter` if one was removed
+   since parsing. CSV imports do not use the list.
 7. Product/unit filter: active energy `8716867000030` in `KWH` is the only
    billable combination — any other unit (e.g. schema-valid `KWT`) rejects
    the whole file (`unsupported_unit`); there is no unit conversion.

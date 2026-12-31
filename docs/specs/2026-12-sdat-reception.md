@@ -95,6 +95,12 @@ must match the proof's ZEV, route and exact bytes. It conveys no billing eligibi
    can confirm an existing local point of the same direction or bidirectional type.
    Keep that choice only on this delivery. Release the delivery after its last
    confirmation. E31 needs no point.
+   A source on the community's [list of non-imported IDs](2026-03-metering-point-management.md#312-non-imported-ids)
+   needs no point either. Mark its blocks `skip` in the manifest and let the importer leave them
+   out. Schema, block ID and mandate checks still apply to them. The list wins over an
+   earlier confirmation and never applies to C40 blocks. Recording or removing an ID
+   repeats this step at once for unfinished deliveries that contain it. A waiting
+   delivery is thereby released, or asks for the source again after a removal.
    If a source no longer leads to the recorded point, hold the delivery as
    `mapping_changed`. Once a manager retries, match every source again. A current ID or
    alias wins over an earlier confirmation. Ask again for each source without a point.
@@ -260,7 +266,7 @@ A failed commit or a change found by the second check rolls back everything.
 
 ## 4. Acceptance
 
-The backend test modules cover intake (42 test functions), envelope (11),
+The backend test modules cover intake (49 test functions), envelope (11),
 delivery (24), provisioning (10) and transport (13), before parametrisation.
 Exercise wrong EIC, expired or revoked grants, foreign final blocks, mixed
 files with and without permission, duplicates over two channels, changed
@@ -269,7 +275,7 @@ expansion and damaged gzip. Exercise both consumer isolation and transactional
 rollback. Cover renewed mandates, replacement after route expiry or revocation,
 stale jobs, repartitioning and partial results, a sibling's missing mapping, revocation or restore, a lost
 uploader, changed points, reservations by one community, edits and revocation during a write, early purge, a failing
-mailbox file and operator alerts. Browser unit coverage includes upload (4) and inbox (13). Check
+mailbox file and operator alerts. Browser unit coverage includes upload (4) and inbox (14). Check
 desktop and narrow layouts and the confirmation flow with a synthetic file.
 
 Before enabling a real route, exercise full-size payloads, gateway identity,
@@ -305,5 +311,6 @@ only for an error without completion. Offer **Open protocol** when a completed
 result UUID matches a log in the selected community's accessible history.
 Expose only advertised write actions. Mapping offers existing local points of the
 matching direction or bidirectional type. Show both full identifiers in a confirmation
-dialog before submitting the selected proposal and point IDs.
+dialog before submitting the selected proposal and point IDs. **Do not import** instead records
+the source as a non-imported ID after a confirmation that names its lasting effect.
 Re-read the scoped list after mutations. Never render raw server errors or XML.

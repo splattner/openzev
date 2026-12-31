@@ -13,6 +13,7 @@ from .views import (
     ZevPartyRoleViewSet,
     MeteringPointViewSet,
     MeteringPointAssignmentViewSet,
+    NonImportedMeterIdViewSet,
     PvPlaneViewSet,
 )
 
@@ -24,6 +25,7 @@ router.register("parties", PartyViewSet, basename="party")
 router.register("party-roles", ZevPartyRoleViewSet, basename="partyrole")
 router.register("metering-points", MeteringPointViewSet, basename="meteringpoint")
 router.register("metering-point-assignments", MeteringPointAssignmentViewSet, basename="meteringpointassignment")
+router.register("non-imported-meter-ids", NonImportedMeterIdViewSet, basename="nonimportedmeterid")
 
 urlpatterns = [
     path("zevs/<uuid:zev_id>/team-offers/", views_teams.CommunityOffers.as_view(), name="community-offers"),

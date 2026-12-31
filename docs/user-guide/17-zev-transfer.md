@@ -55,7 +55,7 @@ You get a file named `openzev-export-<community>-<date>.zip`.
 |---|---|
 | **ZEV settings** | Name, type, grid operator, billing interval, invoice prefix and language, payment term, bank details, VAT number, notes, the invoice email template, and the contract-PDF notes |
 | **Participants** | Names, addresses, contact details and validity windows |
-| **Metering points & assignments** | The community's buildings, meters (each in its building) and which participant held each one over which period |
+| **Metering points & assignments** | The community's buildings, meters (each in its building) and which participant held each one over which period, and the [IDs SDAT imports skip](05-metering-import.md#ids-that-are-not-imported) |
 | **Tariffs** | Every tariff, all its versions, and their price bands |
 | **Charges** | The community's [one-off charges](07-tariff-configuration.md#one-off-charges) and who each is billed to — needs Participants |
 | **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter. Includes physical grid readings and comparison settings. |

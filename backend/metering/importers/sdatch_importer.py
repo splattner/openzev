@@ -33,7 +33,9 @@ from metering.importers.limits import MAX_UPLOAD_BYTES, add_error, mb
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
 from metering.importers.sdat_schema import E66_SCHEMAS
 from zev.locks import lock_billing_inputs, lock_zev_key_share
-from zev.models import AmbiguousMeterIdentity, MeteringPoint, MeteringPointType, resolve_metering_point
+from zev.models import (
+    AmbiguousMeterIdentity, MeteringPoint, MeteringPointType, NonImportedMeterId, resolve_metering_point,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,7 @@ ISSUE_EMPTY_DELIVERY = "empty_delivery"
 ISSUE_REACTIVE_EXCLUDED = "reactive_excluded"
 ISSUE_LEG_EXCLUDED = "leg_excluded"
 ISSUE_EXCHANGE_EXCLUDED = "exchange_excluded"
+ISSUE_NON_IMPORTED_EXCLUDED = "non_imported_excluded"
 ISSUE_STALE_SUPERSEDED = "stale_superseded"
 ISSUE_DUPLICATE_DELIVERY = "duplicate_delivery"
 ISSUE_TOO_MANY_ISSUES = "too_many_issues"
@@ -248,6 +251,7 @@ class _ImportRun:
         self.warnings = []
         self.delivery = {}
         self.affected_slots = {}
+        self.non_imported = set()
 
     @property
     def issues(self):
@@ -465,7 +469,7 @@ def _validate_header(run, root):
     return run.delivery, reason, creation, status == STATUS_REPLACE, (report_start, report_end)
 
 
-def _parse_block(md, *, reason, report_period):
+def _parse_block(md, *, reason, report_period, non_imported=frozenset()):
     """Parse one MeteringData block.
 
     Returns ("block", _PlanBlock), ("excluded", count, note-issue) or raises
@@ -498,6 +502,14 @@ def _parse_block(md, *, reason, report_period):
         reject(ISSUE_MISSING_METER_POINT, f"Block '{doc_id}' names no metering point.", block_id=doc_id)
 
     meter_id = _text(point_elem, "VSENationalID")
+    if meter_id in non_imported:
+        # Skip before the billing checks. A bad value nobody uses must not block the other meters.
+        return ("excluded", len(observations), _issue(
+            ISSUE_NON_IMPORTED_EXCLUDED,
+            f"Skipped metering point '{meter_id}': its ID is recorded as not imported.",
+            block_id=doc_id,
+            meter_id=meter_id,
+        ))
     product_elem = md.find(_qname("Product"))
     product = _code(product_elem, "ID")
     measure_unit = (_text(product_elem, "MeasureUnit") or "").strip().upper() if product_elem is not None else ""
@@ -1092,6 +1104,20 @@ def _resolve_plan(blocks, zev, run, *, points=None):
             seen_slots[key] = (obs.block_id, obs.energy)
 
 
+def _recheck_non_imported(zev, run):
+    """Hold the recorded IDs until commit. One removed since parsing may now be a real meter."""
+    if not run.non_imported:
+        return
+    current = set(NonImportedMeterId.objects.select_for_update().filter(
+        zev=zev, meter_id__in=run.non_imported,
+    ).values_list("meter_id", flat=True))
+    if removed := sorted(run.non_imported - current):
+        raise _FileRejected([
+            _issue(ISSUE_UNKNOWN_METER, f"Metering point '{meter_id}' not found in this ZEV.", meter_id=meter_id)
+            for meter_id in removed
+        ])
+
+
 def import_sdatch(file, zev, user):
     """Commit a validated delivery or persist a rejected log without changing readings."""
     return prepare_sdatch(file, zev, user).commit()
@@ -1109,8 +1135,12 @@ class _PreparedImport:
         return _commit_plan(self.log, self.run, *self.plan, points=points)
 
 
-def prepare_sdatch(file, zev, user, *, local_id=None):
-    """Parse without database writes. Reception commits under its live authority guard."""
+def prepare_sdatch(file, zev, user, *, local_id=None, non_imported=None):
+    """Parse without database writes. Reception commits under its live authority guard.
+
+    Reception names the IDs to skip, because its guard rechecks that choice. Otherwise
+    use the community's recorded IDs and recheck them at commit.
+    """
     from allocation.validity import business_tz
 
     batch_id = uuid.uuid4()
@@ -1125,11 +1155,13 @@ def prepare_sdatch(file, zev, user, *, local_id=None):
         timestamp_timezone=str(business_tz()),
     )
     run = _ImportRun()
+    if non_imported is None:
+        non_imported = frozenset(zev.non_imported_meter_ids.values_list("meter_id", flat=True))
 
-    return _PreparedImport(log, run, _parse_upload(file, log, run, local_id))
+    return _PreparedImport(log, run, _parse_upload(file, log, run, local_id, non_imported))
 
 
-def _parse_upload(file, log, run, local_id):
+def _parse_upload(file, log, run, local_id, non_imported):
     filename = log.filename
     # Reception hands over an expanded projection of an original it has already bounded.
     limit = MAX_SDAT_BYTES if local_id is None else MAX_SDAT_DECOMPRESSED_BYTES
@@ -1257,7 +1289,7 @@ def _parse_upload(file, log, run, local_id):
         run.delivery["delivery_id"] = str(local_id)
     delivery_id = run.delivery["delivery_id"]
 
-    # Phase 1: parse every block (no writes, no DB reads yet).
+    # Phase 1: parse every block (no writes, no DB reads).
     run.rows_total = sum(1 for _ in root.iter(_qname("Observation")))
     blocks = []
     excluded_notes = []
@@ -1265,11 +1297,13 @@ def _parse_upload(file, log, run, local_id):
         for index, md in enumerate(root.iter(_qname("MeteringData"))):
             if local_id is not None:
                 md.find(_qname("DocumentID")).text = uuid.uuid5(local_id, str(index)).hex
-            outcome = _parse_block(md, reason=reason, report_period=report_period)
+            outcome = _parse_block(md, reason=reason, report_period=report_period, non_imported=non_imported)
             if outcome[0] == "excluded":
                 _, count, note = outcome
                 run.counts["excluded"] += count
                 excluded_notes.append(note)
+                if note["code"] == ISSUE_NON_IMPORTED_EXCLUDED:
+                    run.non_imported.add(note["meter_id"])
             else:
                 _, block = outcome
                 blocks.append(block)
@@ -1295,6 +1329,8 @@ def _commit_plan(log, run, blocks, reason, creation, delivery_id, is_replace, *,
         with transaction.atomic():
             lock_zev_key_share(zev.pk)
             lock_billing_inputs(zev.pk)
+            if points is None:
+                _recheck_non_imported(zev, run)
             _resolve_plan(blocks, zev, run, points=points)
             changes, changes_truncated = _apply_plan(
                 batch_id=batch_id,
@@ -1376,5 +1412,6 @@ def _add_legacy_warnings(run):
             ISSUE_REACTIVE_EXCLUDED,
             ISSUE_LEG_EXCLUDED,
             ISSUE_EXCHANGE_EXCLUDED,
+            ISSUE_NON_IMPORTED_EXCLUDED,
         ):
             run.warnings.append({"warning": issue["message"]})

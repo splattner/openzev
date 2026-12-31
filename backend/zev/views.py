@@ -28,9 +28,10 @@ from accounts.throttling import ApiKeyRateThrottle, ImportThrottle, TransferArch
 from accounts.models import AppSettings, FeatureFlag, User
 from allocation.validity import period_window
 from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
+from metering.reception.routing import reassign_source
 from . import access, onboarding, participant_import
 from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_links, lock_zev_key_share
-from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
+from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, NonImportedMeterId, ZevPartyRole
 from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
 from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, participant_sort_name, set_landowner_building
@@ -57,6 +58,7 @@ from .serializers import (
     MeteringPointSerializer,
     MeteringPointReadingsDeleteSerializer,
     MeteringPointAssignmentSerializer,
+    NonImportedMeterIdSerializer,
 )
 from .permissions import (
     BaseZevScopedPermission,
@@ -1418,6 +1420,50 @@ class BuildingViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQu
             )
         self.perform_destroy(building)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class NonImportedMeterIdViewSet(AuditedCreateDestroyMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+    """IDs that SDAT imports skip, such as a vZEV's virtual metering point. Managers write, viewers read."""
+
+    serializer_class = NonImportedMeterIdSerializer
+    permission_classes = [IsAuthenticated, BaseZevScopedPermission]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    queryset = NonImportedMeterId.objects.select_related("zev")
+    zev_lookup = "zev"
+    scope_parent_path = ("zev",)
+
+    audit_action_category = AuditActionCategory.METERING
+    audit_action_type = "non_imported_meter_id.update"
+    audit_target_type = "zev.NonImportedMeterId"
+
+    def get_queryset(self):
+        return self.scope_queryset(super().get_queryset())
+
+    def get_audit_create_summary(self, instance):
+        return f"Recorded {instance.meter_id} as not imported from SDAT deliveries."
+
+    def get_audit_destroy_summary(self, instance):
+        return f"Removed {instance.meter_id} from the IDs not imported from SDAT deliveries."
+
+    def get_audit_create_metadata(self, instance):
+        return {"zev_id": str(instance.zev_id)}
+
+    get_audit_destroy_metadata = get_audit_create_metadata
+
+    def perform_create(self, serializer):
+        try:
+            with transaction.atomic():
+                lock_meter_identities()
+                super().perform_create(serializer)
+                reassign_source(serializer.instance.zev_id, serializer.instance.meter_id)
+        except DjangoValidationError as exc:
+            raise django_validation_error(exc) from exc
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        lock_meter_identities()
+        super().perform_destroy(instance)
+        reassign_source(instance.zev_id, instance.meter_id)
 
 
 class PvPlaneViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):

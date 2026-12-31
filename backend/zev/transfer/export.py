@@ -53,6 +53,7 @@ from .schema import (
     BUILDING_FIELDS,
     BUILDINGS_FILE,
     METERING_POINT_FIELDS,
+    NON_IMPORTED_METER_IDS_FILE,
     PV_PLANE_FIELDS,
     PARTICIPANT_FIELDS,
     PARTIES_FILE,
@@ -561,6 +562,9 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             counts[SECTION_METERING_POINTS] = len(points)
             counts["assignments"] = sum(len(p["assignments"]) for p in points)
             archive.writestr(SECTION_FILES[SECTION_METERING_POINTS], _dump(points))
+            non_imported = list(zev.non_imported_meter_ids.values("meter_id"))
+            counts["non_imported_meter_ids"] = len(non_imported)
+            archive.writestr(NON_IMPORTED_METER_IDS_FILE, _dump(non_imported))
 
         if SECTION_TARIFFS in sections:
             tariffs = _export_tariffs(zev)

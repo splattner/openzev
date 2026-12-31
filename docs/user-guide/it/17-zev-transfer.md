@@ -55,7 +55,7 @@ Il file esportato si chiama `openzev-export-<community>-<date>.zip`.
 |---|---|
 | **Impostazioni RCP** | Nome, tipo, gestore di rete, intervallo di fatturazione, prefisso e lingua della fattura, termine di pagamento, coordinate bancarie, numero IVA, note, modello dell’e-mail della fattura e note per il PDF del contratto |
 | **Partecipanti** | Nomi, indirizzi, recapiti e periodi di validità |
-| **Punti di misura e assegnazioni** | Edifici della comunità, contatori con il rispettivo edificio e assegnazioni ai partecipanti con le relative date |
+| **Punti di misura e assegnazioni** | Edifici della comunità, contatori con il rispettivo edificio e assegnazioni ai partecipanti con le relative date, oltre agli [ID non importati](05-metering-import.md#id-non-importati) |
 | **Tariffe** | Tutte le tariffe con le rispettive versioni e fasce |
 | **Costi aggiuntivi** | [Costi una tantum](07-tariff-configuration.md#costi-una-tantum) della comunità e partecipanti a cui sono addebitati. Richiede **Partecipanti**. |
 | **Letture del contatore** | Letture fatturabili e valori SDAT-CH trattenuti con informazioni sulla provenienza e sulla qualità della consegna, in file CSV distinti per contatore e per tipo di dato. Include anche le letture di rete e le impostazioni di confronto. |
