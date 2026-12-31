@@ -48,7 +48,12 @@ export async function uploadInboxDocument(input: UploadInboxDocumentInput): Prom
   if (input.audience === 'selected') {
     for (const id of input.participantIds ?? []) body.append('participant_ids', id)
   }
-  const { data } = await api.post<DeliveryResult>('/inbox/documents/', body)
+  // Bound the modal's saving state. A timeout or an unreadable success
+  // response leaves delivery uncertain, so let the operator check the list.
+  const { data } = await api.post<DeliveryResult>('/inbox/documents/', body, { timeout: 120_000 })
+  if (typeof data?.batch_id !== 'string' || !Number.isInteger(data.delivered)) {
+    throw new Error('Missing inbox delivery confirmation')
+  }
   return data
 }
 

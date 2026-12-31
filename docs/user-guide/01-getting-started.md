@@ -233,6 +233,22 @@ Use comma-separated hostnames. Each entry also matches subdomains, so
 `example.org` covers `login.example.org`. Python does not support CIDR
 ranges or wildcard domains such as `*.example.org` here.
 
+#### Participant inbox uploads
+
+openZEV checks the structure of each new operator PDF locally. The default
+file limit is 10 MiB. Use `INBOX_MAX_UPLOAD_BYTES` to lower the server limit.
+The upload form always stops at 10 MiB. Allow 11 MiB at the reverse
+proxy for the file and form fields. Each account can submit six uploads per
+minute by default (`INBOX_UPLOAD_THROTTLE_RATE=6/minute`).
+
+To require a malware scan, mount a trusted local ClamAV daemon's Unix socket
+directory in every web container. Give the web user access, set
+`INBOX_CLAMD_SOCKET` to the absolute socket path inside the container and
+recreate the web containers. Keep signatures current, allow scans up to the
+upload limit and keep files, logs and scan results private. Disable external
+submissions. A failed scan prevents delivery. Leave the setting empty to
+use only the built-in PDF checks.
+
 #### Application logs
 
 Recreate the API, worker and scheduler after changing either log setting.

@@ -23,6 +23,7 @@ ERROR_CODES = frozenset({
     "oauth_token_request", "oauth_token_response", "oauth_userinfo",
     "credential_key_missing", "credential_key_invalid", "credential_unreadable",
     "csrf_failed", "csrf_origin", "csrf_referer", "csrf_cookie", "csrf_token",
+    "pdf_checker_failed", "pdf_checker_timeout", "pdf_scan_failed", "pdf_scan_reply", "pdf_scan_timeout",
 })
 
 
@@ -62,6 +63,8 @@ class Event(StrEnum):
     CHARTS_FAILED = "Public invoice charts failed"
     PREVIEW_FAILED = "PDF preview rendering failed"
     PDF_CLEANUP_FAILED = "Could not remove orphaned PDF"
+    INBOX_CHECK_FAILED = "Inbox document check unavailable"
+    INBOX_SCAN_BLOCKED = "Inbox document blocked by scanner"
     INVOICE_DELETED = "Invoice deleted before email delivery"
     NO_RECIPIENT = "Skipped invoice email without recipient"
     TEMPLATE_FALLBACK = "Invoice email template failed, using defaults"

@@ -81,6 +81,12 @@ amounts, document numbers, headers, URLs, storage locations and task payloads.
 On formatter or stream failure attempt one fixed `pipeline_error` line on
 stderr per handler, without referencing the original record.
 
+For operator uploads, `inbox-scan-blocked` records a detection and
+`inbox-check-failed` distinguishes `pdf_checker_failed`, `pdf_checker_timeout`,
+`pdf_scan_failed`, `pdf_scan_timeout` and `pdf_scan_reply`. Use normal request
+context, the ZEV UUID and, when available, the exception class. Omit document
+details, parser output, socket paths, scanner replies and exception messages.
+
 ## 5. HTTP boundary
 
 With proxy trust enabled, `TrustedProxyMiddleware` logs at most one

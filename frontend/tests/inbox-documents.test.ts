@@ -92,6 +92,9 @@ describe('uploadFileProblem', () => {
     expect(uploadFileProblem(file('a.pdf', 0))).toBe('empty')
     expect(uploadFileProblem(file('a.pdf', 11 * 1024 * 1024))).toBe('tooLarge')
     expect(uploadFileProblem(file('a.png', 10, 'image/png'))).toBe('notPdf')
+    expect(uploadFileProblem(file('rules.pdf.txt', 10))).toBe('notPdf')
+    expect(uploadFileProblem(file('rules', 10))).toBe('notPdf')
+    expect(uploadFileProblem(file('.pdf', 10))).toBe('notPdf')
   })
 })
 

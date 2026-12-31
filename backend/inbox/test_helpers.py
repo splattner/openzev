@@ -1,8 +1,26 @@
+from io import BytesIO
+
+from pypdf import PdfWriter
+
 from invoices.models import ContractIssue
 from inbox.services import deliver
 from inbox.models import DocumentKind
 
-PDF = b"%PDF-1.4\n%delivered\n"
+
+def pdf_bytes(writer):
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def blank_pdf(pages=1):
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=595, height=842)
+    return writer
+
+
+PDF = pdf_bytes(blank_pdf())
 
 
 def make_contract_issue(participant, owner, version=1):

@@ -222,6 +222,22 @@ Separi i nomi degli host con virgole. Ogni voce comprende anche i sottodomini, q
 `example.org` copre `login.example.org`. In questo contesto Python non supporta gli intervalli
 CIDR né i caratteri jolly come in `*.example.org`.
 
+#### Caricamento dei documenti per i partecipanti
+
+openZEV verifica localmente la struttura di ogni PDF caricato dal gestore.
+Il modulo accetta al massimo 10 MiB. Per ridurre il limite sul server imposti
+`INBOX_MAX_UPLOAD_BYTES`. Consenta 11 MiB sul proxy inverso per includere
+i campi del modulo. Per impostazione predefinita ogni account può effettuare
+sei caricamenti al minuto (`INBOX_UPLOAD_THROTTLE_RATE=6/minute`).
+
+Per richiedere anche una scansione antivirus, monti in ogni container web
+la directory del socket Unix di un servizio ClamAV locale fidato.
+Conceda l’accesso all’utente web, imposti `INBOX_CLAMD_SOCKET` sul percorso
+assoluto del socket nel container e ricrei i container web. Aggiorni le firme,
+consenta scansioni fino al limite di caricamento, protegga file, log e risultati
+e disattivi l’invio a servizi esterni. Se la scansione fallisce, il documento
+non viene consegnato. Lasci vuota l’impostazione per usare solo i controlli PDF.
+
 #### Log dell’applicazione
 
 Dopo una modifica delle impostazioni dei log, ricrei i container dell’API, del worker e del

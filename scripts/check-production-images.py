@@ -544,6 +544,10 @@ def main():
                 check_private_response(name, path, 429, body=b"{}", extra_headers=csrf, forwarded_for=f"198.51.100.7, {client}")
                 check_private_response(name, path, 400, body=b"{}", extra_headers=csrf, forwarded_for=other)
                 check_private_response(name, path, 301, body=b"{}", extra_headers=csrf, forwarded_for="invalid")
+            if component in ("fullstack", "compose"):
+                # Even with multipart overhead, a 10 MiB upload reaches authentication.
+                check_private_response(name, "/api/v1/inbox/documents/", 401,
+                                       body=b" " * (10 * 1024**2 + 1024))
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")
@@ -552,8 +556,10 @@ def main():
                        "import django; django.setup(); from invoices.pdf_render import render_pdf; "
                        "from django.core.files.storage import default_storage; "
                        "from django.core.files.base import ContentFile; "
+                       "from inbox.uploads import validated_upload; "
                        "assert default_storage.save('exports/private.zip', ContentFile(b'private-archive')) == 'exports/private.zip'; "
-                       "default_storage.save('smoke.pdf', ContentFile(render_pdf('<p>Smoke</p>')))")
+                       "pdf = ContentFile(render_pdf('<p>Smoke</p>'), name='smoke.pdf'); "
+                       "default_storage.save('smoke.pdf', ContentFile(validated_upload(pdf, zev_id=None)))")
                 if component == "fullstack":
                     for path in IMPORT_PATHS:
                         check_private_response(name, path, 401, body=b"")

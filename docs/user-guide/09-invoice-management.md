@@ -247,10 +247,12 @@ document once an account is linked). Filter by participant, type and year;
 Invoices arrive here by themselves when they are sent, by email or by
 **Mark as sent**. Everything else you deliver on purpose:
 
-- **Upload document** — a PDF (up to 10 MiB by default) with a title, for everyone in the
-  community or for chosen participants. Only people who are participants **now**
-  receive it; someone who joins later gets nothing. The result says how many
-  received it and how many of them have no account yet.
+- **Upload document** — send a static `.pdf` to all or selected current participants.
+  People who join later do not receive it. The default limit is 10 MiB and 500 pages.
+  Export an unsigned copy without encryption, forms, scripts, multimedia or attachments.
+  Use direct page links, absolute HTTP or HTTPS addresses or email links.
+  If delivery is unconfirmed, clear the filters and wait for **Documents** to refresh.
+  Check again before retrying. Sending the same file twice creates two deliveries.
 - **Issue documents** — issue an **annual statement** to each participant with
   a sent, uncancelled invoice whose billing period falls entirely within the
   selected year. Producers with feed-in or local energy credits that year can

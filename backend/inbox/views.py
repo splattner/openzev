@@ -16,12 +16,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.throttling import InboxUploadThrottle
+from config.api_errors import ApiErrorSerializer
 from config.http import sanitize_filename
 from config.pagination import ContractPageNumberPagination
 from config.query_params import parse_optional_uuid
 from invoices.models import ContractIssue, InvoiceReadingImpact
 from notifications import producers as notification_producers
-from zev.access import can_manage
+from zev.access import can_manage, refresh_write_access
 from zev.models import Participant, Zev
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
 
@@ -37,9 +39,11 @@ from .serializers import (
     IssueTariffOverviewSerializer,
     IssueYearSerializer,
     UploadDocumentSerializer,
+    UploadErrorSerializer,
 )
 from .services import deliver, discard_file, store_file
 from .services import withdraw as withdraw_document
+from .uploads import validated_upload
 
 _TRUE = {"1", "true", "yes"}
 ZEV_FILTER = OpenApiParameter("zev_id", OpenApiTypes.UUID, description="Filter results to one ZEV.")
@@ -127,6 +131,12 @@ class DocumentViewSet(
     # A participant never sees a withdrawn document; grants and admins do.
     participant_visible = Q(withdrawn_at__isnull=True)
 
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.action == "create":
+            throttles.append(InboxUploadThrottle())
+        return throttles
+
     def get_queryset(self):
         queryset = DeliveredDocument.objects.select_related(
             "zev", "participant__party", "invoice", "delivered_by"
@@ -169,7 +179,7 @@ class DocumentViewSet(
 
     @extend_schema(
         request={"multipart/form-data": UploadDocumentSerializer},
-        responses={201: CREATED_DELIVERY},
+        responses={201: CREATED_DELIVERY, 400: UploadErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     def create(self, request, *args, **kwargs):
         """Deliver one operator document to the whole ZEV or to chosen participants.
@@ -179,6 +189,12 @@ class DocumentViewSet(
         serializer = UploadDocumentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        manageable_zev(request, data["zev"])
+        upload = data["file"]
+        body = validated_upload(upload, zev_id=data["zev"])
+        # Validation can take several seconds. Recheck grants and resolve the
+        # audience afterwards, without holding database locks while parsing.
+        refresh_write_access(request.user)
         zev = manageable_zev(request, data["zev"])
         if data["audience"] == "selected":
             participants = _participants_of(zev, data["participant_ids"])
@@ -187,8 +203,7 @@ class DocumentViewSet(
             if not participants:
                 raise ValidationError({"audience": ["This ZEV has no participants to deliver to."]})
         participants = issuing.one_per_person(participants)
-        upload = data["file"]
-        stored = store_file(zev, upload.read(), upload.name or "")
+        stored = store_file(zev, body, upload.name)
         batch_id = uuid.uuid4()
         try:
             with transaction.atomic():

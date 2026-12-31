@@ -228,6 +228,24 @@ Verwenden Sie kommagetrennte Hostnamen. Jeder Eintrag gilt auch für Subdomains,
 auch `login.example.org` abdeckt. Python unterstützt hier weder CIDR-Bereiche noch Wildcard-Domains
 wie `*.example.org`.
 
+#### Dokumente für Teilnehmer hochladen
+
+openZEV prüft die Struktur jedes neu hochgeladenen Betreiber-PDFs lokal.
+Die Dateigrösse ist standardmässig auf 10 MiB begrenzt. Mit `INBOX_MAX_UPLOAD_BYTES`
+können Sie die Serverlimite senken. Das Formular erlaubt immer höchstens 10 MiB.
+Erlauben Sie am Reverse-Proxy 11 MiB für die Datei und die Formularfelder.
+Pro Konto sind standardmässig sechs Uploads pro Minute möglich
+(`INBOX_UPLOAD_THROTTLE_RATE=6/minute`).
+
+Für eine zusätzliche Malware-Prüfung binden Sie das Verzeichnis des Unix-Sockets
+eines vertrauenswürdigen lokalen ClamAV-Dienstes in jeden Webcontainer ein.
+Gewähren Sie dem Webbenutzer Zugriff, setzen Sie `INBOX_CLAMD_SOCKET` auf
+den absoluten Socket-Pfad im Container und erstellen Sie die Webcontainer neu.
+Halten Sie die Signaturen aktuell, erlauben Sie Prüfungen bis zur maximalen
+Dateigrösse und schützen Sie Dateien, Protokolle und Prüfergebnisse.
+Deaktivieren Sie die externe Übermittlung. Schlägt die Prüfung fehl, erfolgt
+keine Zustellung. Bei leerer Einstellung gelten die eingebauten PDF-Prüfungen.
+
 #### Anwendungslogs
 
 Erstellen Sie API, Worker und Scheduler nach jeder Änderung einer Log-Einstellung neu.

@@ -831,7 +831,7 @@ export type UploadDocumentRequest = {
     zev: string;
     title: string;
     /**
-     * PDF starting with `%PDF-`, within the server's upload size limit.
+     * Static, unsigned .pdf (up to 500 pages) within the upload limit, without encryption, forms or attachments.
      */
     file: Blob | File;
     audience?: UploadAudience;
@@ -840,6 +840,22 @@ export type UploadDocumentRequest = {
      */
     participant_ids?: Array<string>;
     notify?: boolean;
+};
+
+export type UploadError = {
+    file: Array<string>;
+    code: string;
+    detail: string;
+} | {
+    zev?: Array<string>;
+    title?: Array<string>;
+    file?: Array<string>;
+    audience?: Array<string>;
+    participant_ids?: Array<string> | {
+        [key: string]: Array<string>;
+    };
+    notify?: Array<string>;
+    detail?: string;
 };
 
 /**
@@ -1005,6 +1021,14 @@ export type InboxDocumentsCreateData = {
     query?: never;
     url: '/api/v1/inbox/documents/';
 };
+
+export type InboxDocumentsCreateErrors = {
+    400: UploadError;
+    429: ApiError;
+    503: ApiError;
+};
+
+export type InboxDocumentsCreateError = InboxDocumentsCreateErrors[keyof InboxDocumentsCreateErrors];
 
 export type InboxDocumentsCreateResponses = {
     /**

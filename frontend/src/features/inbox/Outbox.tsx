@@ -1,7 +1,7 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDownload, faEllipsis, faFileArrowUp, faPaperPlane } from '@fortawesome/free-solid-svg-icons'
-import { type QueryFilters, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryFilters, useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActionMenu } from '../../components/ActionMenu'
@@ -190,6 +190,10 @@ export function Outbox() {
   const isGroup = (entry: OutboxEntry) => entry.documents.length > 1
   const years = issueYears(today, filters.year)
   const filtered = !!(participantId || kind || year)
+  // A normal focus refetch can keep showing the current list. After a
+  // write, the cached list could wrongly suggest nothing was delivered.
+  const refreshingAfterWrite = useIsFetching({ queryKey: listKey, exact: true, predicate: query => query.state.isInvalidated })
+  const refreshing = documentsQuery.isPaused || (documentsQuery.isRefetching && refreshingAfterWrite > 0)
 
   const participantCell = (entry: Entry) => {
     if (!isGroup(entry)) return entry.documents[0].participant_name ?? '—'
@@ -305,13 +309,16 @@ export function Outbox() {
       )}
 
       {stale && <QueryErrorNotice query={documentsQuery} messageKey="inbox.failed" />}
-      {documentsQuery.isPending && documentsQuery.isPaused ? (
-        <Notice tone="warning">{t('inbox.offline')}</Notice>
-      ) : documentsQuery.isLoading ? (
+      {refreshing && !documentsQuery.isError && (
+        <p className="muted m-0" role="status">
+          {t(documentsQuery.isPending ? 'inbox.outbox.offline' : 'inbox.outbox.refreshing')}
+        </p>
+      )}
+      {documentsQuery.isLoading ? (
         <PageSkeleton variant="tableRows" />
       ) : documentsQuery.data === null || (documentsQuery.isError && !stale) ? (
         <Notice tone="error" onRetry={() => void documentsQuery.refetch()} isRetrying={documentsQuery.isFetching}>{t('inbox.failed')}</Notice>
-      ) : entries.length === 0 ? (
+      ) : entries.length === 0 && refreshing ? null : entries.length === 0 ? (
         filtered ? (
           <NoMatches
             titleKey="inbox.outbox.noMatch"

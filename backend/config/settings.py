@@ -312,6 +312,7 @@ REST_FRAMEWORK = {
         "onboarding_link": env("ONBOARDING_LINK_THROTTLE_RATE", default="60/hour"),
         # Per-user budgets bounding bulk uploads (worker-exhaustion guard).
         "import": env("IMPORT_THROTTLE_RATE", default="600/hour"),
+        "inbox_upload": env("INBOX_UPLOAD_THROTTLE_RATE", default="6/minute"),
         "transfer_import": env("TRANSFER_IMPORT_THROTTLE_RATE", default="20/hour"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -328,6 +329,7 @@ IMPORT_MAX_ROWS = env.int("IMPORT_MAX_ROWS", default=200_000)
 TRANSFER_MAX_DECOMPRESSED_MB = env.int("TRANSFER_MAX_DECOMPRESSED_MB", default=500)
 # One operator document uploaded to the participant inbox (SPEC-2026-11-participant-document-inbox §5.2).
 INBOX_MAX_UPLOAD_BYTES = env.int("INBOX_MAX_UPLOAD_BYTES", default=10 * 1024 * 1024)
+INBOX_CLAMD_SOCKET = env("INBOX_CLAMD_SOCKET", default="")
 
 from datetime import timedelta
 

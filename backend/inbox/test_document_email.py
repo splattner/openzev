@@ -46,10 +46,10 @@ class DocumentEmailBase(TestCase):
         authenticate(self.client, self.owner)
 
     def upload(self, **extra):
-        with self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True), mock.patch("inbox.uploads._check_structure"):
             return self.client.post(
                 UPLOAD,
-                {"zev": str(self.zev.pk), "title": "House rules", "file": SimpleUploadedFile("r.pdf", b"%PDF-1.7\n"), **extra},
+                {"zev": str(self.zev.pk), "title": "House rules", "file": SimpleUploadedFile("r.pdf", PDF), **extra},
                 format="multipart",
             )
 

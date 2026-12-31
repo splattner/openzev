@@ -48,6 +48,8 @@ LOGIN_FAILURE_DELAYS = ()
 # .env cannot change what the suite observes; limit tests patch the module
 # constants directly.
 IMPORT_MAX_ROWS = 200_000
+INBOX_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+INBOX_CLAMD_SOCKET = ""
 TRANSFER_MAX_DECOMPRESSED_MB = 500
 
 # Run Celery tasks inline: the suite has no broker, and a task that is queued
