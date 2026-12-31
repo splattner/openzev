@@ -72,7 +72,10 @@ it('previews the bands of an imported tariff by season, whatever order the docum
     candidates: [{
       key: 'grid', name: 'Grid', category: 'energy', billing_mode: 'energy', billing_mode_options: ['energy'], energy_type: 'grid',
       fixed_price_chf: null, valid_from: '2027-01-01', valid_to: '2027-12-31', notes: '',
-      periods: [band('1,2,3,10,11,12', '0.30000'), band('4,5,6,7,8,9', '0.20000')],
+      periods: [
+        { ...band('1,2,3,10,11,12', '0.30000'), period_type: 'flat', time_from: '05:00', time_to: '08:00', weekdays: '0' },
+        { ...band('4,5,6,7,8,9', '0.20000'), period_type: 'band', time_from: '07:00', time_to: '12:00', weekdays: '5,6' },
+      ],
       source_tariff_name: 'Grid', source_tariff_type: '', source_customer_type: '', source_voltage_level: null,
       standard_basegroup: true, unrestricted_rate: false, dynamic_url: '', series_name: 'Grid', status: 'new', detail: '',
       detail_diagnostic: null, warnings: [], warning_diagnostics: [], recommended: true, effective_valid_to: null,
@@ -81,6 +84,9 @@ it('previews the bands of an imported tariff by season, whatever order the docum
   act(() => mutations[0].onSuccess(preview))
   const rates = [...container.querySelectorAll('.vse-import-rate')].map((rate) => rate.textContent)
   expect(rates).toEqual([expect.stringContaining('Apr–Sep'), expect.stringContaining('Oct–Mar')])
+  expect(rates[0]?.match(/07:00–12:00/g)).toHaveLength(1)
+  expect(rates[0]).toContain('Sat–Sun')
+  expect(rates[1]).not.toMatch(/05:00|Mon/)
 })
 
 it('keeps transfer warnings visible until the operator closes the result', () => {

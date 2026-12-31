@@ -92,6 +92,7 @@ Detailbereich und das Formular nennen die betroffenen Stunden und die Tarifperio
 abgerechnet werden — z. B. *Keine Tarifperiode deckt 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sa–So
 ab. Diese Stunden werden als Hochtarif (HT) 07:00–21:00 zu CHF 0.295/kWh abgerechnet* — und warnen,
 wenn mehr als eine Tarifperiode dieselbe Stunde trifft (der erste Treffer gilt).
+Ist die Reihenfolge noch offen, prüfen Sie den Ersatzpreis nach dem Speichern.
 
 Verwalter können unter der Warnung **Tarifperiode für diese Stunden hinzufügen** wählen und dann
 einen Preis eingeben: Das Formular wählt die Wochentage und Monate mit Lücke vor und lässt die
@@ -167,9 +168,10 @@ bearbeiten** lässt Ihre Eingaben und Auswahl unverändert.
    eine [dynamische Preisquelle](#dynamische-tarife), falls vorhanden
 
 5. Für einen Tarif **Nach Energie** ohne dynamische Quelle fügen Sie seine **Tarifperioden** direkt
-   im Formular hinzu: **Tarifperiode hinzufügen**, Preis, Zeiten, Wochentage und Monate eingeben, dann **Tarifperiode
-   übernehmen**. Sie können Perioden vor dem Speichern bearbeiten oder entfernen, und das Formular
-   warnt beim Aufbau der Liste vor Stunden ohne Tarifperiode (siehe [Tarifperioden](#tarifperioden))
+   im Formular hinzu. Wählen Sie **Tarifperiode hinzufügen** und geben Sie Preis und Monate an.
+   Ausser beim **Einheitstarif** können Sie auch Wochentage und Zeiten wählen.
+   Wählen Sie **Tarifperiode übernehmen**. Das Formular warnt vor Stunden ohne Tarifperiode
+   (siehe [Tarifperioden](#tarifperioden))
 
    ![Erstellungsformular mit einer HT- und einer NT-Tarifperiode vor dem Speichern](../screenshots/07f-tariff-create-bands.png)
 
@@ -888,7 +890,7 @@ statt eines **CHF/kWh**-Preises ein. Jede Periode hat einen Typ:
 
 | Periodentyp | Verwendung |
 | --- | --- |
-| **Einheitstarif** | Ein Preis rund um die Uhr |
+| **Einheitstarif** | Ein Preis rund um die Uhr an jedem Tag der gewählten Monate |
 | **Hochtarif (HT)** / **Niedertarif (NT)** | Der übliche Zweizeittarif, z. B. HT 06:00–22:00 und NT für den Rest |
 | **Zeitband** | Jeder weitere Preis — ein Wochenendtarif, ein Winterpreis — mit eigener Bezeichnung im Feld **Name der Tarifperiode** |
 
@@ -898,12 +900,16 @@ So fügen Sie eine hinzu:
 2. Klicken Sie unter den Perioden der Version auf **Tarifperiode hinzufügen**
 3. Geben Sie ein:
    - **Periodentyp** (siehe oben) und bei einem Zeitband der **Name der Tarifperiode**
-   - **Zeit von** / **Zeit bis** — HH:MM (24-Stunden-Format) in Schweizer Zeit (CET/CEST): 06:00
+   - **Monate** (alle gewählt = ganzjährig)
+   - Ausser beim **Einheitstarif** auch **Wochentage** und optional **Zeit von** / **Zeit bis**
+     in HH:MM (24-Stunden-Format) in Schweizer Zeit (CET/CEST). 06:00
      bedeutet 06:00 Uhr in der Schweiz, winter- wie sommerzeitunabhängig, egal in welchem Format die
      Messwerte importiert wurden
-   - **Wochentage** und **Monate**, in denen die Periode gilt (alle gewählt = täglich / ganzjährig)
    - **CHF/kWh** (kWh-Tarif) oder **Prozentsatz** (Prozenttarif)
 4. Klicken Sie auf **Tarifperiode speichern**
+
+Bei älteren Einheitstarifen können noch Zeiten oder Wochentage gespeichert sein.
+Sie haben die Abrechnung nie eingeschränkt.
 
 > **Über Mitternacht:** Liegt die Endzeit nicht nach der Startzeit, reicht die Periode über
 > Mitternacht: 22:00–06:00 deckt die Nacht ab, und eine Endzeit von 00:00 bedeutet das Tagesende
@@ -948,8 +954,7 @@ Lokalenergie                                    ← ein Tarif, drei Versionen
 1. Klicken Sie auf den Tarif, um seinen Detailbereich zu öffnen, und klicken Sie auf **Preisänderung
    planen**
 2. Geben Sie das Datum ein, ab dem die neuen Preise gelten (Standard: heute)
-3. Passen Sie die aus der aktuellen Version vorausgefüllten Preise an. Bei jedem stehen Zeiten,
-   Wochentage und Saison der Tarifperiode. Wechseln Sie zur
+3. Passen Sie die aus der aktuellen Version vorausgefüllten Preise an. Wechseln Sie zur
    [Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie),
    wählen Sie die BFE-Quellen und geben die geltende Minimalvergütung ein.
 4. Klicken Sie auf **Preisänderung planen**

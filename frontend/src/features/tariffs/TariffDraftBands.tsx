@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faPen, faPlus, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons'
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { IconActionButton } from '../../components/IconActionButton'
@@ -11,7 +11,9 @@ import { bandDisplayRows, formatBandSchedule, kwhPriceLabel } from './rateLines'
 import type { BandSeed } from './bandCoverage'
 import { TariffBandCoverage } from './TariffBandCoverage'
 import { TariffBandFields, toCoverageBand, useWatchedBand } from './TariffBandFields'
+import { useFocusFirstField } from './useFocusFirstField'
 import {
+  bandSchedule,
   defaultTariffPeriodFormValues,
   tariffBandDraftSchema,
   type TariffPeriodFormValues,
@@ -39,6 +41,7 @@ type TariffDraftBandsProps = {
   disabled?: boolean
   /** A band is open in the editor: its input is not part of the tariff until it is kept. */
   onEditingChange: (editing: boolean) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /**
@@ -52,11 +55,22 @@ export function TariffDraftBands({
   serverErrors = null,
   disabled = false,
   onEditingChange,
+  onDirtyChange,
 }: TariffDraftBandsProps) {
   const { t } = useTranslation()
   // A band index, 'new' for a band being added, or nothing open.
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [seed, setSeed] = useState<BandSeed>()
+  const section = useRef<HTMLElement>(null)
+  const returnFocus = useRef<string | null>(null)
+  useEffect(() => {
+    if (editing !== null || !returnFocus.current) return
+    const trigger = section.current?.querySelector<HTMLButtonElement>(`[data-action-key="${returnFocus.current}"]`)
+    // Keeping a gap band can remove the original offer.
+    const target = trigger ?? section.current?.querySelector<HTMLButtonElement>('.tariff-add-band')
+    target?.focus()
+    returnFocus.current = null
+  }, [editing])
   // The server's verdict is about the bands as sent; it follows them while they
   // are edited here, and a new verdict replaces it.
   const [errors, setErrors] = useState(serverErrors)
@@ -72,6 +86,7 @@ export function TariffDraftBands({
   const rows = bandDisplayRows(bands.map((band, index) => ({ ...band, index })), t, dayNames, monthNames)
 
   function open(next: number | 'new' | null, from?: BandSeed) {
+    if (next !== null) returnFocus.current = from ? 'draft-gap' : `draft-${next}`
     setEditing(next)
     setSeed(from)
     onEditingChange(next !== null)
@@ -90,11 +105,11 @@ export function TariffDraftBands({
   function remove(index: number) {
     onChange(bands.filter((_, position) => position !== index))
     setErrors(errors && errors.filter((_, position) => position !== index))
-    open(null)
+    section.current?.querySelector<HTMLButtonElement>('.tariff-add-band')?.focus()
   }
 
   function describe(band: TariffPeriodFormValues) {
-    return formatBandSchedule({ ...band, time_from: band.time_from || null, time_to: band.time_to || null }, t, dayNames, monthNames)
+    return formatBandSchedule({ period_type: band.period_type, ...bandSchedule(band) }, t, dayNames, monthNames)
   }
 
   function rowErrors(index: number) {
@@ -112,11 +127,12 @@ export function TariffDraftBands({
       serverErrors={index === 'new' ? undefined : errors?.[index]}
       onKeep={keep}
       onCancel={() => open(null)}
+      onDirtyChange={onDirtyChange}
     />
   )
 
   return (
-    <section className="tariff-pane-section tariff-draft-bands" aria-label={t('pages.tariffs.form.bandsTitle')}>
+    <section ref={section} className="tariff-pane-section tariff-draft-bands" aria-label={t('pages.tariffs.form.bandsTitle')}>
       <h3>{t('pages.tariffs.form.bandsTitle')}</h3>
       <p className="muted tariff-period-empty">{t('pages.tariffs.form.bandsHint')}</p>
       <fieldset className="tariff-pane-fieldset" disabled={disabled}>
@@ -137,14 +153,16 @@ export function TariffDraftBands({
                       <small key={message} className="field-error" role="alert">{message}</small>
                     ))}
                   </div>
-                  <div className="tariff-period-actions">
-                    <IconActionButton label={t('common.editNamed', { name: actionLabel })} onClick={() => open(index)}>
-                      <FontAwesomeIcon icon={faPen} fixedWidth />
-                    </IconActionButton>
-                    <IconActionButton danger label={t('common.deleteNamed', { name: actionLabel })} onClick={() => remove(index)}>
-                      <FontAwesomeIcon icon={faTrash} fixedWidth />
-                    </IconActionButton>
-                  </div>
+                  {editing === null && (
+                    <div className="tariff-period-actions">
+                      <IconActionButton data-action-key={`draft-${index}`} label={t('common.editNamed', { name: actionLabel })} onClick={() => open(index)}>
+                        <FontAwesomeIcon icon={faPen} fixedWidth />
+                      </IconActionButton>
+                      <IconActionButton danger label={t('common.deleteNamed', { name: actionLabel })} onClick={() => remove(index)}>
+                        <FontAwesomeIcon icon={faTrash} fixedWidth />
+                      </IconActionButton>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -152,7 +170,7 @@ export function TariffDraftBands({
         )}
         {editing === 'new' && editor({ ...defaultTariffPeriodFormValues, billing_mode: 'energy', ...seed }, 'new')}
         {editing === null && (
-          <button className="button button-ghost button-compact tariff-add-band" type="button" onClick={() => open('new')}>
+          <button className="button button-ghost button-compact tariff-add-band" type="button" data-action-key="draft-new" onClick={() => open('new')}>
             <FontAwesomeIcon icon={faPlus} fixedWidth />
             {t('pages.tariffs.form.addBand')}
           </button>
@@ -163,6 +181,7 @@ export function TariffDraftBands({
             validity={validity}
             showCovered
             onAddBand={(from) => open('new', from)}
+            addBandActionKey="draft-gap"
           />
         )}
       </fieldset>
@@ -177,6 +196,7 @@ type DraftBandEditorProps = {
   serverErrors?: ItemFieldErrors
   onKeep: (values: TariffPeriodFormValues) => void
   onCancel: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /**
@@ -184,13 +204,17 @@ type DraftBandEditorProps = {
  * sits beside the tariff's: Enter keeps the band instead of submitting the
  * tariff.
  */
-function DraftBandEditor({ initial, others, validity, serverErrors, onKeep, onCancel }: DraftBandEditorProps) {
+function DraftBandEditor({ initial, others, validity, serverErrors, onKeep, onCancel, onDirtyChange }: DraftBandEditorProps) {
   const { t } = useTranslation()
+  const editor = useRef<HTMLDivElement>(null)
+  useFocusFirstField(editor)
   const form = useForm<TariffPeriodFormValues>({
     resolver: zodResolver(tariffBandDraftSchema),
     defaultValues: initial,
   })
   const { band, complete } = useWatchedBand(form.control)
+  const isDirty = form.formState.isDirty
+  useEffect(() => { onDirtyChange?.(isDirty) }, [isDirty, onDirtyChange])
   const keep = form.handleSubmit(onKeep)
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -201,7 +225,7 @@ function DraftBandEditor({ initial, others, validity, serverErrors, onKeep, onCa
   }
 
   return (
-    <div className="tariff-draft-band-editor" onKeyDown={onKeyDown}>
+    <div className="tariff-draft-band-editor" ref={editor} onKeyDown={onKeyDown}>
       <div className="form-grid">
         <TariffBandFields form={form} serverErrors={serverErrors} />
         {complete && <TariffBandCoverage bands={[...others, band]} validity={validity} showCovered />}

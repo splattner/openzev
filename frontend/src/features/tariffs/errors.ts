@@ -8,6 +8,7 @@ import type { Translate } from '../../lib/translate'
 
 
 export const tariffErrorKeys: Record<string, string> = {
+  flat_band_schedule: 'flatBandSchedule',
   band_time_pair: 'bandTimePair',
   name_required: 'nameRequired',
   use_new_version: 'useNewVersion',

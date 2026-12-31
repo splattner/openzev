@@ -67,6 +67,7 @@ export function TariffForm({
   const formId = useId()
   // A band open in the editor is not part of the tariff until it is kept.
   const [bandEditorOpen, setBandEditorOpen] = useState(false)
+  const [bandEditorDirty, setBandEditorDirty] = useState(false)
   const [bandEditorBlocked, setBandEditorBlocked] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   useFocusFirstField(formRef)
@@ -155,7 +156,7 @@ export function TariffForm({
   const editor = useSourceEditor(isPremium, selectCreatedSource)
   const blocked = editor.open || (isFeedInEnergy && !sourcesData) || marketUnavailable || staleSource
   const { dirtyFields } = form.formState
-  const isDirty = form.formState.isDirty || editor.dirty
+  const isDirty = form.formState.isDirty || editor.dirty || bandEditorDirty
   useEffect(() => { onDirtyChange(isDirty) }, [isDirty, onDirtyChange])
 
   // Native required/min checks run before the resolver. Show the same inline
@@ -207,6 +208,7 @@ export function TariffForm({
   // A new static energy tariff can start with its bands; a fetched series
   // prices a dynamic one, and every other mode has none.
   const takesInitialBands = !isVersion && billingMode === 'energy' && !dynamicSourceId && !isPremium
+  if (!takesInitialBands && bandEditorBlocked) setBandEditorBlocked(false)
 
   function changeEnergyType(type: string) {
     resetConfirmation()
@@ -254,7 +256,6 @@ export function TariffForm({
   return (
     <div className="tariff-pane-form">
       {error && <Notice tone="error">{error}</Notice>}
-      {bandEditorBlocked && bandEditorOpen && <Notice tone="error">{t('pages.tariffs.form.finishBandFirst')}</Notice>}
       {isVersion && <p className="muted m-0">{t('pages.tariffs.form.correctionHint')}</p>}
       {billingMode === 'energy' && <SourceStatus query={sourcesQuery} marketUnavailable={marketUnavailable} />}
       <form ref={formRef} id={formId} onSubmit={form.handleSubmit(submit)} className="form-grid" aria-busy={isPending || undefined}>
@@ -469,18 +470,31 @@ export function TariffForm({
 
        </fieldset>
       </form>
-      {takesInitialBands && (
-        <TariffDraftBands
-          bands={draftBands}
-          onChange={(next) => form.setValue('initial_periods', next, { shouldDirty: true })}
-          validity={{ valid_from: validFrom, valid_to: validTo || null }}
-          serverErrors={bandErrors}
-          disabled={isPending || editor.open}
-          onEditingChange={(open) => {
-            setBandEditorOpen(open)
-            if (!open) setBandEditorBlocked(false)
-          }}
-        />
+      {/* Keep the editor, its form and indexed errors across temporary pricing changes. */}
+      {!isVersion && (
+        <div hidden={!takesInitialBands}>
+          <TariffDraftBands
+            bands={draftBands}
+            onChange={(next) => form.setValue('initial_periods', next, { shouldDirty: true })}
+            validity={{ valid_from: validFrom, valid_to: validTo || null }}
+            serverErrors={bandErrors}
+            disabled={!takesInitialBands || isPending || editor.open}
+            onDirtyChange={setBandEditorDirty}
+            onEditingChange={(open) => {
+              setBandEditorOpen(open)
+              if (!open) {
+                setBandEditorDirty(false)
+                setBandEditorBlocked(false)
+              }
+            }}
+          />
+        </div>
+      )}
+      {bandEditorBlocked && (
+        <Notice tone="error">{t('pages.tariffs.form.finishBandFirst')}</Notice>
+      )}
+      {!takesInitialBands && (bandEditorDirty || draftBands.length > 0) && (
+        <Notice tone="warning">{t('pages.tariffs.form.excludedBands')}</Notice>
       )}
       {editor.section}
       <FormModalFooter

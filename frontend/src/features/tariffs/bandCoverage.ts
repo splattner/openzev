@@ -1,5 +1,5 @@
 import type { TariffPeriodType } from '../../types/api'
-import { parseMonths } from './recurrence'
+import { parseMonths, parseWeekdays } from './recurrence'
 
 /**
  * Mirror tariffs.periods.resolve_band when checking coverage. A blank month mask includes every
@@ -31,8 +31,8 @@ export type BandCoverage<T extends CoverageBand> = {
     /** Some hour has more than one; the first match prices it. */
     overlaps: boolean
     gaps: CoverageGap[]
-    /** The band that prices the uncovered hours, with the months it does so in. */
-    fallbacks: Array<{ band: T, months: number[] }>
+    /** A tie involving an unsaved band has no ID to resolve it yet. */
+    fallbacks: Array<{ band: T | null, months: number[] }>
 }
 
 const DAY = 86400
@@ -41,10 +41,6 @@ function seconds(value?: string | null): number | null {
     if (!value) return null
     const [hours, minutes = 0, secs = 0] = value.split(':').map(Number)
     return hours * 3600 + minutes * 60 + secs
-}
-
-function parseWeekdays(raw?: string): number[] {
-    return (raw ?? '').split(',').map((part) => part.trim()).filter(Boolean).map(Number).filter((day) => day >= 0 && day <= 6)
 }
 
 /**
@@ -111,8 +107,13 @@ export function bandCoverage<T extends CoverageBand>(
             if (same) same.months.push(month)
             else result.gaps.push({ ...gap, months: [month] })
         }
-        const fallback = (inSeason[0] ?? ordered[0])?.band
-        if (monthGaps.length > 0 && fallback) {
+        const candidates = inSeason.length ? inSeason : ordered
+        const first = candidates[0]
+        if (monthGaps.length > 0 && first) {
+            // The sort puts missing IDs first, and equal starts are adjacent.
+            const second = candidates[1]
+            const tied = !first.band.id && second?.band.period_type === first.band.period_type && second.start === first.start
+            const fallback = tied ? null : first.band
             const same = result.fallbacks.find((entry) => entry.band === fallback)
             if (same) same.months.push(month)
             else result.fallbacks.push({ band: fallback, months: [month] })

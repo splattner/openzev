@@ -106,20 +106,47 @@
 
 .recurrence-field {
   display: grid;
+  container-type: inline-size;
   gap: 0.4rem;
   min-inline-size: 0;
 }
 
 .recurrence-chips {
   display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 0.375rem;
+}
+
+.recurrence-chips[data-columns="6"] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* Leave room for the checkmark beside translated weekday and month names. */
+@container (max-width: 26rem) {
+  .recurrence-chips[data-columns] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 19rem) {
+  .recurrence-chips[data-columns="6"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 17rem) {
+  .recurrence-chips[data-columns] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Fill each grid cell so selecting a chip cannot shift its neighbours. */
 
-.recurrence-chip {
+.recurrence-chips .recurrence-chip {
   width: 100%;
   justify-content: center;
+  padding-inline: 0;
+  gap: 0;
 }
 
 /* Keep the hidden input out of the chip grid. The label is the click target. */
@@ -127,6 +154,24 @@
 input.recurrence-chip-input {
   position: absolute;
   width: 0;
+}
+
+@media (forced-colors: active) {
+  .recurrence-chips .recurrence-chip {
+    border: 2px solid ButtonText;
+  }
+
+  .recurrence-chip-input:checked + .recurrence-chip {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+    border-color: Highlight;
+  }
+
+  .recurrence-chip-input:focus-visible + .recurrence-chip {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
 }
 
 .checkbox-row {

@@ -455,6 +455,24 @@ it('tells the community switcher about a save in flight from an unchanged form',
     expect(hasUnsavedZevSettingsDraft()).toBe(true)
 })
 
+it('starts a fresh tariff only after confirming discard of an unfinished price band', async () => {
+    const create = () => click(dialogButton('pages.tariffs.newTariff') ?? null)
+    await create()
+    await click(q('.tariff-add-band'))
+    await act(async () => setInputValue(priceInput()!, '0.24'))
+    await create()
+    await click(dialogButton('common.unsavedChanges.keepEditing') ?? null)
+    expect(priceInput()?.value).toBe('0.24')
+    await create()
+    await click(dialogButton('common.unsavedChanges.discard') ?? null)
+    expect(q('.tariff-draft-band-editor')).toBeNull()
+    expect(q('.tariff-add-band')).not.toBeNull()
+    expect(hasUnsavedZevSettingsDraft()).toBe(false)
+    await click(dialogButton('common.cancel') ?? null)
+    expect(q('.tariff-pane-form')).toBeNull()
+    expect(asked('common.unsavedChanges.message')).toBe(false)
+})
+
 it('closes creation without moving focus to the next community’s cached toolbar', async () => {
     client.setQueryData(queryKeys.managementList(queryKeys.tariffs.series('other'), {
         accountId: 1, canWrite: true, role: 'admin',
@@ -487,17 +505,33 @@ it('adds the band the coverage warning offers with its days and months, and give
     await waitForCondition(() => q('[data-row-key="z:Energy:energy"]') !== null, 'energy row')
     await click(q('[data-row-key="z:Energy:energy"] .tariff-select, [data-row-key="z:Energy:energy"]'))
     const offer = () => q<HTMLButtonElement>('[data-action-key="add-gap-band-energy"]')
-    const checkedChips = () => container.querySelectorAll('.tariff-pane-form input[type="checkbox"]:checked').length
+    const checkedChips = (field: 'weekdays' | 'months') => {
+        const group = [...container.querySelectorAll('.tariff-pane-form .recurrence-field')]
+            .find((el) => el.querySelector('span')?.textContent === `pages.tariffs.form.${field}`)
+        return group && Array.from(group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'), (chip) => chip.value).join(',')
+    }
+    const allMonths = '1,2,3,4,5,6,7,8,9,10,11,12'
 
     await click(offer())
-    expect(checkedChips()).toBe(5 + 6)
-    await click(dialogButton('common.cancel'))
+    expect(checkedChips('weekdays')).toBe('0,1,2,3,4')
+    expect(checkedChips('months')).toBe(summer)
+    await click(dialogButton('common.cancel') ?? null)
     expect(document.activeElement).toBe(offer())
 
-    // The plain add starts from no seed: every weekday and month.
+    // Plain Add starts flat. Switching to a non-flat band must not reuse the gap seed.
     await click(q('[data-action-key="add-period-energy"]'))
-    expect(checkedChips()).toBe(7 + 12)
-    await click(dialogButton('common.cancel'))
+    const type = q<HTMLSelectElement>('.tariff-pane-form select[name="period_type"]')!
+    expect(type.value).toBe('flat')
+    expect(checkedChips('weekdays')).toBeUndefined()
+    expect(checkedChips('months')).toBe(allMonths)
+    await act(async () => {
+        type.value = 'band'
+        type.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(checkedChips('weekdays')).toBe('0,1,2,3,4,5,6')
+    expect(checkedChips('months')).toBe(allMonths)
+    await click(dialogButton('common.cancel') ?? null)
+    await click(dialogButton('common.unsavedChanges.discard') ?? null)
 
     await click(offer())
     await act(async () => setInputValue(priceInput()!, '0.25'))

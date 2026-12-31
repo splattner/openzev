@@ -102,6 +102,36 @@ def test_admin_inline_rejects_two_new_conflicting_bands(admin_request):
     assert error.params["months"] == [1, 3]
 
 
+def test_flat_schedule_admin_validation_allows_only_unrestricted_or_unchanged_hours(admin_request):
+    tariff = TariffFactory()
+    legacy = {**FLAT, "time_from": "07:00", "time_to": "20:00", "weekdays": "0"}
+    form_class = TariffPeriodAdmin(TariffPeriod, admin.site).get_form(admin_request)
+    form = form_class(data={**legacy, "tariff": tariff.pk})
+    assert not form.is_valid()
+    assert form.errors.as_data()["period_type"][0].code == "flat_band_schedule"
+    formset = inline_formset(admin_request, tariff, [legacy])
+    assert not formset.is_valid()
+    assert formset.forms[0].errors.as_data()["period_type"][0].code == "flat_band_schedule"
+
+    period = TariffPeriod.objects.create(tariff=tariff, **{**legacy, "weekdays": " 0 "})
+    period.refresh_from_db()
+    data = {**legacy, "tariff": tariff.pk, "price_chf_per_kwh": "0.24"}
+    form = form_class(instance=period, data=data)
+    assert form.is_valid(), form.errors
+    form = form_class(instance=period, data={**data, "weekdays": "1"})
+    assert not form.is_valid()
+    assert form.errors.as_data()["period_type"][0].code == "flat_band_schedule"
+
+
+def test_admin_validates_new_flat_bands_even_when_the_schedule_is_prefilled(admin_request):
+    form_class = TariffPeriodAdmin(TariffPeriod, admin.site).get_form(admin_request)
+    initial = {**FLAT, "weekdays": "0,1"}
+    form = form_class(initial=initial, data={**initial, "tariff": TariffFactory().pk})
+    assert "weekdays" not in form.changed_data
+    assert not form.is_valid()
+    assert form.errors.as_data()["period_type"][0].code == "flat_band_schedule"
+
+
 def test_admin_inline_checks_stored_bands_omitted_from_the_submission(admin_request):
     tariff = TariffFactory()
     TariffPeriod.objects.create(tariff=tariff, **HIGH)

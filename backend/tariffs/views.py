@@ -1,3 +1,4 @@
+from collections import defaultdict, deque
 from functools import partial
 from datetime import timedelta
 import logging
@@ -38,7 +39,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
+from .models import BillingMode, FeedInPricingMode, PeriodType, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -203,11 +204,16 @@ def _copy_or_replace_periods(source, target, periods_data) -> None:
         ])
         return
 
+    # DRF trims masks. Restore each occurrence once, in source order for repeated schedules.
+    copied_flat_schedules = defaultdict(deque)
+    for period in source.periods.all():
+        if period.period_type == PeriodType.FLAT:
+            copied_flat_schedules[period.flat_schedule_key()].append((period.months, period.weekdays))
     for index, period_data in enumerate(periods_data):
         payload = dict(period_data)
         payload.pop('id', None)
         payload['tariff'] = str(target.pk)
-        serializer = TariffPeriodSerializer(data=payload)
+        serializer = TariffPeriodSerializer(data=payload, context={"copied_flat_schedules": copied_flat_schedules})
         try:
             serializer.is_valid(raise_exception=True)
         except DRFValidationError as exc:

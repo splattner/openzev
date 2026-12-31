@@ -38,6 +38,25 @@ class SupportedSourceVersionField(serializers.ChoiceField):
 
 
 class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer):
+    def _validate_flat_schedule(self, candidate, attrs):
+        months, schedule = candidate.flat_schedule_key()
+        if self.instance and self.instance.period_type == PeriodType.FLAT:
+            original_months, original_schedule = self.instance.flat_schedule_key()
+            if months == original_months and "months" in attrs:
+                attrs["months"] = self.instance.months
+            if schedule == original_schedule:
+                if "weekdays" in attrs:
+                    attrs["weekdays"] = self.instance.weekdays
+                return
+
+        # One inherited band allows one replacement price, even when the
+        # submitted rows have been sorted differently for display.
+        copies = self.context.get("copied_flat_schedules", {}).get((months, schedule))
+        if copies:
+            attrs["months"], attrs["weekdays"] = copies.popleft()
+            return
+        candidate.validate_flat_schedule()
+
     def _reject_ambiguous_catch_all(self, candidate, siblings):
         """A band takes both times or neither, and only one may take neither.
 
@@ -101,6 +120,13 @@ class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer)
             def current(name, default=None):
                 return attrs.get(name, getattr(self.instance, name, default))
 
+            flat = current("period_type", PeriodType.FLAT) == PeriodType.FLAT
+            if self.instance and flat != (self.instance.period_type == PeriodType.FLAT):
+                # Hours and weekdays do not carry over between flat and timed bands.
+                attrs.setdefault("time_from", None)
+                attrs.setdefault("time_to", None)
+                attrs.setdefault("weekdays", "")
+
             candidate = TariffPeriod(
                 tariff=tariff,
                 period_type=current("period_type", PeriodType.FLAT),
@@ -124,6 +150,8 @@ class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer)
                 candidate.validate_flat_timed_conflict(siblings)
                 self._reject_ambiguous_catch_all(candidate, siblings)
                 candidate.validate_band_fields()
+                if flat:
+                    self._validate_flat_schedule(candidate, attrs)
             except DjangoValidationError as exc:
                 raise model_validation_error(exc) from exc
 

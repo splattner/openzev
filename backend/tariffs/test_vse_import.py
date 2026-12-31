@@ -552,6 +552,19 @@ class PlanningTests(TestCase):
         self.assertEqual(versions[1].valid_from, date(2028, 1, 1))
         self.assertEqual(versions[1].periods.first().price_chf_per_kwh, Decimal("0.12000"))
 
+    def test_a_later_version_caps_the_preview_and_import_in_the_same_year(self):
+        self._apply(document(entry()))
+        earlier = document(entry(startDate="2026-01-01", endDate="2027-12-31"))
+        planned, = plan_import(self.zev.id, parse_document(earlier))
+        self.assertEqual(planned.status, CandidateStatus.NEW_VERSION)
+        self.assertEqual(planned.candidate.valid_to, date(2027, 12, 31))
+        self.assertEqual(planned.effective_valid_to, date(2026, 12, 31))
+
+        report, _ = self._apply(earlier)
+        self.assertEqual(report.errors, [])
+        imported = Tariff.objects.get(zev=self.zev, valid_from=date(2026, 1, 1))
+        self.assertEqual(imported.valid_to, planned.effective_valid_to)
+
     def test_an_open_ended_predecessor_is_closed_rather_than_colliding(self):
         """A hand-entered tariff usually has no end date, so the first import
         under that name has to truncate it or the overlap guard rejects it."""

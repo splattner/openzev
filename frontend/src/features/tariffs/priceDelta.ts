@@ -1,7 +1,7 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { formatChfAmount, PERCENT_SUFFIX } from '../../lib/numbers'
 import { kwhPricePrecision } from './rateLines'
-import { bandsForDisplay } from './recurrence'
+import { bandsForDisplay, MONTH_KEYS, parseMonthMask } from './recurrence'
 
 /** How a price moves from one version to the next. */
 export type PriceDelta = {
@@ -16,6 +16,8 @@ export type VersionDeltas = {
     version: PriceDelta | null
     /** Per band of the new version, by band id. */
     bands: Map<string, PriceDelta>
+    /** A missing comparison cannot stand for an unchanged price in the summary. */
+    incomplete?: boolean
 }
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
@@ -26,10 +28,34 @@ function delta(from: number, to: number, unit: PriceDelta['unit']): PriceDelta |
     return { diff, percent: unit === 'points' || from === 0 ? null : round((diff / from) * 100, 1), unit }
 }
 
-// A band is the same band when it applies to the same hours, days and months.
-const bandKey = (period: TariffPeriod) => [
-    period.period_type, period.label ?? '', period.time_from ?? '', period.time_to ?? '', period.weekdays ?? '', period.months ?? '',
-].join('|')
+const allMonths = MONTH_KEYS.map((_, index) => index + 1)
+
+function comparableBands(periods: TariffPeriod[]) {
+    const byKey = new Map<string, TariffPeriod | null>()
+    const flatByMonth = new Map<number, string>()
+    for (const period of periods) {
+        if (period.period_type !== 'flat') {
+            const key = [period.period_type, period.label, period.time_from, period.time_to, period.weekdays, period.months].join('|')
+            byKey.set(key, byKey.has(key) ? null : period)
+            continue
+        }
+        const { values, valid } = parseMonthMask(period.months)
+        // An unreadable season cannot be compared or ruled out as an overlap.
+        const months = valid && values.length ? values : allMonths
+        const key = `flat|${months.join(',')}`
+        byKey.set(key, valid ? period : null)
+        // Even a partial overlap can change which price the first-match rule picks.
+        for (const month of months) {
+            const previous = flatByMonth.get(month)
+            if (previous) {
+                byKey.set(previous, null)
+                byKey.set(key, null)
+            }
+            flatByMonth.set(month, key)
+        }
+    }
+    return byKey
+}
 
 /**
  * What `to` changes against `from`, band by band. A band that did not exist
@@ -44,18 +70,27 @@ export function versionDeltas(series: TariffSeries, from: TariffVersion, to: Tar
     }
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         const percentage = series.billing_mode === 'percentage_of_energy'
-        const before = new Map(from.periods.map((period) => [bandKey(period), period]))
+        const before = comparableBands(from.periods)
+        const after = comparableBands(to.periods)
         const bands = new Map<string, PriceDelta>()
-        for (const period of to.periods) {
-            const old = before.get(bandKey(period))
+        let incomplete = false
+        for (const [key, period] of after) {
+            if (!period) {
+                incomplete = true
+                continue
+            }
+            const old = before.get(key)
             const [a, b] = percentage
                 ? [old?.percentage, period.percentage]
                 : [old?.price_chf_per_kwh, period.price_chf_per_kwh]
-            if (a == null || b == null) continue
+            if (a == null || b == null) {
+                incomplete = true
+                continue
+            }
             const change = delta(Number(a), Number(b), percentage ? 'points' : 'price')
             if (change) bands.set(period.id, change)
         }
-        return { version: null, bands }
+        return { version: null, bands, incomplete }
     }
     return { version: delta(Number(from.fixed_price_chf || 0), Number(to.fixed_price_chf || 0), 'chf'), bands: none.bands }
 }
@@ -81,6 +116,7 @@ export function deltaSummary(
     series: TariffSeries, from: TariffVersion, to: TariffVersion, points: (diff: number) => string,
 ): string | null {
     const deltas = versionDeltas(series, from, to)
+    if (deltas.incomplete) return null
     const banded = series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy'
     const parts = banded ? bandsForDisplay(to.periods).map((period) => deltas.bands.get(period.id) ?? null) : [deltas.version]
     if (parts.every((part) => part === null)) return null

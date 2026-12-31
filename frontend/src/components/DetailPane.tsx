@@ -41,14 +41,30 @@ export function DetailPane({ title, subtitle, notice, onClose, tone, titleRef, c
 
     function revealBodyFocus({ currentTarget, target }: FocusEvent<HTMLElement>) {
         const header = headerRef.current
-        if (!header || header.contains(target) || !currentTarget.contains(target) ||
-            !currentTarget.closest('.detail-split[data-layout="narrow"]')) return
+        const split = currentTarget.closest('.detail-split')
+        if (!split || !header || header.contains(target) || !currentTarget.contains(target)) return
 
-        // Native focus scrolling can leave a control under the sticky heading.
+        // Both sticky bars can wrap. Native focus scrolling can leave a control behind either.
         requestAnimationFrame(() => {
             if (document.activeElement !== target) return
-            const overlap = header.getBoundingClientRect().bottom - target.getBoundingClientRect().top
-            if (overlap > 0) window.scrollBy({ top: -Math.ceil(overlap), behavior: 'instant' })
+            const wide = split.getAttribute('data-layout') === 'wide'
+            const footer = currentTarget.querySelector('.dialog-actions')
+            const sticky = footer && getComputedStyle(footer).position === 'sticky' ? footer : null
+            if (!sticky && wide) return
+            if (sticky && (sticky.contains(target) || !target.matches(':focus-visible'))) return
+            const ring = sticky ? 4 : 0
+            const top = header.getBoundingClientRect().bottom + ring
+            // On a short page the actions can still be partly below the viewport.
+            // Reserve their full height as they stick during the scroll.
+            const actions = sticky?.getBoundingClientRect()
+            const bottom = actions ? Math.min(actions.top, window.innerHeight - actions.height) - ring : Infinity
+            // A chip's checkbox has no size. Its label carries the focus ring.
+            const label = target instanceof HTMLInputElement ? target.labels?.[0] : target.closest('label')
+            const field = sticky && label?.getBoundingClientRect()
+            const rect = field && field.height <= bottom - top ? field : target.getBoundingClientRect()
+            const scroller = wide ? currentTarget : window
+            if (rect.top < top) scroller.scrollBy({ top: Math.floor(rect.top - top), behavior: 'instant' })
+            else if (rect.bottom > bottom) scroller.scrollBy({ top: Math.ceil(rect.bottom - bottom), behavior: 'instant' })
         })
     }
 

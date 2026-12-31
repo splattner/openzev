@@ -20,6 +20,6 @@ it.each(scenarios)('reports gaps and fallback bands: $name', ({ bands, samples }
         const uncovered = gaps.some(gap => gap.months.includes(month) && gap.weekdays.includes(weekday)
             && gap.start <= seconds && seconds < gap.end)
         expect(uncovered, sample.at).toBe(!sample.covered)
-        if (uncovered) expect(fallbacks.find(entry => entry.months.includes(month))?.band.id, sample.at).toBe(sample.band_id)
+        if (uncovered) expect(fallbacks.find(entry => entry.months.includes(month))?.band?.id, sample.at).toBe(sample.band_id)
     }
 })

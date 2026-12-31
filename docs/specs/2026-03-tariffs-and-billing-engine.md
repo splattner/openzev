@@ -255,6 +255,8 @@ and Italian **fascia tariffaria**. **Zeitband** names the specific `band` period
 Both masks are validated on write (`validate_weekday_list`, `validate_month_list`
 in `tariffs/models.py`): the engine parses them with a bare `int()`, so a stray
 value has to be refused at entry rather than discovered at invoice time.
+The editor reads Unicode decimal digits on both masks, just as the model
+does. For example, `０１`, `١` and `1` all select January.
 
 **Exactly one of `price_chf_per_kwh`/`percentage` is set**, enforced by a DB
 `CheckConstraint` (`tariffperiod_exactly_one_price`) in addition to
@@ -262,7 +264,7 @@ value has to be refused at entry rather than discovered at invoice time.
 
 **Ordering** is `["period_type", F("time_from").asc(nulls_first=True), "id"]`,
 so a tariff's bands read down the day. The null placement is stated rather than
-inherited: `time_from` is null for flat bands, SQLite and Postgres disagree on
+inherited: `time_from` is normally null for flat bands, SQLite and Postgres disagree on
 where nulls sort, and the engine's fallback reads `periods[0]` — that must be
 the same row on every database. `id` keeps the order total, which
 `testing/test_pagination_ordering.py` enforces for every model (its helper
@@ -316,9 +318,29 @@ on the spring day there is no 02:xx reading.
    in season at all, the tariff's first band overall. A tariff without
    a catch-all band prices exactly as before step 4 existed.
 
+**Flat bands.** The band editor offers months and hides times and weekdays.
+The list, pane, coverage notice, version form and printed recurrence ignore
+legacy times and weekdays. Both per-kWh and percentage bands follow this rule.
+New flat bands from the editor have null times and an empty weekday mask.
+`TariffPeriod.validate_flat_schedule` rejects a weekday subset, a single time
+or unequal endpoints on new or changed schedules (`period_type` error
+`flat_band_schedule`). Equal endpoints and explicit all-week masks remain
+compatible. The check runs in the standalone and inline admin forms and in
+the API, including `initial_periods` and supplied version/duplicate bands.
+
+Editing a saved flat band leaves unchanged legacy hours and days intact.
+The editor omits these fields on a flat-to-flat PATCH. When changing between
+flat and non-flat, the API clears any omitted hours and weekdays, keeping
+the months. Versions and duplicates may copy a schedule once per matching
+source band. Times must match exactly. Month and weekday masks compare as
+sets, with blank meaning all. Equivalent masks retain their stored spelling
+on PATCH and copy, including whitespace. Repeated matches consume the
+original masks in source order. Stored rows and archives are not rewritten,
+because clearing start times could change which band applies.
+
 Validation (`TariffPeriodSerializer._reject_ambiguous_catch_all`): a non-flat
 band takes **both times or neither** (a single time is a field error on the
-missing one; flat bands are left as they were), and **at most one catch-all may
+missing one), and **at most one catch-all may
 apply per month and weekday** — a second one sharing at least one month and one
 weekday with a sibling catch-all of the same tariff is rejected on `time_from`,
 naming the shared months. The catch-all checks run only in the API serializer.
@@ -442,6 +464,17 @@ and the typed validity) built on the field set shared with the band form
 (`lib/api/errors.ts`) and hands `saveBandErrors` to the form, which marks the
 rejected rows and shows the messages beside the named fields when a row is opened.
 
+While adding or editing a band, the other rows' Edit and Delete actions and
+both Add actions are absent until Keep or Cancel. Enter in an input keeps the
+band. The editor's unsaved changes participate in the pane's discard guard.
+Switching billing mode, dynamic source or premium pricing hides and disables
+the band section while preserving the open edit. Returning to static energy
+restores it. Create requires Keep or Cancel only while the editor is visible.
+In incompatible modes a warning explains that creating the tariff drops the drafts.
+Focus moves to the band type on open and back to the trigger on Keep or
+Cancel. It moves to Add price band after Delete or if the trigger disappears.
+Confirming Discard when starting another new tariff resets the entire form.
+
 The [OpenAPI snapshot](../../backend/openapi.yaml) covers tariff and band CRUD
 and `GET /api/v1/tariffs/tariffs/series/`. Tariff and band lists always include
 nullable `next` and `previous` links. The unpaginated series response nests
@@ -499,7 +532,7 @@ Consequences elsewhere:
 More than two distinct prices within one season are stored as unnamed bands —
 see §3.2c.
 
-**Tests (catch-all band, #1109).** `backend/tariffs/test_catch_all_band.py` (29):
+**Tests (catch-all band, #1109).** `backend/tariffs/test_catch_all_band.py` covers
 `is_catch_all`/`has_window`; HT Mon–Fri 07–21 plus a window-less NT pricing
 nights, weekends and weekday daytime, in either band order; `band` and `high`
 catch-alls; one catch-all per season; a catch-all of another season not
@@ -511,9 +544,10 @@ the seed-demo "Grid Energy HT/NT" tariff billing NT outside HT hours unchanged;
 field, two catch-alls sharing month and weekday rejected, disjoint seasons or
 weekdays accepted, the catch-all editable, clearing a window into a second
 catch-all rejected); and the "all other hours" label/recurrence in de and en,
-all languages carrying `tariff_other_hours`, and an unlabelled `band` named once.
-Frontend: `frontend/tests/tariff-band-coverage.test.ts` (20) covers catch-all
-coverage, weekday-restricted catch-alls and catch-all overlaps;
+all languages carrying `tariff_other_hours`, an unlabelled `band` named once,
+and legacy flat labels retaining only their season.
+Frontend: `frontend/tests/tariff-band-coverage.test.ts` covers catch-all
+coverage, weekday restrictions, overlaps and unresolved fallback order before saving;
 `frontend/tests/tariff-rate-lines.test.ts` covers "all other hours" in the
 rate lines.
 
@@ -527,7 +561,9 @@ start-time order; an uncovered hour billing at the day's first band; band naming
 by label, by window, and the named types keeping their own; the flat-beside-timed
 refusal in both directions, allowed across seasons, several timed bands together,
 and editing a band not colliding with itself; a new version carrying band labels.
-`backend/tariffs/test_flat_timed_validation.py` (12) covers the model and admin.
+`backend/tariffs/test_flat_timed_validation.py` covers the model and admin.
+`test_error_codes.py` checks the flat schedule error on direct and nested writes,
+explicit full days and weeks, legacy PATCH ordering and switching types.
 `backend/invoices/test_contract_context.py::ContractPdfSeasonalTariffTests`
 covers a three-band contract printing every band.
 `backend/tariffs/test_midnight_bands.py` (8, #837): `in_window` for ordinary,
@@ -563,6 +599,9 @@ ties), `tariff-draft-bands.test.ts` (errors and actions follow their draft),
 `tariff-overview-list.test.ts` (price-change form) and
 `import-warning-modals.test.ts` (import preview).
 `tariff-price-history.test.ts` checks that the grid reference keeps the API order.
+`tariff-price-delta.test.ts` covers overlapping seasons and incomplete comparisons.
+The draft and feed-in form tests cover Keep, Cancel, keyboard focus,
+sibling actions and switching pricing.
 
 ### 3.2a Importing bands from a grid operator's publication
 
@@ -2204,6 +2243,7 @@ community energy to a single participant.
 | New version closes the predecessor the day before and leaves no gap | §3.1.1 |
 | New version copies HT/NT bands including times; can set new prices in one call; fixed-fee amount overridable | §6.1a |
 | New version and duplicate preserve `split_key` (`weight` and `equal`) | §3.1.1 |
+| New version and duplicate preserve legacy flat schedules, restore repeated masks in source order and roll back on new restrictions | §3.2 |
 | Mid-chain insert is capped against its successor | §3.1.1 |
 | Duplicate starts a separate series without touching the source; refuses a blank or identical name | §6.1a |
 | Rename renames every version; refuses a name already in use; identical name is a no-op | §6.1a |

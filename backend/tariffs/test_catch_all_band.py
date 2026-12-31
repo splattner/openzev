@@ -275,6 +275,12 @@ class CatchAllValidationTests(TestCase):
 
 
 class CatchAllLabelTests(SimpleTestCase):
+    def test_legacy_flat_hours_are_absent_from_printed_schedules_but_the_season_remains(self):
+        band = TariffPeriod(period_type=PeriodType.FLAT, months=WINTER, weekdays="0", time_from=time(7), time_to=time(8))
+        for tr in CONTRACT_TRANSLATIONS.values():
+            self.assertEqual(band_recurrence(band, tr), "")
+            self.assertIn(tr["tariff_months_short"][9], band_description(band, tr))
+
     def test_every_language_has_the_other_hours_text(self):
         for lang, tr in CONTRACT_TRANSLATIONS.items():
             self.assertIn("tariff_other_hours", tr, lang)

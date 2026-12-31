@@ -235,10 +235,19 @@ export const tariffPeriodFormSchema = z
   .object({ tariff: z.string().trim().min(1), ...bandShape })
   .superRefine(refineBand)
 
+const unrestricted = { time_from: '', time_to: '', weekdays: '' }
+
+/** Preview and submission must ignore fields hidden by a temporary switch to flat. */
+export function bandSchedule(values: Pick<TariffPeriodFormValues, 'period_type' | 'time_from' | 'time_to' | 'weekdays' | 'months'>) {
+  const { time_from, time_to, weekdays } = values.period_type === 'flat' ? unrestricted : values
+  return { time_from: time_from || null, time_to: time_to || null, weekdays, months: values.months }
+}
+
 /** The same band, drafted before its tariff exists: there is no tariff to name yet. */
 export const tariffBandDraftSchema = z
   .object({ tariff: z.string(), ...bandShape })
   .superRefine(refineBand)
+  .transform(band => band.period_type === 'flat' ? { ...band, ...unrestricted } : band)
 
 export const defaultTariffFormValues: TariffFormValues = {
   name: '',
@@ -373,9 +382,10 @@ export function mapTariffPeriodToFormValues(
     label: period.label ?? '',
     price_chf_per_kwh: period.price_chf_per_kwh != null ? String(period.price_chf_per_kwh) : '',
     percentage: period.percentage != null ? String(period.percentage) : '',
-    time_from: period.time_from || '',
-    time_to: period.time_to || '',
-    weekdays: period.weekdays || '',
+    // A legacy flat band's unused fields must not become active on a type change.
+    ...(period.period_type === 'flat' ? unrestricted : {
+      time_from: period.time_from || '', time_to: period.time_to || '', weekdays: period.weekdays || '',
+    }),
     months: period.months || '',
   }
 }
@@ -390,13 +400,17 @@ export function mapBandDraftToInput(values: TariffPeriodFormValues): InitialTari
     label: values.period_type === 'band' ? values.label : '',
     price_chf_per_kwh: isPercentage ? null : values.price_chf_per_kwh,
     percentage: isPercentage ? values.percentage : null,
-    time_from: values.time_from || null,
-    time_to: values.time_to || null,
-    weekdays: values.weekdays,
-    months: values.months,
+    ...bandSchedule(values),
   }
 }
 
-export function mapTariffPeriodFormValuesToInput(values: TariffPeriodFormValues): TariffPeriodInput {
-  return { tariff: values.tariff, ...mapBandDraftToInput(values) }
+export function mapTariffPeriodFormValuesToInput(values: TariffPeriodFormValues, initial?: TariffPeriod): TariffPeriodInput {
+  const input = mapBandDraftToInput(values)
+  if (initial?.period_type === 'flat' && values.period_type === 'flat') {
+    // Omit the unchanged legacy fields on PATCH.
+    delete input.time_from
+    delete input.time_to
+    delete input.weekdays
+  }
+  return { tariff: values.tariff, ...input }
 }

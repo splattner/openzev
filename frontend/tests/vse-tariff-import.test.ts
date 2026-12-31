@@ -49,7 +49,7 @@ function candidate(overrides: Partial<VseTariffCandidate> = {}): VseTariffCandid
         warnings: [],
         warning_diagnostics: [],
         recommended: true,
-        effective_valid_to: '2027-12-31',
+        effective_valid_to: overrides.valid_to === undefined ? '2027-12-31' : overrides.valid_to,
         ...overrides,
     }
 }
@@ -257,6 +257,24 @@ describe('filtering a document by year', () => {
 
     it('keeps only the candidates valid in the chosen year', () => {
         expect([current, next].filter((c) => isValidInYear(c, 2027))).toEqual([next])
+    })
+
+    it.each(['2027-12-31', null])('uses the planned cap for a version published through %s', valid_to => {
+        const capped = { ...current, status: 'new_version' as const, valid_to, effective_valid_to: '2026-12-31' }
+        expect(candidateYears([capped])).toEqual([2026])
+        expect(isValidInYear(capped, 2026)).toBe(true)
+        expect(isValidInYear(capped, null)).toBe(true)
+        const visible = [capped, next].filter(row => isValidInYear(row, 2027))
+        expect(visible).toEqual([next])
+        expect([...recommendedKeys(visible)]).toEqual([next.key])
+    })
+
+    it.each(['duplicate', 'conflict', 'unsupported'] as const)('shows %s in its published years without selecting it', status => {
+        const row = { ...current, status, effective_valid_to: null }
+        expect(candidateYears([row])).toEqual([2026])
+        expect(isValidInYear(row, 2026)).toBe(true)
+        expect(isValidInYear(row, 2027)).toBe(false)
+        expect(recommendedKeys([row]).size).toBe(0)
     })
 
     it('keeps an open-ended candidate in every year from its start', () => {

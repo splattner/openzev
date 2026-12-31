@@ -70,6 +70,7 @@ export function TariffBandCoverage({ bands, validity, showCovered = false, onAdd
                 {/* The offer stays outside the live region, which is read as plain text. */}
                 <div role="status">
                     {fallbacks.map(({ band, months }, index) => {
+                        if (!band) return <p key={index}>{t('pages.tariffs.coverage.pendingFallback', { schedule: describe(months) })}</p>
                         const name = bandName(band, t(`pages.tariffs.periodTypes.${band.period_type}` as Parameters<typeof t>[0]))
                         const window = bandWindow(band)
                         return (

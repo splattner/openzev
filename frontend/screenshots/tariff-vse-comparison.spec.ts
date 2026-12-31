@@ -18,6 +18,8 @@ test('the ElCom warning follows the standard selection without changing the impo
     elcom_references: [{ year: 2027, category: 'H4', annual_kwh: 4500,
       reference_rp_per_kwh: '28.617', aidfee_rp_per_kwh: '2.300', charge_rp_per_kwh: '1.500' }],
     candidates: [
+      { ...grid, key: 'capped', name: 'Earlier price', series_name: 'Earlier price', status: 'new_version',
+        valid_from: '2026-01-01', effective_valid_to: '2026-12-31' },
       rate('energy', 'Electricity', 'energy', '0.11800'), grid,
       { ...grid, key: 'fee', name: 'Base fee', series_name: 'Base fee', billing_mode: 'shared_monthly_fee',
         energy_type: null, fixed_price_chf: '7.00', periods: [] },
@@ -31,6 +33,11 @@ test('the ElCom warning follows the standard selection without changing the impo
   const modal = page.getByRole('dialog')
   await modal.locator('input[type="url"]').fill(url)
   await modal.getByRole('button', { name: 'Read document' }).click()
+  const earlier = modal.getByRole('checkbox', { name: 'Earlier price' })
+  await expect(earlier).toBeChecked()
+  await modal.getByRole('combobox', { name: 'Filter by year' }).selectOption('2027')
+  await expect(earlier).toHaveCount(0)
+  await expect(modal.getByRole('button', { name: 'Import 3 tariffs' })).toBeEnabled()
   const warning = modal.getByText(/federal grid surcharge/)
   await expect(modal).toContainText('24.817 Rp./kWh')
   await expect(modal).toContainText('28.617 Rp./kWh')

@@ -1,5 +1,5 @@
 import type { ElcomReference, VseTariffCandidate } from '../../types/api'
-import { isSelectable, isValidInYear } from './vseImportSelection'
+import { candidateEnd, isSelectable, isValidInYear } from './vseImportSelection'
 
 // Work in thousandths of a Rappen, rounding the annual fee contribution once.
 const TOLERANCE = 100 // 0.100 Rp./kWh
@@ -18,8 +18,8 @@ export function compareVseSelection(
 
     for (const row of candidates) {
         if (row.category === 'metering' || (row.energy_type && row.energy_type !== 'grid')) continue
-        const until = row.effective_valid_to ?? row.valid_to
-        if (!isValidInYear(row, reference.year) || (until && until < start)) continue
+        if (!isValidInYear(row, reference.year)) continue
+        const until = candidateEnd(row)
 
         const regional = row.category === 'levies'
         const rate = row.billing_mode === 'energy'

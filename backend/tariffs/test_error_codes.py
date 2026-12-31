@@ -145,6 +145,73 @@ def test_shared_months_contract(world):
     assert not TariffPeriod.objects.filter(tariff__zev=zev).exists()
 
 
+@pytest.mark.parametrize("restriction", [
+    {"weekdays": "0,1"},
+    {"time_from": "07:00"},
+    {"time_from": "07:00", "time_to": "20:00"},
+])
+def test_flat_band_schedule_contract(world, restriction):
+    client, zev, payload = world
+    band = {"price_chf_per_kwh": "0.20", "months": "1,2", **restriction}
+    response = client.post(BASE + "tariffs/", {**payload, "initial_periods": [band]}, format="json")
+    assert errors(response) == [CONTRACT["flat_band_schedule"]]
+    assert not Tariff.objects.filter(zev=zev).exists()
+
+    tariff = factories.TariffFactory(zev=zev)
+    response = client.post(BASE + "periods/", {**band, "period_type": "flat", "tariff": str(tariff.pk)}, format="json")
+    error, = errors(response)
+    assert error["path"] == ["period_type"]
+    assert error["code"] == "flat_band_schedule"
+    assert not tariff.periods.exists()
+
+
+@pytest.mark.parametrize("time,days", [("00:00", "0,1,2,3,4,5,6"), ("07:00", "6,5,4,3,2,1,0,0")])
+def test_flat_band_accepts_explicit_full_days_and_weeks(world, time, days):
+    client, zev, _ = world
+    tariff = factories.TariffFactory(zev=zev)
+    response = client.post(BASE + "periods/", {
+        "tariff": str(tariff.pk), "period_type": "flat", "price_chf_per_kwh": "0.20",
+        "months": "1,2", "weekdays": days, "time_from": time, "time_to": time,
+    }, format="json")
+    assert response.status_code == 201, response.data
+    assert response.data["months"] == "1,2"
+
+
+def test_flat_band_legacy_patch_preserves_order_and_equivalent_masks(world):
+    client, zev, _ = world
+    tariff = factories.TariffFactory(zev=zev)
+    for start in ("06:00", "09:00"):
+        period = factories.TariffPeriodFactory(
+            tariff=tariff, period_type="flat", time_from=start, time_to="20:00", weekdays=" 0 ", months=" 1,2 ",
+        )
+    url = BASE + f"periods/{period.pk}/"
+    for payload in (
+        {"price_chf_per_kwh": "0.45"},
+        {"time_from": "09:00", "time_to": "20:00", "weekdays": "00", "months": "2,1"},
+    ):
+        response = client.patch(url, payload, format="json")
+        assert response.status_code == 200, response.data
+        assert response.data["time_from"] == "09:00:00"
+        assert response.data["weekdays"] == " 0 "
+        assert response.data["months"] == " 1,2 "
+        assert tariff.periods.first().pk != period.pk
+    assert errors(client.patch(url, {"weekdays": "1"}, format="json"))[0]["code"] == "flat_band_schedule"
+
+
+def test_changing_a_flat_band_to_low_does_not_activate_legacy_restrictions(world):
+    client, zev, _ = world
+    period = factories.TariffPeriodFactory(
+        tariff=factories.TariffFactory(zev=zev), period_type="flat",
+        time_from="09:00", time_to="20:00", weekdays="0", months="1,2",
+    )
+    url = BASE + f"periods/{period.pk}/"
+    response = client.patch(url, {"period_type": "low"}, format="json")
+    assert response.status_code == 200, response.data
+    assert response.data["months"] == "1,2"
+    assert response.data["time_from"] is None and response.data["time_to"] is None
+    assert response.data["weekdays"] == ""
+
+
 def test_period_patch_flat_timed_conflict(world):
     client, zev, _ = world
     tariff = factories.TariffFactory(zev=zev)
@@ -165,6 +232,8 @@ def test_period_patch_flat_timed_conflict(world):
     response = client.patch(url, {"period_type": "flat"}, format="json")
     assert response.status_code == 200, response.data
     assert response.data["period_type"] == "flat"
+    assert response.data["time_from"] is None and response.data["time_to"] is None
+    assert response.data["months"] == "7"
 
 
 @pytest.mark.parametrize(

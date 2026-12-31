@@ -4,10 +4,28 @@ from django.db import transaction
 from django.forms import BaseInlineFormSet, ModelForm
 
 from .dynamic.models import DynamicPricePoint, DynamicTariffSource
-from .models import Tariff, TariffPeriod
+from .models import PeriodType, Tariff, TariffPeriod
 
 
-class TariffPeriodInlineForm(ModelForm):
+class TariffPeriodForm(ModelForm):
+    def _post_clean(self):
+        # Compare to the stored schedule before Django applies the form values.
+        # Prefilled initial data on an add form is not a stored schedule.
+        original = None
+        if not self.instance._state.adding and self.instance.period_type == PeriodType.FLAT:
+            _, original = self.instance.flat_schedule_key()
+        super()._post_clean()
+        if self.errors or self.instance.period_type != PeriodType.FLAT:
+            return
+        _, schedule = self.instance.flat_schedule_key()
+        if schedule != original:
+            try:
+                self.instance.validate_flat_schedule()
+            except ValidationError as exc:
+                self.add_error(None, exc)
+
+
+class TariffPeriodInlineForm(TariffPeriodForm):
     def _post_clean(self):
         # Django validates each inline before the full submitted set is available.
         self.instance._defer_flat_timed_validation = True
@@ -62,6 +80,7 @@ class TariffAdmin(admin.ModelAdmin):
 
 @admin.register(TariffPeriod)
 class TariffPeriodAdmin(admin.ModelAdmin):
+    form = TariffPeriodForm
     list_display = ("tariff", "period_type", "price_chf_per_kwh", "time_from", "time_to")
 
 

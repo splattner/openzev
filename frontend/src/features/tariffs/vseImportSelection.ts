@@ -32,6 +32,11 @@ function yearOf(date: string): number {
     return Number(date.slice(0, 4))
 }
 
+/** A later version can cap an import. Rows the planner cannot apply have only the published dates. */
+export function candidateEnd(candidate: VseTariffCandidate): string | null {
+    return candidate.effective_valid_to ?? candidate.valid_to
+}
+
 /**
  * The calendar years a document's candidates are valid in, ascending.
  *
@@ -43,7 +48,8 @@ export function candidateYears(candidates: VseTariffCandidate[]): number[] {
     const years = new Set<number>()
     for (const candidate of candidates) {
         const from = yearOf(candidate.valid_from)
-        const to = candidate.valid_to ? yearOf(candidate.valid_to) : from
+        const end = candidateEnd(candidate)
+        const to = end ? yearOf(end) : from
         for (let year = from; year <= to; year += 1) years.add(year)
     }
     return [...years].sort((a, b) => a - b)
@@ -53,7 +59,8 @@ export function candidateYears(candidates: VseTariffCandidate[]): number[] {
 export function isValidInYear(candidate: VseTariffCandidate, year: number | null): boolean {
     if (year === null) return true
     if (yearOf(candidate.valid_from) > year) return false
-    return !candidate.valid_to || yearOf(candidate.valid_to) >= year
+    const end = candidateEnd(candidate)
+    return !end || yearOf(end) >= year
 }
 
 /**
