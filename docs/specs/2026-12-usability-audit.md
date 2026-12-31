@@ -165,13 +165,13 @@ an explanation. Aliases share the destination's entry.
 | Dynamic prices | 1, 8, 12. One heading and one creation action. Retain filter recovery and distinguish clearing prices from deleting a source (5). |
 | Tokens & keys | 1, 8. Hide counts and filters until results exist. Keep active filters and **Clear filters** on a miss. Owners create credentials in their own account. |
 | Audit, PDF templates, email templates | 3, 9. Fold long payloads and variable references. Preserve executable placeholder names. |
-| Regional settings, features, OAuth | 9. Preserve literal formats, configuration keys and callback URLs for copying. Six English feature descriptions remain on main. See the recheck below. |
+| Regional settings, features, OAuth | 9. Translate feature descriptions and preserve literal formats, configuration keys and callback URLs for copying. |
 | Security, VAT and backups | 5, 12. Name policy changes, destination tests and backup runs. Effective dates distinguish identical rates. Repeat destructive targets for confirmation. |
 
-Draft [#1584](https://github.com/splattner/openzev/pull/1584) still supplied
-the six mappings on 2026-12-30. After integration, check all eight descriptions
-on `/admin/system-settings?tab=features` as an administrator in each enabled
-locale at 1440 and 400 px.
+On 2026-12-31 the administrator view at `/admin/system-settings?tab=features`
+showed all eight descriptions in English, German, French and Italian at
+1440 and 400 px. The stacked rows kept the switches and descriptions in
+view without horizontal scrolling, including French at 320 px.
 
 ## 7. Shared behaviour
 
