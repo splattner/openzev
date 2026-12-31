@@ -7,8 +7,10 @@ ADR 0020 for why a user-verified passkey replaces the password.
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from drf_spectacular.utils import inline_serializer
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -17,8 +19,10 @@ from audit.services import record_audit_event
 
 from . import mfa, notifications, passkeys
 from .jwt_utils import is_participant_link_session
-from .sign_in import SignInMethod, complete_sign_in
+from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .models import User, WebAuthnCredential
+from .permissions import SignInCsrf
+from .schema import RequiredJsonBody, sign_in_schema
 from .session_revocation import lock_current_session
 from .serializers import WebAuthnCredentialSerializer
 from .throttling import AuthPasskeyThrottle
@@ -179,32 +183,31 @@ class PasskeyAuthenticateBeginView(APIView):
     """POST /passkeys/authenticate/begin/ — ``{email?}``. Options for
     ``navigator.credentials.get()`` with ``userVerification: "required"``."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthPasskeyThrottle]
+    schema = RequiredJsonBody()
 
+    @sign_in_schema(request=inline_serializer("PasskeyBeginRequest", fields={"email": serializers.CharField(required=False)}))
     def post(self, request, *args, **kwargs):
-        if not isinstance(request.data, dict):
-            return Response({"detail": "Expected an object."}, status=status.HTTP_400_BAD_REQUEST)
+        data = sign_in_payload(request)
         try:
-            email = serializers.EmailField().run_validation(request.data.get("email"))
+            email = serializers.EmailField().run_validation(data.get("email"))
         except serializers.ValidationError:
             email = ""  # Only a hint; ignore a malformed address.
         return Response(passkeys.begin_authentication(email))
 
 
 class PasskeyAuthenticateCompleteView(APIView):
-    """POST /passkeys/authenticate/complete/ — ``{credential}`` → session.
+    """Verify the passkey assertion and start a session (ADR 0020)."""
 
-    **No password is involved** (ADR 0020). ``AllowAny`` by necessity: the
-    caller is not authenticated yet, and the verified assertion is what
-    authenticates them.
-    """
-
-    permission_classes = [AllowAny]
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthPasskeyThrottle]
 
+    @sign_in_schema(request=inline_serializer("PasskeyCompleteRequest", fields={"credential": serializers.DictField()}))
     def post(self, request, *args, **kwargs):
-        credential = request.data.get("credential") if isinstance(request.data, dict) else None
+        credential = sign_in_payload(request).get("credential")
         if not isinstance(credential, dict):
             return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
 

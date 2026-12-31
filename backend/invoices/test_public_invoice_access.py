@@ -800,7 +800,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
         self.assertTrue(user.must_change_password)
 
         link = magic_links.issue(user)
-        self.assertEqual(self.client.post(self.CONSUME_URL, {"token": link.token}).status_code, 200)
+        self.assertEqual(self.client.post(self.CONSUME_URL, {"token": link.token}, format="json").status_code, 200)
         user.refresh_from_db()
         self.assertFalse(user.has_usable_password())
         self.assertFalse(user.must_change_password)

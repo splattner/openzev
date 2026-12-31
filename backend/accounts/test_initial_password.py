@@ -12,7 +12,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from analytics.testing import enable_tokens
 from audit.models import AuditEvent
-from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.helpers import authenticate, bind_oauth_exchange, create_managed_zev, make_user
 from testing.migrations import MigrationTestCase
 from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey, sign_in_with
 from zev.models import Zev
@@ -45,7 +45,7 @@ class InitialPasswordTests(TestCase):
         self.client = APIClient()
 
     def login(self):
-        return self.client.post(AUTH + "token/", {"email": self.user.email, "password": TEMPORARY})
+        return self.client.post(AUTH + "token/", {"email": self.user.email, "password": TEMPORARY}, format="json")
 
     def test_password_spaces_survive_setup_login_change_and_recovery(self):
         password = f" {CHOSEN} "
@@ -54,7 +54,7 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(self.client.post(AUTH + "logout/").status_code, 200)
 
         def login_with(value):
-            return self.client.post(AUTH + "token/", {"email": self.user.email, "password": value})
+            return self.client.post(AUTH + "token/", {"email": self.user.email, "password": value}, format="json")
 
         self.assertEqual(login_with(CHOSEN).status_code, 401)
         self.assertEqual(login_with(password).status_code, 200)
@@ -186,9 +186,9 @@ class InitialPasswordTests(TestCase):
         data = {"mfa_token": challenge.data["mfa_token"], "code": "123456"}
         with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)) as verify:
             with patch("django.utils.timezone.now", return_value=self.user.temporary_password_expires_at):
-                self.assertEqual(self.client.post(AUTH + "token/mfa/", data).status_code, 400)
+                self.assertEqual(self.client.post(AUTH + "token/mfa/", data, format="json").status_code, 400)
             verify.assert_not_called()
-            self.assertEqual(self.client.post(AUTH + "token/mfa/", data).status_code, 200)
+            self.assertEqual(self.client.post(AUTH + "token/mfa/", data, format="json").status_code, 200)
         self.assertEqual(self.client.get(ZEVS).status_code, 403)
         AppSettings.load()
         AppSettings.objects.update(mfa_required=True, mfa_grace_period_days=0)
@@ -203,7 +203,7 @@ class InitialPasswordTests(TestCase):
             )
             token = EmailVerificationToken.objects.create(user=user, token=purpose.value, purpose=purpose)
             client = APIClient()
-            response = client.post(AUTH + "verify-email/", {"token": token.token})
+            response = client.post(AUTH + "verify-email/", {"token": token.token}, format="json")
             self.assertEqual(response.data["purpose"], purpose)
             self.assertTrue(client.get(ME).data["must_change_password"])
             self.assertEqual(client.post(ZEVS + "self-setup/").status_code, 403)
@@ -214,9 +214,9 @@ class InitialPasswordTests(TestCase):
     def test_participant_sign_in_retires_pending_sessions_and_preserves_reuse_guard(self):
         user = User.objects.create_user(username="participant", password=TEMPORARY, must_change_password=True)
         old = APIClient()
-        self.assertEqual(old.post(AUTH + "token/", {"username": user.username, "password": TEMPORARY}).status_code, 200)
+        self.assertEqual(old.post(AUTH + "token/", {"username": user.username, "password": TEMPORARY}, format="json").status_code, 200)
         link = magic_links.issue(user)
-        self.assertEqual(self.client.post("/api/v1/public/magic-link/consume/", {"token": link.token}).status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/public/magic-link/consume/", {"token": link.token}, format="json").status_code, 200)
         self.assertEqual(old.get(ME).status_code, 401)
         self.assertEqual(old.post(REFRESH).status_code, 401)
         me = self.client.get(ME)
@@ -244,7 +244,7 @@ class InitialPasswordTests(TestCase):
             user=user, token="returning", purpose=EmailVerificationToken.Purpose.INVITATION,
         )
         with patch("accounts.mfa.requires_challenge", return_value=True):
-            response = self.client.post(AUTH + "verify-email/", {"token": token.token})
+            response = self.client.post(AUTH + "verify-email/", {"token": token.token}, format="json")
         self.assertTrue(response.data["mfa_required"])
         self.assertEqual(old.post(SET, {"new_password": CHOSEN}).status_code, 401)
         self.assertEqual(self.client.get(ME).status_code, 401)
@@ -326,7 +326,8 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(sign_in_with(browser, key).status_code, 200)
         self.assertEqual(browser.get(ZEVS).status_code, 403)
         other = APIClient()
-        self.assertEqual(other.post(AUTH + "oauth/token-exchange/", {"code": oauth.code}).status_code, 200)
+        bind_oauth_exchange(other, oauth.code)
+        self.assertEqual(other.post(AUTH + "oauth/token-exchange/", {"code": oauth.code}, format="json").status_code, 200)
         self.assertEqual(other.get(ZEVS).status_code, 403)
         self.assertEqual(other.post(SET, {"new_password": CHOSEN}).status_code, 200)
         self.assertEqual(browser.get(ME).status_code, 401)

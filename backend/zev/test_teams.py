@@ -433,7 +433,7 @@ class TeamTests(TestCase):
         self.assertNotEqual(old.pk, token.pk)
         issued = delivered_token(token)
         self.assertIn(f"/verify-email#token={issued}", mail.outbox[-1].body)
-        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": issued})
+        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": issued}, format="json")
         self.assertEqual(accepted.status_code, 200, accepted.content)
         self.assertTrue(access.can_manage(user, self.zev))
         self.assertEqual(self.lead_api.delete(url).status_code, 204)

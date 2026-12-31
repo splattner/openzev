@@ -288,6 +288,19 @@ class ProductionConfigurationCheckTests(SimpleTestCase):
         errors = production_configuration_configured(None)
         self.assertIn("accounts.E005", [error.id for error in errors])
 
+    @override_settings(DEBUG=False, FRONTEND_URL="https://zev.example.ch")
+    def test_warns_on_mismatched_frontend_csrf_origin_without_changing_trust(self):
+        for origin in ("https://zev.example.ch/", " https://zev.example.ch", "https://other.example.ch"):
+            with self.subTest(origin=origin), override_settings(CSRF_TRUSTED_ORIGINS=[origin]):
+                issues = production_configuration_configured(None)
+                self.assertIn("accounts.W003", [issue.id for issue in issues])
+        for origin in ("https://zev.example.ch", "https://*.example.ch"):
+            with self.subTest(origin=origin), override_settings(
+                FRONTEND_URL="https://ZEV.Example.ch:443/", CSRF_TRUSTED_ORIGINS=[origin],
+            ):
+                issues = production_configuration_configured(None)
+                self.assertNotIn("accounts.W003", [issue.id for issue in issues])
+
     @override_settings(DEBUG=False, EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
     def test_errors_on_console_email_backend(self):
         errors = production_configuration_configured(None)

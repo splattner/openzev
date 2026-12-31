@@ -17,6 +17,7 @@ test('a verified signup can reset by email, sign in and create a ZEV after a pro
     const path = new URL(request.url()).pathname.slice('/api/v1'.length)
     if (request.method() === 'POST') writes.push(path)
     switch (path) {
+      case '/auth/csrf/': return route.fulfill({ json: { csrfToken: 'masked' } })
       case '/auth/me/':
         if (created) return route.fallback()
         if (signedIn) return route.fulfill({ json: {

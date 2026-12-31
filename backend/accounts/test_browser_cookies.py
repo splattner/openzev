@@ -29,7 +29,12 @@ class BrowserCookieTests(TestCase):
         self.client.credentials(HTTP_ORIGIN="https://testserver")
 
     def login(self):
-        response = self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, secure=True)
+        bootstrap = self.client.get("/api/v1/auth/csrf/", secure=True)
+        self.assert_host_cookie(bootstrap.cookies[CSRF])
+        response = self.client.post(
+            TOKEN, {"username": self.admin.username, "password": "pass1234"},
+            format="json", secure=True, HTTP_X_CSRFTOKEN=bootstrap.data["csrfToken"],
+        )
         self.assertEqual(response.status_code, 200)
         self.client.credentials(HTTP_ORIGIN="https://testserver", HTTP_X_CSRFTOKEN=response.cookies[CSRF].value)
         return response

@@ -1,9 +1,10 @@
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers, status
-from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes, throttle_classes
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
-from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
+from rest_framework.exceptions import AuthenticationFailed, ParseError, PermissionDenied, ValidationError
 from rest_framework.views import APIView
 import hashlib
 import logging
@@ -12,6 +13,8 @@ import pyotp
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.middleware.csrf import get_token
+from django.views.decorators.vary import vary_on_cookie
 from redis.exceptions import RedisError
 from django.db.models import Prefetch, Q
 from django.utils.text import slugify
@@ -72,8 +75,9 @@ from .cookies import (
     retire_legacy_jwts,
     set_auth_cookies,
 )
-from .permissions import IsAdmin
-from .sign_in import SignInMethod, complete_sign_in
+from .permissions import IsAdmin, SignInCsrf
+from .schema import sign_in_schema
+from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
@@ -86,24 +90,45 @@ from invoices.email_context import build_verification_email_context
 logger = logging.getLogger(__name__)
 
 
+@extend_schema(responses={200: inline_serializer("CsrfToken", fields={"csrfToken": serializers.CharField()})})
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@vary_on_cookie
+def csrf_token(request):
+    """Return a masked CSRF token."""
+    # CsrfViewMiddleware has already validated the cookie or marked a
+    # malformed cookie for replacement. Do not refresh an existing cookie
+    # here. A delayed response could undo another tab's sign-in rotation.
+    reuse = "CSRF_COOKIE" in request.META and not request.META.get("CSRF_COOKIE_NEEDS_UPDATE")
+    token = get_token(request)
+    if reuse:
+        request.META["CSRF_COOKIE_NEEDS_UPDATE"] = False
+    return Response({"csrfToken": token})
+
 
 class CustomTokenObtainPairView(TokenViewBase):
     """JWT login — sets httpOnly cookies and returns a minimal JSON body."""
     serializer_class = CustomTokenObtainPairSerializer
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthLoginThrottle]
 
-    @extend_schema(responses={
+    @sign_in_schema(responses={
         200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
     })
     def post(self, request, *args, **kwargs):
+        # Let malformed JSON fail without writing a login_failed audit row.
+        _ = request.data
         # The serializer verifies the password without minting any tokens.
-        serializer = self.get_serializer(data=request.data)
+        serializer = None
         try:
+            serializer = self.get_serializer(data=sign_in_payload(request))
             serializer.is_valid(raise_exception=True)
         except TokenError as exc:
             self._record_login_failed(request, serializer)
             raise InvalidToken(exc.args[0]) from exc
-        except (AuthenticationFailed, ValidationError):
+        except (AuthenticationFailed, ParseError, ValidationError):
             self._record_login_failed(request, serializer)
             raise
 
@@ -113,7 +138,7 @@ class CustomTokenObtainPairView(TokenViewBase):
         )
 
     def _record_login_failed(self, request, serializer):
-        identifier = serializer.attempted_identifier
+        identifier = serializer.attempted_identifier if serializer is not None else None
         if identifier is None:
             # Field errors skip validate(). Never log structured input.
             data = request.data if isinstance(request.data, dict) else {}
@@ -129,17 +154,18 @@ class CustomTokenObtainPairView(TokenViewBase):
             target_display=identifier,
             summary=f"Password login failed for {identifier or '(no identifier supplied)'}.",
             status=AuditEventStatus.FAILED,
-            metadata={"reason": "password_throttled"} if serializer.password_throttled else None,
+            metadata={"reason": "password_throttled"} if serializer is not None and serializer.password_throttled else None,
         )
 
 
 class TokenMfaView(APIView):
     """Exchange a first-factor challenge and TOTP/recovery code for a session."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthMfaThrottle]
 
-    @extend_schema(
+    @sign_in_schema(
         request=inline_serializer("MfaChallengeRequest", fields={
             "mfa_token": serializers.CharField(), "code": serializers.CharField(),
         }),
@@ -147,10 +173,9 @@ class TokenMfaView(APIView):
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
-        if not isinstance(request.data, dict):
-            return Response({"detail": "Expected an object."}, status=status.HTTP_400_BAD_REQUEST)
-        mfa_token = str(request.data.get("mfa_token") or "")
-        code = str(request.data.get("code") or "")
+        data = sign_in_payload(request)
+        mfa_token = str(data.get("mfa_token") or "")
+        code = str(data.get("code") or "")
 
         try:
             challenge = mfa.resolve_challenge(mfa_token, lock=True)
@@ -1008,8 +1033,10 @@ def register(request):
     return response
 
 
+@sign_in_schema(request=inline_serializer("VerifyEmailRequest", fields={"token": serializers.CharField()}))
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([SignInCsrf])
+@parser_classes([JSONParser])
 @throttle_classes([AuthVerifyThrottle])
 def verify_email(request):
     """Consume a one-time verification token and return JWT tokens to auto-login the user.

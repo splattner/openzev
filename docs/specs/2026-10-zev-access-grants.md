@@ -701,8 +701,9 @@ Triggered by a grant create requiring an invitation (§7.1):
 
 `POST /auth/verify-email/` consumes the invitation, activates the account and
 sets `independent_login_required=True` before issuing a session. Its response
-includes `purpose` (also for MFA challenges); `VerifyEmailPage` asks for a
-password and skips self-setup for invitations. The flag persists after access
+includes `purpose` (also for MFA challenges). `VerifyEmailPage` completes
+any MFA challenge before asking for a password and skips self-setup for
+invitations. The flag persists after access
 revocation; cancelling an unprotected account's unaccepted grant deletes it even
 after its start date.
 Cancellation and resend lock the user first and reload the grant before acting.

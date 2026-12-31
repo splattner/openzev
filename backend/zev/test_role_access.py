@@ -124,7 +124,7 @@ class RoleAccessTests(TestCase):
         self.assertEqual(admin.post("/api/v1/zev/party-roles/", payload, format="json").status_code, 201)
         token = account.email_verification_tokens.get(purpose=EmailVerificationToken.Purpose.INVITATION)
         fresh = APIClient()
-        self.assertEqual(fresh.post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}).status_code, 200)
+        self.assertEqual(fresh.post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json").status_code, 200)
         self.assertEqual(fresh.post(
             "/api/v1/auth/me/set-initial-password/", {"new_password": "IndependentPassword42!"},
         ).status_code, 200)
@@ -141,7 +141,7 @@ class RoleAccessTests(TestCase):
         _url, onboarding = get_participant_onboarding_link(tenant)
         old = APIClient()
         self.assertEqual(old.post(
-            "/api/v1/public/onboarding/consume/", {"prefix": onboarding.prefix, "s": onboarding.secret},
+            "/api/v1/public/onboarding/consume/", {"prefix": onboarding.prefix, "s": onboarding.secret}, format="json",
         ).status_code, 200)
         tenant.user.set_password("IndependentPassword42!")
         tenant.user.save(update_fields=["password"])

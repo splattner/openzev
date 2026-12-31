@@ -11,7 +11,7 @@ from django.core.management import call_command, CommandError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from testing.helpers import make_user
+from testing.helpers import bind_oauth_exchange, make_user
 
 from .api_keys import hash_secret
 from .admin import IndependentPasswordChangeForm
@@ -41,7 +41,7 @@ class PasswordRecoveryTests(TestCase):
         magic.refresh_from_db()
         self.assertIsNotNone(token.revoked_at)
         self.assertIsNotNone(magic.consumed_at)
-        response = APIClient().post("/api/v1/public/magic-link/consume/", {"token": magic.token})
+        response = APIClient().post("/api/v1/public/magic-link/consume/", {"token": magic.token}, format="json")
         self.assertEqual(response.status_code, 400)
 
     def test_set_unusable_password_with_plain_save_persists_without_replay_on_later_saves(self):
@@ -91,7 +91,9 @@ class PasswordRecoveryTests(TestCase):
         code = "pending-before-recovery"
         OAuthExchangeCode.objects.create(user=self.user, code=code)
         recover_password(self.user, "Meadow-kite-sunrise42!")
-        response = APIClient().post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
+        client = APIClient()
+        bind_oauth_exchange(client, code)
+        response = client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("openzev_access", response.cookies)
         self.assertFalse(OAuthExchangeCode.objects.filter(code_hash=hash_secret(code)).exists())

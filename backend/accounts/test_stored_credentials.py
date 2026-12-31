@@ -20,7 +20,7 @@ from invoices import access_tokens
 from invoices.models import InvoiceAccessToken
 from invoices.pdf import _build_access_qr
 from testing.factories import InvoiceFactory, ZevFactory
-from testing.helpers import authenticate, make_user, zev_manager
+from testing.helpers import authenticate, bind_oauth_exchange, make_user, zev_manager
 from testing.migrations import MigrationTestCase
 from zev import onboarding
 from zev.models import ParticipantOnboardingToken
@@ -91,7 +91,10 @@ class StoredCredentialTests(TestCase):
                 ("/api/v1/auth/oauth/token-exchange/", "code", exchange),
             ):
                 for value, expected in ((getattr(obj, f"{field}_hash"), 400), (getattr(obj, field), 200), (getattr(obj, field), 400)):
-                    self.assertEqual(APIClient().post(url, {field: value}).status_code, expected)
+                    browser = APIClient()
+                    if field == "code":
+                        bind_oauth_exchange(browser, value)
+                    self.assertEqual(browser.post(url, {field: value}, format="json").status_code, expected)
 
     def test_blank_edit_and_destination_change_preserve_a_write_only_secret(self):
         original = self.provider.client_secret_encrypted
@@ -148,7 +151,7 @@ class StoredCredentialTests(TestCase):
     def test_callback_without_a_key_never_contacts_the_provider(self):
         browser = APIClient()
         with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[]), patch("accounts.views_oauth._open_oauth_json") as send:
-            response = browser.post("/api/v1/auth/oauth/login/testidp/")
+            response = browser.post("/api/v1/auth/oauth/login/testidp/", {}, format="json")
             result = browser.get("/api/v1/auth/oauth/callback/testidp/", {"state": redirect_state(response), "code": "test"})
             self.assertTrue(result.url.endswith("oauth_error=token_exchange_failed"))
             send.assert_not_called()

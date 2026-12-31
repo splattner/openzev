@@ -1,6 +1,8 @@
 from enum import StrEnum
 
 from django.db import transaction
+from django.middleware.csrf import rotate_token
+from rest_framework.exceptions import ParseError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -29,6 +31,13 @@ LINK_SOURCES = {
 }
 
 
+def sign_in_payload(request: Request) -> dict:
+    """Require an object, including for empty options, after the IP throttle."""
+    if request.stream is None or not isinstance(request.data, dict):
+        raise ParseError("Expected a JSON object.")
+    return request.data
+
+
 def complete_sign_in(
     request: Request,
     user: User,
@@ -54,6 +63,10 @@ def complete_sign_in(
         method is not SignInMethod.EMAIL_VERIFICATION or local_mfa is not mfa.LocalMfa.CHECK
     ):
         raise ValueError("Separate challenge provenance applies only to email verification.")
+
+    # Fail closed if a new sign-in view forgets the pre-authentication check.
+    if not getattr(request, "sign_in_csrf_checked", False):
+        raise ValueError("Sign-in requires CSRF verification.")
 
     if local_mfa is mfa.LocalMfa.CHECK and mfa.requires_challenge(user):
         challenge_origin = participant_link if challenge_participant_link is None else challenge_participant_link
@@ -89,7 +102,6 @@ def complete_sign_in(
             independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
         )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
-        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
         record_login(user)
         record_audit_event(
             request=request,
@@ -104,4 +116,8 @@ def complete_sign_in(
             user=user,
             metadata=metadata,
         )
+        # JWT sign-in does not call Django's login(). Rotate here, never on
+        # a pending challenge or routine cookie refresh.
+        rotate_token(request)
+        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
     return response

@@ -28,7 +28,7 @@ class PasswordLoginStampsLastLoginTests(TestCase):
         user = make_user("ll_plain", UserRole.USER)
         self.assertIsNone(user.last_login)
 
-        APIClient().post(TOKEN_URL, {"username": user.username, "password": "pass1234"})
+        APIClient().post(TOKEN_URL, {"username": user.username, "password": "pass1234"}, format="json")
 
         user.refresh_from_db()
         self.assertIsNotNone(user.last_login)
@@ -36,7 +36,7 @@ class PasswordLoginStampsLastLoginTests(TestCase):
     def test_a_failed_login_does_not_stamp_it(self):
         user = make_user("ll_failed", UserRole.USER)
 
-        APIClient().post(TOKEN_URL, {"username": user.username, "password": "wrong"})
+        APIClient().post(TOKEN_URL, {"username": user.username, "password": "wrong"}, format="json")
 
         user.refresh_from_db()
         self.assertIsNone(user.last_login)
@@ -55,13 +55,13 @@ class PasswordLoginStampsLastLoginTests(TestCase):
                 client.post(TOTP_CONFIRM_URL, {"code": code})
         client.credentials()
 
-        challenge = client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"})
+        challenge = client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"}, format="json")
         self.assertTrue(challenge.data["mfa_required"])
         user.refresh_from_db()
         self.assertIsNone(user.last_login)
 
         with self.settings(MFA_ENCRYPTION_KEYS=[TOTP_KEY]), totp_step(secret, 1) as code:
-            client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": code})
+            client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": code}, format="json")
         user.refresh_from_db()
         self.assertIsNotNone(user.last_login)
 
@@ -76,7 +76,7 @@ class VerifyEmailStampsLastLoginTests(TestCase):
         )
         token = EmailVerificationToken.objects.create(user=pending, token="ll-verify-token")
 
-        APIClient().post(VERIFY_EMAIL_URL, {"token": token.token})
+        APIClient().post(VERIFY_EMAIL_URL, {"token": token.token}, format="json")
 
         pending.refresh_from_db()
         self.assertIsNotNone(pending.last_login)
@@ -89,7 +89,7 @@ class ReissuesAreNotLoginsTests(TestCase):
 
     def _stamp_via_login(self, user):
         client = APIClient()
-        client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"})
+        client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"}, format="json")
         user.refresh_from_db()
         return user.last_login
 
@@ -116,7 +116,7 @@ class ReissuesAreNotLoginsTests(TestCase):
         pending.save()
         token = EmailVerificationToken.objects.create(user=pending, token="ll-initial-token")
         client = APIClient()
-        client.post(VERIFY_EMAIL_URL, {"token": token.token})
+        client.post(VERIFY_EMAIL_URL, {"token": token.token}, format="json")
         pending.refresh_from_db()
         stamped_at_verification = pending.last_login
 
@@ -129,7 +129,7 @@ class ReissuesAreNotLoginsTests(TestCase):
     def test_refresh_does_not_record_another_sign_in(self):
         user = make_user("ll_refresh", UserRole.USER)
         client = APIClient()
-        self.assertEqual(client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"}).status_code, 200)
+        self.assertEqual(client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"}, format="json").status_code, 200)
         user.refresh_from_db()
         first_login = user.last_login
 
@@ -145,7 +145,7 @@ class ImpersonationDoesNotTouchLastLoginTests(TestCase):
         admin = make_user("ll_admin", UserRole.ADMIN)
         target = make_user("ll_target", UserRole.USER)
         admin_client = APIClient()
-        admin_client.post(TOKEN_URL, {"username": admin.username, "password": "pass1234"})
+        admin_client.post(TOKEN_URL, {"username": admin.username, "password": "pass1234"}, format="json")
         admin.refresh_from_db()
         admin_login = admin.last_login
         self.assertIsNotNone(admin_login)

@@ -25,7 +25,7 @@ from rest_framework.test import APIClient
 
 from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
 from config.logging import SafeFormatter
-from testing.helpers import authenticate as auth, make_user
+from testing.helpers import authenticate as auth, bind_oauth_exchange, make_user
 from testing.outbound import dns_answer, mock_http, sent_bytes
 
 from .api_keys import hash_secret
@@ -295,7 +295,7 @@ class ProviderListingTests(OAuthTestCase):
 
 class InitiateTests(OAuthTestCase):
     def test_login_initiate_is_public_and_mints_a_state_token(self):
-        resp = self.client.post(f"/api/v1/auth/oauth/login/{self.provider.name}/")
+        resp = self.client.post(f"/api/v1/auth/oauth/login/{self.provider.name}/", {}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         state = OAuthState.objects.get()
@@ -321,8 +321,8 @@ class InitiateTests(OAuthTestCase):
     def test_unknown_or_disabled_provider_is_404(self):
         make_provider("switched-off", enabled=False)
 
-        self.assertEqual(self.client.post("/api/v1/auth/oauth/login/nope/").status_code, 404)
-        self.assertEqual(self.client.post("/api/v1/auth/oauth/login/switched-off/").status_code, 404)
+        self.assertEqual(self.client.post("/api/v1/auth/oauth/login/nope/", {}, format="json").status_code, 404)
+        self.assertEqual(self.client.post("/api/v1/auth/oauth/login/switched-off/", {}, format="json").status_code, 404)
 
 
 class OAuthPkceTests(OAuthTestCase):
@@ -510,7 +510,7 @@ class OAuthStateBindingTests(OAuthTestCase):
     PROFILE = {"sub": "uid-bound", "email": "bound@example.com", "email_verified": True}
 
     def initiate(self, client=None):
-        return (client or self.client).post(f"/api/v1/auth/oauth/login/{self.provider.name}/")
+        return (client or self.client).post(f"/api/v1/auth/oauth/login/{self.provider.name}/", {}, format="json")
 
     def assert_refused(self, response):
         self.assertEqual(response.url, f"{FRONTEND}/login?oauth_error=invalid_state")
@@ -556,6 +556,12 @@ class OAuthStateBindingTests(OAuthTestCase):
         self.assertTrue(OAuthExchangeCode.objects.filter(user__email="bound@example.com").exists())
         self.assertNotIn(OAUTH_BINDING_COOKIE, response.cookies)
         self.assertNotIn("__Host-openzev_oauth_binding", response.cookies)
+        code = parse_qs(urlsplit(response.url).query)["code"][0]
+        proof = response.cookies[f"__Host-openzev_oauth_exchange_{hash_secret(code)}"]
+        self.assertTrue(proof["secure"])
+        self.assertTrue(proof["httponly"])
+        self.assertFalse(proof["domain"])
+        self.assertEqual(proof["path"], "/")
 
     def test_a_callback_from_another_client_is_refused(self):
         attacker = APIClient()
@@ -591,10 +597,10 @@ class OAuthStateBindingTests(OAuthTestCase):
         for flow in ("login", "link"):
             with self.subTest(flow=flow):
                 url = f"/api/v1/auth/oauth/{flow}/{self.provider.name}/"
-                first = self.client.post(url)
+                first = self.client.post(url, {}, format="json")
                 self.assertEqual(first.status_code, 200)
                 older = OAuthState.objects.get()
-                latest = self.client.post(url)
+                latest = self.client.post(url, {}, format="json")
                 self.assertEqual(latest.status_code, 200)
 
                 refused = self.callback(code="old-code", state=redirect_state(first))
@@ -1568,11 +1574,11 @@ class OAuthFlowAuditTests(OAuthTestCase):
 
         code = parse_qs(urlsplit(callback.url).query)["code"][0]
         self.assertEqual(OAuthExchangeCode.objects.get(user=user).code_hash, hash_secret(code))
-        response = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code})
+        response = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertIn("openzev_access", response.cookies)
         self.assertIn("openzev_refresh", response.cookies)
-        self.assertEqual(self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}).status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json").status_code, 400)
         session = self._event("auth.login")
         self.assertEqual(session.actor_user_id, user.pk)
         self.assertEqual(session.target_id, str(user.pk))
@@ -1814,7 +1820,9 @@ class OAuthExchangeRevocationTests(TestCase):
         OAuthExchangeCode.objects.create(user=self.user, code=self.code)
 
     def exchange(self):
-        return APIClient().post("/api/v1/auth/oauth/token-exchange/", {"code": self.code}, format="json")
+        client = APIClient()
+        bind_oauth_exchange(client, self.code)
+        return client.post("/api/v1/auth/oauth/token-exchange/", {"code": self.code}, format="json")
 
     def test_session_revocation_discards_pending_exchange_codes(self):
         from .session_revocation import revoke_sessions
@@ -1856,7 +1864,9 @@ class OAuthExchangeConcurrencyTests(TransactionTestCase):
         OAuthExchangeCode.objects.create(user=self.user, code=self.code)
 
     def exchange(self):
-        response = APIClient().post("/api/v1/auth/oauth/token-exchange/", {"code": self.code}, format="json")
+        client = APIClient()
+        bind_oauth_exchange(client, self.code)
+        response = client.post("/api/v1/auth/oauth/token-exchange/", {"code": self.code}, format="json")
         return response.status_code, response.cookies.get("openzev_access")
 
     def test_concurrent_redemption_mints_at_most_one_session(self):

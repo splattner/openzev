@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { focusOnMount } from '../lib/useRouteFocus'
-import { useAuth } from '../lib/auth'
+import { SignInProfile } from '../components/SignInProfile'
 import { consumeOAuthAlert } from '../lib/meteringAlertLogin'
 import { oauthTokenExchange } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
@@ -14,7 +14,7 @@ export function OAuthCallbackPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
-    const { refreshUser } = useAuth()
+    const [exchanged, setExchanged] = useState(false)
     const [error, setError] = useState<{ message: string; temporary?: boolean }>()
     const didRun = useRef(false)
 
@@ -37,17 +37,12 @@ export function OAuthCallbackPage() {
         }
 
         oauthTokenExchange(code)
-            .then(() => {
-                return refreshUser({ newSession: true })
-            })
-            .then(() => {
-                navigate(consumeOAuthAlert(), { replace: true })
-            })
+            .then(() => setExchanged(true))
             .catch((err) => {
                 const failure = requestFailureMessage(err, t)
                 setError(failure ? { message: failure, temporary: true } : { message: t('auth.oauth.errors.exchangeFailed') })
             })
-    }, [navigate, refreshUser, searchParams, t])
+    }, [searchParams, t])
 
     const errorTitle = error?.temporary ? 'auth.pageTitle' : 'auth.oauth.errors.title'
     useDocumentTitle(t(error ? errorTitle : 'auth.oauth.completing'))
@@ -69,7 +64,12 @@ export function OAuthCallbackPage() {
     return (
         <main className="center-screen">
             <div className="card verify-card">
-                <p className="muted" role="status">{t('auth.oauth.completing')}</p>
+                {exchanged
+                    ? <SignInProfile
+                        onLoaded={() => navigate(consumeOAuthAlert(), { replace: true })}
+                        onBackToLogin={() => navigate('/login', { replace: true })}
+                    />
+                    : <p className="muted" role="status">{t('auth.oauth.completing')}</p>}
             </div>
         </main>
     )

@@ -17,7 +17,7 @@ describe('consumeOnboardingLink', () => {
         expect(post).toHaveBeenCalledWith('/public/onboarding/consume/', {
             prefix: 'abc123',
             s: 'sec-ret',
-        })
+        }, expect.objectContaining({ sessionPost: true }))
         expect(result).toEqual({
             mfaRequired: false,
             zev_name: 'Sonnenberg',
