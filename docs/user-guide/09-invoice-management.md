@@ -1035,10 +1035,10 @@ default is the last completed Swiss calendar year. A year you select stays selec
 - **Benefit per participant** — each participant's consumption, how much of it
   came from the ZEV, their self-sufficiency rate, and their savings: what their
   ZEV electricity was billed at, what the same kWh would have cost at the
-  average grid rate on their invoices, and the difference. These are the same
-  savings figures as on each participant's annual statement. Only invoices
-  that have been approved count — not drafts, and not cancelled invoices — and
-  a participant without invoices for the year shows no savings.
+  average grid rate on their invoices, and the difference. The report and ZIP
+  include approved, uncancelled invoices. Statements issued to participants
+  use the same calculation but include only invoices already sent to them.
+  Savings can therefore differ.
 - **Local sales vs. feed-in tariff** — for producers: what selling electricity
   inside the ZEV earned, what the same kWh would have earned as grid feed-in,
   and the difference (the **uplift**). The comparison uses all applicable
@@ -1087,6 +1087,12 @@ Below the report, under **Annual documents**:
   for all participants. Download it when ready. After a reload, select the
   same year to resume checking the ZIP. Links expire after 24 hours. Partial exports include an
   `omitted.txt` listing statements that could not be generated.
+
+Invoices spanning calendar years and their credits are excluded from each
+year’s invoice totals. Meter readings still count in their own year. To check
+a bill, download **Billed electricity costs** for a custom period covering
+the whole bill. New default PDFs list excluded periods. Existing copies
+and custom templates may omit this notice.
 
 Under **Annual statement** (`/me/statement`), participants see the latest
 statement and tax overview issued to them for the selected year. Earlier

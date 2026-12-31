@@ -744,8 +744,19 @@ cannot separate grid exports from local sales.
 
 With no tariff rows, any positive quantity of local energy sold, local energy
 consumed or grid exports still produces a summary with zero CHF. If all three
-are zero, the PDF shows the empty state. Quantities alone do not qualify a
-participant for inbox delivery.
+are zero, the PDF shows the empty state unless it lists excluded periods.
+Quantities alone do not qualify a participant for inbox delivery.
+
+`annual_invoices` separates whole invoices from those crossing either year
+boundary. Only whole invoices count. The annual statement also deducts their
+linked adjustment credits. The inbox statement filters both groups by delivery
+first. A crossing bill alone never qualifies a participant for inbox issuance.
+
+Both default PDFs list each distinct excluded period once in the configured
+short date format, even when no invoices count. The statement also mentions
+linked credits. Its template catalogue exposes `{{ cross_year_warning }}`,
+empty without exclusions. The preview shows a sample period. Existing
+templates and issued copies stay unchanged.
 
 The management view of **/reports** (`ReportsPage`) offers live reports
 to users with community read access. Participants use **/me/statement** to
@@ -761,7 +772,7 @@ need no export job.
 
 | Method | URL | Permission | Frontend usage |
 |---|---|---|---|
-| `GET` | `/invoices/invoices/annual-statement/` | ZEV read access | Requires `year`, `participant_id` and `zev_id`. This download, the whole-ZEV export and the tax overview count issued, uncancelled invoices (`billed_invoices`). Only the statement issued to the inbox uses `sent_only=True` (§6.1). |
+| `GET` | `/invoices/invoices/annual-statement/` | ZEV read access | Requires `year`, `participant_id` and `zev_id`. This download, the whole-ZEV export and the tax overview count issued, uncancelled invoices wholly within the year. Only the statement issued to the inbox uses `sent_only=True` (§6.1). |
 | `GET` | `/invoices/invoices/ancillary-costs/` | Community read access | `downloadAncillaryCosts(params, signal)` for a year or explicit date range |
 | `GET` | `/invoices/invoices/financial-summary/` | ZEV read access | The management card calls `downloadFinancialSummary` with `year` and `zev_id`. If `participant_id` is omitted, use the caller’s participation, then the year-end issuer’s. |
 
@@ -1051,7 +1062,16 @@ recipient and the period-end issuer in one bulk lookup. The following fields app
 - `missing_recipient_addresses` — up to three sorted names.
   `more_recipient_addresses` counts any beyond those three.
 
-The `charges` step (#924, between `generated` and `approved`, `next_action: generate`) is `todo` while a draft was created before a charge dated in the period was last changed or no longer holds the charge lines that apply to it (a charge deleted, re-dated or taken off the participant), `warn` for a charge nobody bears, and otherwise `ok`/hidden when the period has no charges; `detail_data` carries `stale_drafts`, `unbilled_charges`, `more_unbilled`. The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`.
+The [`charges` step](2026-10-variable-charges.md#45-freezing-regeneration-readiness)
+between `generated` and `approved` is `todo` when any overlapping draft has
+stale charges. Compare revisions, amounts and titles independent of invoice
+language. Legacy lines also use charge timestamps and recorded pass-through VAT
+exclusions. The action is `generate`, with the existing approval
+permissions unchanged. Otherwise it is `warn` for charges nobody bears or
+`done`, hidden on an empty period. The details carry `stale_drafts`,
+`unbilled_charges` and `more_unbilled`.
+
+The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`.
 
 The `tariffs` warning counts each day with missing coverage or incomplete
 pricing once. In `detail_data`, `ranges` lists the first four runs of consecutive
@@ -1064,7 +1084,8 @@ checks stored coverage and flags unreleased market-price billing. A failed
 source refresh can relate to a different quarter, so it appears alongside
 publication timing. Without an announced target, show each gap or failure
 from Zurich quarter close. See [dynamic tariffs §9.3](2026-09-dynamic-tariffs.md#93-readiness-coverage).
-Percentage tariffs need applicable bands and a priced grid tariff.
+For `missing_percentage_grid_base`, see [percentage band coverage](2026-09-percentage-tariff-bands.md#53-readiness-invoicesreadinesspy).
+An all-zero tariff requires no base.
 `price_issues` also carries the [fixed-share codes](2026-12-fixed-share-local.md#errors),
 checked for every day even without shared energy.
 The step also counts days with a statutory premium overlap. It reports the
@@ -2130,7 +2151,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_period_overview.py` | `GenerationEligibilityTests` | §5.5 generation eligibility: `eligible` without an invoice, an exact-period draft `eligible`, `blocked` by an overlapping paid invoice (while readiness counts it as generated, no conflict) or `covered` by sent/paid invoices of other periods, none for an issued exact-period invoice, `blocked` naming its destination (an issued blocker before a partial draft), `covered` naming the first covering invoice, draft overlaps the period covers stay eligible, a draft reaching past the period blocks, blocked rows protected past the cockpit truncation |
 | `test_invoice_replacement.py` | `InvoiceReplacementTests` | `replaces` newest first and `replaced_by` pointing to the newest invoice, no `replaced_by` before a replacement exists, no direction inferred from tied approvals, unrelated periods and participants excluded, and `replaces` in the overview without extra queries (7 tests) |
 | `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (11 tests) | §5.5 unit level: complete/incomplete participants, single missing day, membership after an assignment ends, partial-assignment required-day windows and gaps, invoice period matching, historical drafts with reversed membership dates, row ordering, multiple-metering-point counts |
-| `test_readiness.py` | 23 test classes (139 tests) | §5.6a inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, publication timing, failed imports, single-source gaps, coarse readings, attention and RBAC |
+| `test_readiness.py` | 23 test classes (141 tests) | §5.6a inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, publication timing, failed imports, single-source gaps, coarse readings, attention and RBAC |
 | `test_readiness_perf.py` | `ReadingDaysTests` (7) | §5.5/§5.6a cover partial-day warnings, generation eligibility, Swiss day boundaries, assignment windows, query count and bulk parity |
 | `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (9) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL locking for generation, calculation preview, correction and cancellation |
 | `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (14) | CSV corrections and invoice attribution (metering import spec §4.1 and test plan) |
@@ -2150,7 +2171,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_batch_actions.py` | `TestInvoiceRetryEmailAction` | §7.3 latest failure, tied timestamps, invoice status and recipient restrictions |
 | `test_serializers.py` | `InvoiceDescriptionSerializationTests`, `InvoiceListPayloadTests` | §8.9 period suffix stripping and §9.1 list, detail and period payloads, including paired latest-attempt annotations, ties and nulls |
 | `test_allowed_actions.py` | `AllowedActionsMatrixTests`, `DestroyHonoursThePredicateTests`, `CorrectionEndpointTests`, `ListQueryCountTests`, `CreditAllowedActionsTests` | §4.5/§6.3: action eligibility by state and role, offers against the delete and correct endpoints, delete concurrency, list query growth, credit refund and credit note PDF |
-| `test_template_context.py` | `BuildSampleInvoiceContextTests`, `BuildSampleContractContextTests`, `BuildSampleAnnualStatementContextTests` | §5.7 preview: sample context required keys, invoice number/totals, `grouped_items` structure, formatted dates, recipient address-line preview parity, annual-statement monthly data and chart |
+| `test_template_context.py` | `BuildSampleInvoiceContextTests`, `BuildSampleContractContextTests`, `BuildSampleAnnualStatementContextTests` | §5.7 preview: sample context required keys, invoice number/totals, `grouped_items` structure, formatted dates, recipient address-line preview parity, annual-statement monthly data, chart and excluded period |
 | `test_field_catalog.py` | `PdfCatalogResolutionTests` (7), `EmailCatalogResolutionTests` (2), `CatalogPayloadShapeTests` (5) | §5.7/§7.4: sample-path resolution, default-template output coverage, unique/current catalog coverage, four shared production email contexts, payload shape, unknown keys, null SVG/translation examples, and representative preview/example parity |
 | `test_template_admin.py` | `TemplateAdminPermissionTests` (10), `EmailTemplateAdminTests` (4), `TemplateFieldCatalogEndpointTests` (5), plus PDF admin/preview/override/download coverage | §5.7/§7.4: declarative permissions and mutation audits; admin email reads, owner invoice-email read only, with `?language=` selecting the shipped default; participant/unauthenticated read denials (`403`/`401`, no audit event); participant mutation denials (`403`, recorded as `DENIED`); CRUD validation; `fields` on single-template GET responses, and reduced PATCH/DELETE responses |
 | `test_public_invoice_access.py` | `MagicLinkTemplateTests` | §7.4: language-specific shipped magic-link defaults, one global override for every language, and invalid-placeholder fallback |

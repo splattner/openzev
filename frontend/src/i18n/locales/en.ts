@@ -683,6 +683,7 @@ export const en = {
             annualInvoices: 'Invoices',
             annualInvoiceLoop: 'Loop over year invoices',
             annualInvoiceTotalSubtotal: 'Invoice totals subtotal (CHF)',
+            annualCrossYearWarning: "Warning about excluded cross-year invoices and their billing periods",
             annualInvoiceTotalTotal: 'Invoice totals total (CHF)',
             annualMonthlyChart: 'Monthly bar chart (SVG)',
             annualSavingsLocalChf: 'Local energy cost (CHF)',
@@ -2703,6 +2704,7 @@ export const en = {
                 dynamicPriceOverlap: "Prices for “{{tariff}}” overlap at {{timestamp}}. Ask an administrator to review the price source.",
                 importReadings: "Import meter readings",
                 fixedShareProblem: "{{tariff}} ({{timestamp}}) · {{problem}}",
+                missingPercentageGridBase: "Set a grid price for “{{tariff}}” at {{timestamp}}.",
                 missingFeedInGridBase: "“{{tariff}}” needs a grid price for exports at {{timestamp}}. Add a grid tariff with a price for this interval.",
                 premiumBaseOverlap: "“{{tariff}}” and “{{other}}” overlap from {{timestamp}}. Adjust their validity dates so only one base feed-in tariff applies.",
                 invalidDynamicTariff: "“{{tariff}}” has an incompatible dynamic source. Check its product and energy type before generating invoices.",
@@ -5144,6 +5146,7 @@ export const en = {
                     tariffsTodo: 'No energy tariff configured',
                     tariffPricingWarn: 'Incomplete pricing for {{days}} of {{total}} days.',
                     priceIssues: {
+                        missing_percentage_grid_base: "Set a grid price for the days the percentage tariff applies.",
                         tariff_missing: 'Tariff dates or price bands leave an energy type uncovered.',
                         dynamic_price_gap: 'Prices are missing from the dynamic source.',
                         quarterly_rmp_missing: 'The quarterly reference price from the BFE is missing.',
@@ -5258,6 +5261,10 @@ export const en = {
             },
             documentsTitle: 'Annual documents',
             annualReport: {
+                crossYear_one: "Invoice totals exclude one cross-year invoice and its credits.",
+                crossYear_other: "Invoice totals exclude {{count}} cross-year invoices and their credits.",
+                reviewWorkbook: "See Reconciliation in Billed electricity costs (XLSX).",
+                workbookPeriod: "To include a bill in the workbook total, choose a custom period covering the entire bill.",
                 title: 'Annual report {{year}}',
                 downloadCsv: {
                     trend: 'Download monthly energy as CSV',

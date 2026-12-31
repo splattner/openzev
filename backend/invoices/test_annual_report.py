@@ -25,6 +25,7 @@ from zev.models import (
     Participant, PartyKind, ZevAccessGrant, ZevAccessRole,
 )
 
+from .annual_invoices import annual_invoices
 from .annual_report import build_annual_report, compute_producer_uplift
 from .annual_statement import compute_savings
 from .models import InvoiceItem, InvoiceStatus
@@ -278,7 +279,7 @@ class AnnualReportContentTests(AnnualReportTestCase):
         ]
         self.assertEqual(tied_ids, [str(savings_only.pk), str(self.consumer.pk)])
 
-    def test_savings_match_the_annual_statement(self):
+    def test_savings_match_the_statement_for_the_same_invoices(self):
         invoice = self._invoice(self.consumer, (date(2026, 6, 1), date(2026, 6, 30)), ("4", "0.80"), ("6", "1.80"))
 
         report = self._report()
@@ -288,6 +289,32 @@ class AnnualReportContentTests(AnnualReportTestCase):
         # 4 kWh at the 30 Rp grid rate would have cost 1.20; billed locally at 0.80.
         self.assertEqual(consumer["savings"]["saved_chf"], "0.40")
         self.assertEqual(report["savings_total_chf"], "0.40")
+
+    def test_inbox_statement_savings_exclude_unsent_bills(self):
+        self._invoice(self.consumer, (date(2026, 6, 1), date(2026, 6, 30)), ("4", "0.80"), ("6", "1.80"))
+        self._invoice(self.consumer, (date(2026, 7, 1), date(2026, 7, 31)), ("4", "0.80"), ("6", "1.80"),
+                      inv_status=InvoiceStatus.APPROVED)
+
+        sent, _ = annual_invoices(self.zev, 2026, self.consumer, sent_only=True)
+        self.assertEqual(compute_savings(sent)["saved_chf"], "0.40")
+        self.assertEqual(self._report()["savings_total_chf"], "0.80")
+
+    def test_cross_year_bills_are_disclosed_in_both_years_without_allocating_money(self):
+        crossing = date(2025, 12, 31), date(2026, 1, 1)
+        self._invoice(self.consumer, crossing, ("4", "0.80"), ("6", "1.80"))
+        self._producer_invoice(crossing, "200", "40.00", "16.00", InvoiceStatus.APPROVED)
+        self._producer_invoice((date(2026, 6, 1), date(2026, 6, 30)), "10", "2.00", "1.00")
+        other = make_participant(self.other_zev)
+        make_invoice(self.other_zev, other, InvoiceStatus.SENT, crossing)
+        for status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
+            make_invoice(self.zev, make_participant(self.zev, first=status.label), status, crossing)
+
+        for year in (2025, 2026):
+            report = self._report(year)
+            self.assertEqual(report["excluded_cross_year_invoices"], 2)
+            self.assertIsNone(report["savings_total_chf"])
+            self.assertEqual(report["uplift_total_chf"], "1.00" if year == 2026 else None)
+        self.assertEqual(self._report(2027)["excluded_cross_year_invoices"], 0)
 
     def test_cancelled_invoices_and_other_years_do_not_count(self):
         self._invoice(self.consumer, (date(2026, 6, 1), date(2026, 6, 30)), ("4", "0.80"), ("6", "1.80"),

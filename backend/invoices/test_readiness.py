@@ -1936,6 +1936,20 @@ class TariffPercentageCoverageTests(ReadinessTestCase):
         )
         self._assert_january_coverage("warn", 31)
 
+    def test_a_zero_percent_tariff_covers_its_type_without_a_grid_base(self):
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.FEED_IN, percentage="0")
+        self._assert_january_coverage("ok", 0)
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.LOCAL, valid_from=date(2026, 1, 31))
+        step = self._assert_january_coverage("warn", 1)
+        self.assertEqual(step["detail_data"]["price_issues"], ["missing_percentage_grid_base"])
+
+    def test_zero_percent_does_not_hide_a_separate_gap_in_grid_coverage(self):
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID, valid_to=date(2026, 1, 30))
+        factories.percentage_tariff(self.zev, percentage="0")
+        step = self._assert_january_coverage("warn", 1)
+        self.assertNotIn("price_issues", step["detail_data"])
+        self.assertEqual(step["detail_data"]["ranges"], [{"from": "2026-01-31", "to": "2026-01-31"}])
+
     def test_percentage_levy_also_needs_a_priced_grid_base(self):
         factories.percentage_tariff(self.zev, energy_type=EnergyType.LOCAL, category=TariffCategory.LEVIES)
         self._assert_january_coverage("warn", 31)

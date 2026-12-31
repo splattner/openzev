@@ -336,6 +336,7 @@ describe('ReportsPage annual report', () => {
 
         const { container, unmount } = renderReportsPage()
         await waitForReport(container)
+        expect(container.querySelector('a[href="#billed-electricity-costs"]')).toBeNull()
         const kpis = container.querySelector('.kpi-row')!
         expect(kpis.textContent).toContain('40\u00a0%')
         expect(kpis.textContent).toContain('pages.reports.annualReport.hints.previousYear')
@@ -398,15 +399,20 @@ describe('ReportsPage annual report', () => {
         unmount()
     })
 
-    it('keeps cached figures but hides downloads after a failed refresh until retry succeeds', async () => {
+    it('keeps cached figures but hides downloads during refresh and after failure until retry succeeds', async () => {
+        const refresh = Promise.withResolvers<ReturnType<typeof makeReport>>()
         vi.mocked(invoicesApi.fetchAnnualReport)
             .mockResolvedValueOnce(makeReport())
-            .mockRejectedValueOnce(new Error('offline'))
+            .mockReturnValueOnce(refresh.promise)
             .mockResolvedValue(makeReport())
         const { client, container, unmount } = renderReportsPage()
         await waitForReport(container)
         expect(csvButton(container, 'trend')).toBeTruthy()
-        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.invoices.annualReportsForZev('zev-1') }) })
+        await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.invoices.annualReportsForZev('zev-1') }) })
+        await flush()
+        expect(csvButton(container, 'trend')).toBeNull()
+        expect(container.textContent).toContain('Pia Muster')
+        await act(async () => { refresh.reject(new Error('offline')) })
         await waitForReport(container, '.warning-banner')
         expect(container.textContent).toContain('common.refreshError')
         expect(container.textContent).toContain('Pia Muster')
@@ -527,6 +533,22 @@ describe('ReportsPage annual report', () => {
         expect(row.textContent).toContain('Paul Produzent')
         expect(row.textContent).toContain('behindMeter.badge')
         expect(row.textContent).toContain('—')
+        unmount()
+    })
+
+    it.each([true, false])('warns about bills spanning years with has_data=%s', async hasData => {
+        vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(
+            makeReport({ has_data: hasData, excluded_cross_year_invoices: 2 }),
+        )
+        const { container, unmount } = renderReportsPage()
+        await waitForReport(container, hasData ? '.kpi-row' : '.empty-state')
+        const link = container.querySelector('a[href="#billed-electricity-costs"]')
+        const warning = link?.closest('[role="status"]')?.textContent
+        expect(warning).toContain('pages.reports.annualReport.crossYear')
+        expect(warning).toContain('pages.reports.annualReport.workbookPeriod')
+        const workbook = container.querySelector('#billed-electricity-costs')
+        expect(workbook?.querySelector('h3')?.textContent).toBe('pages.reports.ancillary.title')
+        expect(workbook?.getAttribute('tabindex')).toBe('-1')
         unmount()
     })
 

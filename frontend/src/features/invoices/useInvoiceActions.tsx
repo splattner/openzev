@@ -42,7 +42,7 @@ import type { GenerationTargets } from './pdfWatch'
 import { isDeliveryUnknown, isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
-import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
+import { refreshAfterInvoiceApproval, refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
 import { formatInvoiceTariffProblem, invoiceTariffProblem, type InvoiceTariffProblem } from './invoiceTariffProblem'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
@@ -279,8 +279,13 @@ export function useInvoiceActions({
 
     const approveAllMutation = useMutation({
         mutationFn: (submitted: Batch) => approveAllInvoices(writablePayload(submitted)),
-        onSuccess: (result, submitted) => {
-            refreshBatch(submitted)
+        onSuccess: async (result, submitted) => {
+            if (!submitted.isCurrentSession()) return
+            const zevId = submitted.payload.zev_id
+            await refreshAfterInvoiceApproval(queryClient, zevId, submitted.isCurrentSession)
+            if (!submitted.isCurrentSession()) return
+            void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.attention(zevId) })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.mine() })
             if (isCurrentBatch(submitted) && !result.blocked?.length) {
                 pushToast(t('pages.invoices.batch.approvedAll', { count: result.approved }), 'success')
             }

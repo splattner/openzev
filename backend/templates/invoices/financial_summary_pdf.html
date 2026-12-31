@@ -85,9 +85,13 @@
             </dl>
         </section>
 
-        {% if not has_data %}
+        {% if cross_year_warning %}
+        <p class="cross-year-warning"><strong>{{ cross_year_warning }}</strong></p>
+        {% endif %}
+        {% if not has_data and not cross_year_warning %}
         <p class="empty-note">{{ tr.no_data }}</p>
-        {% else %}
+        {% endif %}
+        {% if has_data %}
 
         <section class="chart-section">
             <h3>{{ tr.energy_proceeds }}</h3>

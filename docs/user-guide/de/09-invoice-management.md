@@ -1023,9 +1023,10 @@ abgeschlossene Kalenderjahr nach Schweizer Zeit. Ein von Ihnen gewähltes Jahr b
   Monate ohne Daten bleiben leer.
 - **Nutzen pro Teilnehmer** — Verbrauch jedes Teilnehmers, Anteil aus dem ZEV, Autarkiegrad und
   Ersparnis: wie viel der ZEV-Strom kostete, was dieselben kWh zum durchschnittlichen Netztarif
-  ihrer Rechnungen gekostet hätten und die Differenz. Dies sind dieselben Ersparniszahlen wie auf
-  jeder Jahresabrechnung. Es zählen nur freigegebene Rechnungen — keine Entwürfe und keine
-  stornierten Rechnungen —; ohne Rechnungen im Jahr erscheint keine Ersparnis.
+  ihrer Rechnungen gekostet hätten und die Differenz. Jahresbericht und ZIP enthalten
+  freigegebene, nicht stornierte Rechnungen. Die zugestellte Jahresabrechnung berechnet die
+  Ersparnis gleich, berücksichtigt aber nur bereits versandte Rechnungen. Deshalb können
+  die Beträge abweichen.
 - **Lokaler Verkauf vs. Einspeisevergütung** — für Produzenten: was der Verkauf im ZEV einbrachte,
   was dieselben kWh als Netzeinspeisung gebracht hätten und die Differenz (der **Mehrerlös**). Der
   Vergleich berücksichtigt alle anwendbaren Einspeisetarife jedes Intervalls, einschliesslich
@@ -1074,6 +1075,13 @@ Unter dem Bericht, unter **Jahresdokumente**:
   ZEV. Laden Sie es herunter, sobald es bereit ist. Wählen Sie nach einem Neuladen dasselbe Jahr,
   damit openZEV den Stand des ZIP weiter prüft. Links laufen nach 24 Stunden ab. Teilweise Exporte
   enthalten eine Datei `omitted.txt` mit Abrechnungen, die nicht erstellt werden konnten.
+
+Jahresübergreifende Rechnungen und zugehörige Gutschriften zählen in keinem
+Jahr zu den Rechnungstotalen. Messwerte bleiben im jeweiligen Kalenderjahr.
+Wählen Sie zur Prüfung unter **Verrechnete Stromkosten** einen eigenen
+Zeitraum, der die ganze Rechnung umfasst. Neue Standard-PDFs nennen die
+ausgeschlossenen Zeiträume. In älteren Dokumenten und eigenen Vorlagen
+kann der Hinweis fehlen.
 
 Unter **Jahresabrechnung** (`/me/statement`) finden Sie die zuletzt für Sie ausgestellte
 Jahresabrechnung und Steuerübersicht für das gewählte Jahr. Frühere Versionen bleiben

@@ -6,11 +6,10 @@ be unit-tested independently of DRF.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from uuid import UUID
 
 from django.db.models import Exists, F, OuterRef, Q, Subquery, Window
@@ -27,11 +26,11 @@ from tariffs.dynamic.fetch import coverage_gaps
 from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
 from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
 from tariffs.pricing import DynamicSeries, fixed_share_inputs, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
-from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
+from zev.models import PARTY_NAME_FIELDS, InvoiceLanguage, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
 from zev.parties import issuers_on
 
-from .charges import CHARGE_SORT_ORDER, bearers_among, split_charge
+from .charges import CHARGE_SORT_ORDER, ChargeLine, lines_for_charge
 from .document_parties import draft_needs_regeneration
 from .payment_reference import payment_address_error
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus, period_invoice_order
@@ -317,9 +316,8 @@ def _uncovered_tariff_days(
     day: a priced tariff of one type must not mask a missing one of another.
     Nor may it mask an unpriced dynamic tariff of its own type (an HKN add-on
     beside a premium tariff, say): the engine bills every active tariff and
-    refuses a dynamic one it cannot price. A percentage tariff prices its own
-    energy type through the grid rate, so it needs a priced grid tariff on the
-    days it applies.
+    refuses a dynamic one it cannot price. A percentage tariff with any
+    non-zero band needs a priced grid tariff on the days it applies.
     """
     dynamic_uncovered = dynamic_uncovered or {}
     reference_missing = reference_missing or {}
@@ -337,6 +335,7 @@ def _uncovered_tariff_days(
     as_of = now()
     # Once per call, not per day: ``periods.all()`` clones a queryset each time.
     banded = {t.pk for t in tariffs if len(t.periods.all()) > 0}
+    needs_grid = {t.pk for t in pct_tariffs if any(b.percentage for b in t.periods.all())}
     bases = [t for t in tariffs if t.is_feed_in_base()]
     uncovered: list[date] = []
     day = start
@@ -372,20 +371,26 @@ def _uncovered_tariff_days(
                 continue
             covered.add(t.energy_type)
         pct_types = set()
+        missing_base = False
         for t in pct_tariffs:
             if not is_active(t, day):
                 continue
             if t.pk in banded:
                 pct_types.add(t.energy_type)
+                if t.pk in needs_grid and EnergyType.GRID not in covered:
+                    missing_base = True
             elif t.energy_type == EnergyType.FEED_IN:
                 problems.setdefault("missing_feed_in_bands", t.name)
                 invalid = True
-        missing_base = bool(pct_types) and EnergyType.GRID not in covered
         missing_types = needed_types - (covered | pct_types)
         if not covered or invalid or missing_base or missing_types:
             uncovered.append(day)
             # A dynamic series gap is distinct from an absent tariff.
-            if missing_types - unpriced_dynamic or (missing_base and EnergyType.GRID not in unpriced_dynamic):
+            missing = missing_types - unpriced_dynamic
+            if missing_base and EnergyType.GRID not in unpriced_dynamic:
+                issues.add("missing_percentage_grid_base")
+                missing.discard(EnergyType.GRID)
+            if missing:
                 missing_tariff = True
         day += timedelta(days=1)
     if issues and missing_tariff:
@@ -527,9 +532,8 @@ class BulkData:
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
     coarse_days: set[date] = field(default_factory=set)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
-    drafts: list[Invoice] = field(default_factory=list)
-    # What each draft already bills as one-off charges: invoice id -> (lines, total)
-    draft_charge_lines: dict = field(default_factory=dict)
+    unbilled_charge_ids: set[UUID] = field(default_factory=set)
+    stale_charge_drafts: list[Invoice] = field(default_factory=list)
     draft_payment_address_issues: dict[UUID, dict] = field(default_factory=dict)
     drafts_to_regenerate: set[UUID] = field(default_factory=set)
     blocked_market_drafts: set[UUID] = field(default_factory=set)
@@ -644,13 +648,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .prefetch_related("participants")
         .order_by("charge_date", "created_at", "id")
     )
-    draft_charge_lines: dict = {}
-    if drafts:
-        for invoice_id, total in InvoiceItem.objects.filter(
-            invoice_id__in=[draft.pk for draft in drafts], sort_order=CHARGE_SORT_ORDER,
-        ).values_list("invoice_id", "total_chf"):
-            lines, running = draft_charge_lines.get(invoice_id, (0, Decimal("0")))
-            draft_charge_lines[invoice_id] = (lines + 1, running + total)
+    unbilled, stale = _charge_review(charges, participants.values(), drafts)
     impacts = [
         (
             impact.invoice_id,
@@ -687,8 +685,8 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         invoice_rows=invoices,
         latest_email_status=latest_email_status,
         charges=charges,
-        drafts=drafts,
-        draft_charge_lines=draft_charge_lines,
+        unbilled_charge_ids=unbilled,
+        stale_charge_drafts=stale,
         draft_payment_address_issues=address_issues,
         drafts_to_regenerate=regenerate,
         blocked_market_drafts={draft.pk for draft in drafts if market_approval_blocked(draft)},
@@ -942,38 +940,67 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
     return [approved_step, sent_step, paid_step]
 
 
-def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepResult:
-    """One-off charges (#924) dated in the period.
+def _charge_review(
+    charges: list[Charge], participants: Collection[Participant], drafts: list[Invoice],
+) -> tuple[set[UUID], list[Invoice]]:
+    """Compute current shares and compare each draft once across the entire span."""
+    unbilled = set()
+    draft_participants = {draft.participant_id for draft in drafts}
+    by_participant: dict[UUID, list[ChargeLine]] = defaultdict(list)
+    for charge in charges:
+        unbilled.add(charge.pk)
+        for participant_id, line in lines_for_charge(charge, participants):
+            unbilled.discard(charge.pk)
+            if participant_id in draft_participants:
+                by_participant[participant_id].append(line)
 
-    ``todo`` when a draft no longer bills the charges that apply to it (it would
-    be approved with a line that is gone, or without one that is new): a charge
-    changed after the draft was generated, or was deleted, re-dated or taken off
-    a participant. ``warn`` when nobody can be billed for a charge. An issued
-    invoice is never stale: the charge is locked then.
-    """
-    participants = list(data.participants.values())
-    shares_by_charge = {}
-    for charge in data.charges:
-        bearers = bearers_among(
-            participants, charge.charge_date, charge.allocation, [p.pk for p in charge.participants.all()],
-        )
-        shares_by_charge[charge.pk] = split_charge(charge.amount_chf, charge.split_key, bearers)
-    charges = [c for c in data.charges if period_start <= c.charge_date <= period_end]
-    unbilled = [c.description for c in charges if not shares_by_charge[c.pk]]
-    stale = 0
-    for draft in data.drafts:
-        if draft.period_start > period_end or draft.period_end < period_start:
-            continue
+    # Shares and titles can change without a new revision.
+    billed = defaultdict(Counter)
+    for invoice_id, revision, amount, description in InvoiceItem.objects.filter(
+        invoice_id__in=[draft.pk for draft in drafts], sort_order=CHARGE_SORT_ORDER,
+    ).order_by().values_list("invoice_id", "charge_revision", "total_chf", "description"):
+        billed[invoice_id][revision, amount, description] += 1
+
+    stale = []
+    for draft in drafts:
         due = [
-            c for c in data.charges
-            if draft.period_start <= c.charge_date <= draft.period_end and draft.participant_id in shares_by_charge[c.pk]
+            line for line in by_participant[draft.participant_id]
+            if draft.period_start <= line.charge.charge_date <= draft.period_end
         ]
-        expected = (len(due), sum((shares_by_charge[c.pk][draft.participant_id] for c in due), Decimal("0")))
-        if (
-            data.draft_charge_lines.get(draft.pk, (0, Decimal("0"))) != expected
-            or any(draft.created_at < c.updated_at for c in due)
+        actual = billed[draft.pk]
+        # Old drafts lack revisions. A membership swap can change the VAT
+        # treatment without changing either charge's title, amount or timestamp.
+        legacy = bool(actual) and all(revision is None for revision, _, _ in actual)
+        if legacy and (
+            any(draft.created_at < line.charge.updated_at for line in due)
+            or (
+                draft.vat_base_chf is not None
+                and draft.pass_through_chf != sum(line.total_chf for line in due if line.pass_through)
+            )
         ):
-            stale += 1
+            stale.append(draft)
+            continue
+
+        # The shared marker uses the language at generation, which can change.
+        if not any(
+            actual == Counter(
+                (None if legacy else line.charge.billing_revision, line.total_chf, line.description(lang))
+                for line in due
+            )
+            for lang in InvoiceLanguage
+        ):
+            stale.append(draft)
+    return unbilled, stale
+
+
+def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepResult:
+    """Flag overlapping stale drafts and charges with no billable share."""
+    charges = [c for c in data.charges if period_start <= c.charge_date <= period_end]
+    unbilled = [c.description for c in charges if c.pk in data.unbilled_charge_ids]
+    stale = sum(
+        draft.period_start <= period_end and draft.period_end >= period_start
+        for draft in data.stale_charge_drafts
+    )
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
     detail_data = {}
     if stale:

@@ -435,7 +435,7 @@ to the resolver. All of the resolver's price lookups read from `price_at`:
 A failed optional lookup leaves the comparison unknown. An export requires
 every active dynamic feed-in tariff to cover the reading, even when some
 of the energy was sold locally. Batch preflight checks the grid base for
-non-zero percentage exports even when no electricity was drawn from the grid.
+all billable non-zero percentages, including local sales and exports without a grid purchase.
 
 `DynamicSeries` loads only intervals overlapping the invoice period, once per
 source per participant transaction. It rejects overlapping intervals before
@@ -481,6 +481,7 @@ error code determines which input needs attention.
 
 | Code | Extra fields | Resolution |
 |---|---|---|
+| `missing_percentage_grid_base` | `missing_at` (reading timestamp) | Add a priced grid tariff covering the local or grid reading |
 | `missing_feed_in_grid_base` | `missing_at` (export timestamp) | Add a priced grid tariff covering the export |
 | `premium_base_overlap` | `other_name`, `overlap_from` (first shared day in the period) | Adjust the validity dates of the two named base tariffs |
 | `dynamic_price_gap` | `missing_at` (first uncovered instant in the reading) | Refresh the source or wait for the missing data |
@@ -512,6 +513,12 @@ for the first consumer (ADR 0013). It requires a grid rate even though it
 rounds to zero on the invoice. An applicable non-zero percentage band also
 requires the grid base. Producers need a feed-in rate only for a positive
 share of the export pool. Mixed resolutions return HTTP 400.
+For price checks, participants whose overlapping invoices prevent regeneration
+cannot receive a new bill. Their readings still contribute to community totals
+and their weights still count in the historical split. After validating reading
+resolutions, a batch without dynamic or fixed-share tariffs skips the reading
+scan when there are no non-zero percentage bands or when banded direct grid
+tariffs cover the whole period.
 Known failures stop the batch before it is queued. Workers validate again
 under source locks. Invalid dynamic configurations, including legacy refund
 links, use `code=invalid_dynamic_tariff`.
@@ -555,7 +562,8 @@ the physical pool. Only active premium days are affected.
 The existing `tariffs` warning keeps its day count and date ranges.
 `detail_data.price_issues` lists distinct, sorted codes for the period.
 
-- `tariff_missing` identifies a separate coverage or band problem alongside a dynamic pricing issue.
+- `missing_percentage_grid_base` identifies a percentage tariff with a non-zero band but no direct grid price that day. A dynamic grid gap alone keeps its gap code.
+- `tariff_missing` identifies a separate coverage or band problem alongside a pricing issue.
 - `dynamic_price_gap` identifies missing intervals in the primary series.
 - `quarterly_rmp_missing` identifies a missing full-quarter reference.
 - `bfe_market_billing_unavailable` blocks an active market-price tariff until
@@ -578,8 +586,9 @@ Bulk readiness checks coarse readings once across the requested span if
 any quarterly reference tariff overlaps it, even when its series is complete.
 Only days within the tariff's validity contribute to its warning.
 
-Purely static gaps have no `price_issues`. No configured energy tariff still
-gives a `todo` step. The warning itself never starts a fetch.
+A static coverage gap alone has no `price_issues` unless a [percentage
+tariff needs a missing grid base](2026-09-percentage-tariff-bands.md#53-readiness-invoicesreadinesspy). No configured energy tariff still gives a `todo`
+step. The warning itself never starts a fetch.
 
 Coverage uses stored intervals over civil-day windows (Europe/Zurich), never a fixed
 number of readings. The existing continuous-interval test demonstrates coverage

@@ -674,6 +674,7 @@ export const it = {
             annualInvoices: 'Fatture',
             annualInvoiceLoop: 'Ciclo sulle fatture dell\'anno',
             annualInvoiceTotalSubtotal: 'Subtotale fatture (CHF)',
+            annualCrossYearWarning: "Avviso sulle fatture escluse a cavallo di più anni e sui relativi periodi",
             annualInvoiceTotalTotal: 'Totale fatture (CHF)',
             annualMonthlyChart: 'Grafico mensile a barre (SVG)',
             annualSavingsLocalChf: 'Costo energia locale (CHF)',
@@ -2692,6 +2693,7 @@ export const it = {
                 dynamicPriceOverlap: "I prezzi di «{{tariff}}» si sovrappongono alle {{timestamp}}. Chieda all’amministrazione di verificare la fonte dei prezzi.",
                 importReadings: "Importa letture",
                 fixedShareProblem: "{{tariff}} ({{timestamp}}) · {{problem}}",
+                missingPercentageGridBase: "Imposti un prezzo di rete per «{{tariff}}» il {{timestamp}}.",
                 missingFeedInGridBase: "Per «{{tariff}}» manca il prezzo di rete per l’immissione del {{timestamp}}. Aggiungere una tariffa di rete con un prezzo per questo intervallo.",
                 premiumBaseOverlap: "«{{tariff}}» e «{{other}}» si sovrappongono dal {{timestamp}}. Modificare le date di validità in modo che si applichi una sola tariffa di base per l’immissione.",
                 invalidDynamicTariff: "La fonte dinamica di «{{tariff}}» non è compatibile. Verificare il prodotto e il tipo di energia prima di generare le fatture.",
@@ -5133,6 +5135,7 @@ export const it = {
                     tariffsTodo: 'Nessuna tariffa energetica configurata',
                     tariffPricingWarn: 'Prezzi incompleti per {{days}} giorni su {{total}}.',
                     priceIssues: {
+                        missing_percentage_grid_base: "Imposti un prezzo di rete per i giorni in cui si applica la tariffa percentuale.",
                         tariff_missing: 'Le date o le fasce tariffarie non coprono interamente un tipo di energia.',
                         dynamic_price_gap: 'Mancano prezzi nella fonte dinamica.',
                         quarterly_rmp_missing: 'Manca il prezzo di mercato di riferimento trimestrale dell’UFE.',
@@ -5247,6 +5250,10 @@ export const it = {
             },
             documentsTitle: 'Documenti annuali',
             annualReport: {
+                crossYear_one: "I totali fatturati escludono una fattura a cavallo di più anni e le relative note di credito.",
+                crossYear_other: "I totali fatturati escludono {{count}} fatture a cavallo di più anni e le relative note di credito.",
+                reviewWorkbook: "Consulti il foglio «Riconciliazione» in «Elettricità fatturata» (XLSX).",
+                workbookPeriod: "Per includere una fattura nel totale del file Excel, scelga un periodo personalizzato che la copra per intero.",
                 title: 'Rapporto annuale {{year}}',
                 downloadCsv: {
                     trend: 'Scarica i dati mensili in CSV',

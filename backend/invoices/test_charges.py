@@ -1,7 +1,8 @@
 """One-off charges (#924): who bears them, the shares, and the invoice lines."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
@@ -14,6 +15,8 @@ from zev.models import VatMode
 from .charges import charge_bearers, split_charge
 from .engine import generate_invoice, generate_invoices_for_zev
 from .models import Charge, ChargeAllocation, ChargeVatTreatment, InvoiceItem
+from .readiness import compute_readiness, compute_readiness_many
+from .workflow import allowed_actions, approve_invoice
 
 pytestmark = pytest.mark.django_db
 
@@ -239,8 +242,6 @@ def test_other_vat_modes_bill_the_charge_as_entered(mode):
 # ── readiness ────────────────────────────────────────────────────────────────
 
 def charges_step(zev):
-    from .readiness import compute_readiness
-
     steps = {step["key"]: step for step in compute_readiness(zev, JAN, JAN_END)["steps"]}
     return steps["charges"], list(steps)
 
@@ -303,8 +304,117 @@ def test_moving_membership_outside_the_period_leaves_a_stale_draft_for_review():
     assert not generate_invoices_for_zev(zev, JAN, JAN_END).invoices
     step, _ = charges_step(zev)
     assert step["detail_data"]["stale_drafts"] == 1
+    assert step["detail_data"]["unbilled_charges"] == ["Porto"]
     draft.delete()
     assert charges_step(zev)[0]["detail_data"]["unbilled_charges"] == ["Porto"]
+
+
+@pytest.mark.parametrize("treatment,legacy", [
+    (ChargeVatTreatment.TAXABLE, False),
+    (ChargeVatTreatment.PASS_THROUGH, False),
+    (ChargeVatTreatment.PASS_THROUGH, True),
+])
+def test_same_share_after_a_membership_change_can_be_a_different_charge(treatment, legacy):
+    zev = registered_zev()
+    member, _other = members(zev, 2)
+    member.valid_to = date(2026, 1, 15)
+    member.save(update_fields=["valid_to"])
+    early = charge(zev, day=date(2026, 1, 10), amount="100")
+    late = charge(zev, day=date(2026, 1, 25), amount="100", vat_treatment=treatment)
+    draft = generate_invoice(member, JAN, JAN_END)
+    assert charge_items(draft)[0].charge_revision == early.billing_revision
+    if legacy:
+        draft.items.update(charge_revision=None)
+    assert draft.vat_base_chf == draft.subtotal_chf == Decimal("50")
+    assert charges_step(zev)[0]["status"] == "done"
+
+    member.valid_from, member.valid_to = date(2026, 1, 16), JAN_END
+    member.save(update_fields=["valid_from", "valid_to"])
+    step, _ = charges_step(zev)
+    assert step["status"] == "todo" and step["detail_data"]["stale_drafts"] == 1
+    bulk = compute_readiness_many(zev, [JAN, FEB])
+    assert next(s for s in bulk[0]["steps"] if s["key"] == "charges") == step
+    assert next(s for s in bulk[1]["steps"] if s["key"] == "charges")["status"] == "done"
+
+    regenerated = generate_invoice(member, JAN, JAN_END)
+    assert charge_items(regenerated)[0].charge_revision == late.billing_revision
+    assert regenerated.subtotal_chf == Decimal("50")
+    assert regenerated.vat_base_chf == (0 if treatment == ChargeVatTreatment.PASS_THROUGH else 50)
+    assert charges_step(zev)[0]["status"] == "done"
+
+
+def test_charge_review_is_advisory_and_skips_issued_invoices(admin_user):
+    zev = factories.ZevFactory()
+    (member,) = members(zev, 1)
+    charge(zev)
+    draft = generate_invoice(member, JAN, JAN_END)
+    charge(zev, description="Repair")
+    assert charges_step(zev)[0]["status"] == "todo"
+    assert "approve" in allowed_actions(draft, admin_user)
+    approve_invoice(draft)
+    assert charges_step(zev)[0]["status"] == "done"
+    assert [item.description for item in charge_items(draft)] == ["Porto"]
+
+
+def test_readiness_compares_line_amounts_even_when_the_same_revisions_still_sum_to_the_same_total():
+    zev = factories.ZevFactory()
+    first, second, third = members(zev, 3)
+    second.valid_to = date(2026, 1, 15)
+    second.save(update_fields=["valid_to"])
+    third.valid_from = date(2026, 1, 16)
+    third.save(update_fields=["valid_from"])
+    for day in (10, 25):
+        charge(zev, day=date(2026, 1, day), amount="60", split_key=SplitKey.WEIGHT)
+    second.allocation_weight = Decimal("2")
+    second.save(update_fields=["allocation_weight"])
+    draft = generate_invoice(first, JAN, JAN_END)
+    assert sorted(item.total_chf for item in charge_items(draft)) == [20, 30]
+
+    second.allocation_weight, third.allocation_weight = Decimal("1"), Decimal("2")
+    for member in (second, third):
+        member.save(update_fields=["allocation_weight"])
+    assert charges_step(zev)[0]["detail_data"]["stale_drafts"] == 1
+
+
+def test_an_unchanged_save_and_a_language_switch_leave_shared_charges_current():
+    zev = factories.ZevFactory(invoice_language="de")
+    member, _other = members(zev, 2)
+    made = charge(zev)
+    generate_invoice(member, JAN, JAN_END)
+    made.save()
+    assert charges_step(zev)[0]["status"] == "done"
+    zev.invoice_language = "fr"
+    zev.save(update_fields=["invoice_language"])
+    assert charges_step(zev)[0]["status"] == "done"
+    made.description = "Repair"
+    made.save()
+    assert charges_step(zev)[0]["status"] == "todo"
+
+
+@pytest.mark.parametrize("change", [{"billing_revision": uuid4()}, {"description": "Updated"}])
+def test_charge_review_catches_snapshot_changes_even_before_the_draft_timestamp(change):
+    zev = factories.ZevFactory()
+    (member,) = members(zev, 1)
+    made = charge(zev, vat_treatment=ChargeVatTreatment.PASS_THROUGH)
+    draft = generate_invoice(member, JAN, JAN_END)
+    Charge.objects.filter(pk=made.pk).update(updated_at=draft.created_at - timedelta(seconds=1), **change)
+    assert charges_step(zev)[0]["detail_data"]["stale_drafts"] == 1
+
+
+def test_charge_review_queries_do_not_grow_with_charges_or_drafts(django_assert_num_queries):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    zev = factories.ZevFactory()
+    people = members(zev, 3)
+    charge(zev)
+    generate_invoice(people[0], JAN, JAN_END)
+    with CaptureQueriesContext(connection) as queries:
+        assert charges_step(zev)[0]["status"] == "done"
+    charge(zev, participants=people)
+    generate_invoices_for_zev(zev, JAN, JAN_END)
+    with django_assert_num_queries(len(queries)):
+        assert charges_step(zev)[0]["status"] == "done"
 
 
 def test_a_charge_nobody_can_bear_is_a_warning():

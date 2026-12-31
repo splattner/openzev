@@ -750,8 +750,15 @@ vigore, sia per le immissioni personali sia per la propria quota di quelle comun
 comportano addebiti. Nella categoria **Energia**, le comunità che includono l’IVA nei prezzi usano
 il prezzo di rete IVA inclusa.
 
-Imposti un prezzo di rete per ogni intervallo di immissione con percentuale diversa da zero. Una
-tariffa di immissione percentuale non può essere un supplemento né sovrapporsi a una tariffa con
+Verifichi tutte le componenti del prezzo di rete. Se scade la tariffa
+dell’energia, un corrispettivo per l’uso della rete può ancora fornire
+la base di calcolo. Per una lettura con percentuale diversa da zero,
+la fatturazione si ferma se nessuna componente ha un prezzo. Un prezzo
+di rete pari a zero è valido. Una fascia allo 0% non richiede una base.
+Dopo la correzione rigeneri le bozze interessate prima di approvarle.
+L’approvazione usa gli importi già salvati.
+
+Una tariffa di immissione percentuale non può essere un supplemento né sovrapporsi a una tariffa con
 premio legale. In caso di sovrapposizione modifichi le date di validità.
 
 **Configurazione:**

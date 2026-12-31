@@ -496,6 +496,10 @@ Admins verwalten HTML-/CSS-Vorlagen für Rechnungs-PDFs unter **Plattform → Vo
   bis sie **neu generiert** werden — einzeln oder durch Administratoren für eine ganze
   Abrechnungsperiode.
 
+Fügen Sie in einer eigenen Jahresabrechnung `{{ cross_year_warning }}` über
+der Rechnungstabelle ein. Die Vorschau zeigt einen Beispielhinweis zu
+ausgeschlossenen Perioden. Liegen alle Rechnungen im Jahr, bleibt das Feld leer.
+
 Auf schmalen Bildschirmen stehen PDF- und E-Mail-Editoren über der Feldreferenz. PDF-Vorschauen sind
 kürzer, damit die Referenz leichter erreichbar bleibt.
 

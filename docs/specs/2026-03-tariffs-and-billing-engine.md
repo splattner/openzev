@@ -970,6 +970,10 @@ documents, transfer archive, frontend).
    - Accumulate: `quantity` kWh at `quantity × effective_price` CHF, keyed by the resolved band so §4.7a can itemise it like an energy band.
    - Also track `base_total = quantity × grid_base_price_sum` (used for description rendering and `effective_percentage`, the blended rate an unitemised multi-band line actually billed at).
 
+Generation, preview, replacement and batch preflight require a priced grid
+component for billable non-zero percentages. See [percentage bands §5.2](2026-09-percentage-tariff-bands.md#52-engine-invoicesenginepy)
+for missing bases, explicit zero rates and error codes.
+
 **Fixed producer share.** The price follows the
 [feature spec](2026-12-fixed-share-local.md#settlement): the grid base above, one
 feed-in base and any included add-ons. `TariffResolver.rates` returns an unbanded
@@ -2311,6 +2315,7 @@ communities, series renaming and version planning (§3.1).
 `tariffs/test_percentage_bands.py` and `invoices/test_percentage_bands_engine.py` cover the
 data model, migration, serializers, `average_percentage`/`resolve_band`, and engine pricing/
 itemisation/preflight for percentage bands introduced by SPEC-2026-percentage-tariff-bands.
+Coverage includes static grid expiry, mixed recipients, zero rates and rollback.
 Feed-in cases cover personal and shared exports, comparisons, signed rates,
 VAT, missing grid bases and explicit zero prices.
 

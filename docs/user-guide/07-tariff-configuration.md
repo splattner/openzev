@@ -749,7 +749,12 @@ to personal exports and your share of community exports. Negative rates
 produce charges. In the **Energy** category, VAT-inclusive communities use
 the grid price including VAT.
 
-Set a grid price for each export interval with a non-zero percentage.
+Check all grid components. A remaining grid fee can still supply the base
+when the energy price expires. Generation stops if a reading billed at a
+non-zero percentage has no priced grid component. A grid price of zero is
+valid. A 0% band needs no base. After fixing a gap, regenerate affected
+drafts before approval. Approval uses the amounts already on the draft.
+
 A percentage feed-in tariff cannot be an add-on or overlap a statutory
 premium tariff. Adjust the validity dates if they overlap.
 

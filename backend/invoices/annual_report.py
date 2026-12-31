@@ -18,8 +18,8 @@ from metering.supplementary.stats import civil_window
 from metering.supplementary.surfaces import participants_gross
 from zev.parties import participant_name, participant_names
 
+from .annual_invoices import annual_invoices
 from .annual_statement import compute_savings
-from .models import billed_invoices
 
 
 def _rate(numerator: float, denominator: float) -> float | None:
@@ -49,23 +49,6 @@ def _balance(entry: dict) -> dict:
 
 def _empty_month() -> dict:
     return {"produced_kwh": 0.0, "consumed_kwh": 0.0, "imported_kwh": 0.0, "exported_kwh": 0.0}
-
-
-def _invoices_by_participant(zev, year: int) -> dict[str, list]:
-    """The year's billed invoices of ``zev`` grouped by participant id.
-
-    Same invoice selection as the annual statement (``billed_invoices``), so a
-    participant's rows here match their statement.
-    """
-    invoices = (
-        billed_invoices(zev, date(year, 1, 1), date(year, 12, 31))
-        .prefetch_related("items")
-        .order_by("period_start")
-    )
-    grouped: dict[str, list] = {}
-    for invoice in invoices:
-        grouped.setdefault(str(invoice.participant_id), []).append(invoice)
-    return grouped
 
 
 def compute_producer_uplift(invoices) -> dict | None:
@@ -114,7 +97,10 @@ def build_annual_report(zev, year: int) -> dict:
         row["previous_self_sufficiency_rate"] = prior["self_sufficiency_rate"] if prior else None
         months.append(row)
 
-    invoices = _invoices_by_participant(zev, year)
+    included, crossing = annual_invoices(zev, year)
+    invoices: dict[str, list] = {}
+    for invoice in included:
+        invoices.setdefault(str(invoice.participant_id), []).append(invoice)
     savings = {pid: compute_savings(rows) for pid, rows in invoices.items()}
     uplift = {pid: compute_producer_uplift(rows) for pid, rows in invoices.items()}
     names = {str(p.id): participant_name(p) for p in zev.participants.all()}
@@ -170,6 +156,7 @@ def build_annual_report(zev, year: int) -> dict:
         "zev_id": str(zev.id),
         "year": year,
         "has_data": current.has_data,
+        "excluded_cross_year_invoices": len(crossing),
         "has_behind_meter_generation": current.has_behind_meter_generation,
         "totals": _balance(current.totals),
         "previous_totals": _balance(previous.totals) if previous.has_data else None,

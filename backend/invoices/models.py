@@ -60,17 +60,17 @@ def issued() -> models.Q:
     )
 
 
-def billed_invoices(zev, start, end, participant=None):
-    """The invoices a report counts as billed in a window: issued and not
-    cancelled, for one participant or (``None``) the whole ZEV. The one rule
-    shared by the financial summary, the annual statement and the annual
-    report, so they agree on a participant's year."""
-    invoices = Invoice.objects.filter(
-        issued(), zev=zev, period_start__gte=start, period_end__lte=end,
-    ).exclude(status=InvoiceStatus.CANCELLED)
+def uncancelled_issued_invoices(zev, participant=None):
+    """Shared scope for billed totals and cross-year exclusions."""
+    invoices = Invoice.objects.filter(issued(), zev=zev).exclude(status=InvoiceStatus.CANCELLED)
     if participant is not None:
         invoices = invoices.filter(participant=participant)
     return invoices
+
+
+def billed_invoices(zev, start, end, participant=None):
+    """Only invoices wholly contained in the reporting window."""
+    return uncancelled_issued_invoices(zev, participant).filter(period_start__gte=start, period_end__lte=end)
 
 
 class InvoicePdfStatus(models.TextChoices):

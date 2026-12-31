@@ -1983,7 +1983,7 @@ export interface ReadinessStepDetailData {
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
         | 'bfe_publication_overdue' | 'bfe_market_import_failed' | 'bfe_reference_import_failed'
-        | 'bfe_market_billing_unavailable'
+        | 'bfe_market_billing_unavailable' | 'missing_percentage_grid_base'
         | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
     premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }
@@ -2848,6 +2848,8 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
+    /** Whole ZEV, including invoices with no metered energy in this year. */
+    excluded_cross_year_invoices: number
     /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance

@@ -525,6 +525,11 @@ in **Piattaforma → Modelli → Modelli PDF** (`/admin/templates/pdf`).
   non li **rigenera**. Può rigenerare il PDF di una singola fattura. Gli amministratori possono
   rigenerare i PDF di un intero periodo di fatturazione.
 
+In un conteggio annuale personalizzato, inserisca `{{ cross_year_warning }}`
+sopra la tabella delle fatture per indicare i periodi esclusi dai totali.
+L’anteprima mostra un esempio. Se tutte le fatture rientrano nell’anno,
+il campo rimane vuoto.
+
 Sugli schermi stretti, negli editor dei PDF e delle e-mail, l’elenco dei campi compare sotto
 l’editor. L’anteprima del PDF è più bassa per facilitare la consultazione dei campi.
 

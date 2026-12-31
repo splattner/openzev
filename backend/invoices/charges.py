@@ -20,6 +20,13 @@ CHARGE_SORT_ORDER = 950
 
 CENT = Decimal("0.01")
 
+_SHARED_MARKER = {
+    "de": "Anteil Gemeinschaftskosten",
+    "fr": "quote-part des frais communs",
+    "it": "quota dei costi comuni",
+    "en": "share of community costs",
+}
+
 
 @dataclass(frozen=True)
 class ChargeLine:
@@ -28,6 +35,11 @@ class ChargeLine:
     charge: Charge
     total_chf: Decimal
     shared: bool  # more than one participant bears the charge
+
+    def description(self, lang: str) -> str:
+        if self.shared:
+            return f"{self.charge.description} ({_SHARED_MARKER.get(lang, _SHARED_MARKER['de'])})"
+        return self.charge.description
 
     @property
     def pass_through(self) -> bool:

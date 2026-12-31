@@ -20,6 +20,7 @@ export function makeReport(overrides: Partial<AnnualReport> = {}): AnnualReport 
         zev_id: 'zev-1',
         year: swissYear() - 1,
         has_data: true,
+        excluded_cross_year_invoices: 0,
         has_behind_meter_generation: false,
         totals: BALANCE,
         previous_totals: { ...BALANCE, self_consumption_rate: 50, self_sufficiency_rate: 100 },

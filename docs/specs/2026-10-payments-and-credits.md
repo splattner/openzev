@@ -341,16 +341,12 @@ invoices:
 
 ### 4.6 One aggregation rule (phase 1)
 
-A new helper `billed_invoices(zev, start, end, participant=None)` in `invoices/models.py` returns
-the invoices that are `issued()`, not `cancelled`, and inside the window, for one participant or
-the whole ZEV. It is used by:
-
-| Report | Today | New |
-|---|---|---|
-| `financial_summary.generate_financial_summary_pdf` | `status = paid` | `billed_invoices`. Issued but unpaid invoices now count too: the summary reports what was billed. |
-| `annual_statement` invoice table and totals | everything except `cancelled` (drafts included) | `billed_invoices` (the `sent_only` filter for participants stays) |
-| `annual_report` | everything except `cancelled` | `billed_invoices` |
-| `views_dashboard` `total_revenue` | `sent` + `paid` | unchanged in phase 1. Phase 3: `billed_invoices` minus adjustment credits. |
+`uncancelled_issued_invoices(zev, participant=None)` scopes issued, uncancelled
+invoices. `billed_invoices` restricts these to whole periods within the inclusive
+window. For the annual report and both annual PDFs, `annual_invoices` reads
+overlapping invoices once, separates crossing periods for disclosure and
+prefetches items only for whole periods. The inbox statement applies
+`sent_only` to both groups. The dashboard's all-time revenue has no period filter.
 
 From phase 2, adjustment credits (`kind = adjustment`) inside the window are listed as negative rows
 in the annual statement's invoice table and subtracted from its totals. Reversal credits are not,

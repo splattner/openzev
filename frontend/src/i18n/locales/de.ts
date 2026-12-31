@@ -674,6 +674,7 @@ export const de = {
             annualInvoices: 'Rechnungen',
             annualInvoiceLoop: 'Schleife über Jahresrechnungen',
             annualInvoiceTotalSubtotal: 'Rechnungstotal Subtotal (CHF)',
+            annualCrossYearWarning: "Hinweis zu ausgeschlossenen jahresübergreifenden Rechnungen und ihren Abrechnungsperioden",
             annualInvoiceTotalTotal: 'Rechnungstotal Total (CHF)',
             annualMonthlyChart: 'Monatliches Balkendiagramm (SVG)',
             annualSavingsLocalChf: 'Lokale Energiekosten (CHF)',
@@ -2692,6 +2693,7 @@ export const de = {
                 dynamicPriceOverlap: "Die Preise für «{{tariff}}» überlappen sich um {{timestamp}}. Bitten Sie die Administration, die Preisquelle zu prüfen.",
                 importReadings: "Messwerte importieren",
                 fixedShareProblem: "{{tariff}} ({{timestamp}}) · {{problem}}",
+                missingPercentageGridBase: "Hinterlegen Sie für «{{tariff}}» am {{timestamp}} einen Netzpreis.",
                 missingFeedInGridBase: "Für «{{tariff}}» fehlt der Netzpreis für die Einspeisung am {{timestamp}}. Hinterlegen Sie einen Netztarif mit einem Preis für diesen Zeitraum.",
                 premiumBaseOverlap: "«{{tariff}}» und «{{other}}» überschneiden sich ab {{timestamp}}. Passen Sie die Gültigkeitsdaten so an, dass nur ein Einspeisetarif die Grundvergütung zahlt.",
                 invalidDynamicTariff: "«{{tariff}}» hat eine ungeeignete dynamische Quelle. Prüfen Sie Produkt und Energieart vor der Rechnungserstellung.",
@@ -5133,6 +5135,7 @@ export const de = {
                     tariffsTodo: 'Kein Energietarif konfiguriert',
                     tariffPricingWarn: 'Unvollständige Preise an {{days}} von {{total}} Tagen.',
                     priceIssues: {
+                        missing_percentage_grid_base: "Hinterlegen Sie für die Geltungsdauer des Prozenttarifs einen Netzpreis.",
                         tariff_missing: 'Gültigkeitszeiträume oder Tarifperioden decken eine Energieart nicht vollständig ab.',
                         dynamic_price_gap: 'In der dynamischen Quelle fehlen Preise.',
                         quarterly_rmp_missing: 'Der Referenzmarktpreis des BFE für das Quartal fehlt.',
@@ -5247,6 +5250,10 @@ export const de = {
             },
             documentsTitle: 'Jahresdokumente',
             annualReport: {
+                crossYear_one: "Die Rechnungstotale schliessen eine jahresübergreifende Rechnung und zugehörige Gutschriften aus.",
+                crossYear_other: "Die Rechnungstotale schliessen {{count}} jahresübergreifende Rechnungen und zugehörige Gutschriften aus.",
+                reviewWorkbook: "Zum Belegabgleich in «Verrechnete Stromkosten» (XLSX).",
+                workbookPeriod: "Damit eine Rechnung im Excel-Total zählt, wählen Sie einen eigenen Zeitraum, der die ganze Rechnung abdeckt.",
                 title: 'Jahresbericht {{year}}',
                 downloadCsv: {
                     trend: 'Monatswerte als CSV herunterladen',
