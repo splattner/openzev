@@ -97,14 +97,20 @@ describe('TariffDetailPane', () => {
         expect(history.querySelector('summary')?.textContent).toBe('pages.tariffs.versions.history')
         expect(history.open).toBe(false)
         expect(cards).toHaveLength(2)
+        expect(cards[0].getAttribute('aria-label')).toContain('pages.tariffs.versions.selected · 01.01.2001')
+        expect(cards[1].getAttribute('aria-label')).toBe('01.01.2999 – pages.tariffs.openEnded')
     })
 
     it('opens the history when a past version is shown, and says it is not the current one', async () => {
-        const container = await pane({ shownVersionId: 'past' })
+        const container = await pane({ shownVersionId: 'past', series: { ...series, versions: [current, past], version_count: 2 } })
         expect(container.querySelector<HTMLDetailsElement>('.disclosure')!.open).toBe(true)
         expect(container.querySelector('.tariff-version-row.is-shown.is-ended')).not.toBeNull()
+        expect(container.querySelector('.tariff-version-select')?.getAttribute('aria-pressed')).toBe('true')
         // The history heading already says it ended, so the card does not repeat it.
         const card = container.querySelector('.disclosure .tariff-version-card')!
+        const source = 'pages.tariffs.versions.selected · 01.01.2000 – 31.12.2000'
+        expect(card.getAttribute('aria-label')).toBe(source)
+        expect(container.querySelector('.disclosure summary')?.textContent).toContain(source)
         expect(card.querySelector('.badge, .tariff-version-card-state')).toBeNull()
         expect(card.querySelector('.tariff-version-card-window')?.textContent).toContain('\u2013')
     })
@@ -121,18 +127,35 @@ describe('TariffDetailPane', () => {
         expect(cards[1].querySelector('.tariff-change')?.textContent).toContain('+2.00 (+20\u00a0%)')
     })
 
-    it('folds the scheduled version to a line and opens it on request, or when it is the one shown', async () => {
+    it('opens the scheduled version on request without changing selection', async () => {
         const container = await pane()
         const [now, later] = [...container.querySelectorAll('.tariff-version-card')]
         expect(now.querySelector('.tariff-version-toggle')).toBeNull()
         const toggle = later.querySelector<HTMLButtonElement>('.tariff-version-toggle')!
         expect(toggle.getAttribute('aria-expanded')).toBe('false')
+        expect(toggle.hasAttribute('aria-controls')).toBe(false)
         expect(later.querySelector('.tariff-version-card-body')).toBeNull()
         await act(async () => { toggle.click() })
         expect(toggle.getAttribute('aria-expanded')).toBe('true')
         expect(later.querySelector(`#${toggle.getAttribute('aria-controls')}`)).not.toBeNull()
-        const shown = await pane({ shownVersionId: 'next' })
-        expect(shown.querySelectorAll('.tariff-version-toggle')[0].getAttribute('aria-expanded')).toBe('true')
+        expect(container.querySelector('.tariff-version-card.is-shown')).toBe(now)
+    })
+
+    it('keeps the selected scheduled version as the source even after folding it', async () => {
+        const onDuplicate = vi.fn()
+        const onNewVersion = vi.fn()
+        const container = await pane({ shownVersionId: 'next', onDuplicate, onNewVersion })
+        const toggle = container.querySelector<HTMLButtonElement>('.tariff-version-toggle')!
+        expect(toggle.getAttribute('aria-expanded')).toBe('true')
+        await act(async () => { toggle.click() })
+        expect(toggle.getAttribute('aria-expanded')).toBe('false')
+        expect(toggle.hasAttribute('aria-controls')).toBe(false)
+        const cards = [...container.querySelectorAll('.tariff-version-card')]
+        expect(cards[1].getAttribute('aria-label')).toContain('pages.tariffs.versions.selected · 01.01.2999')
+        act(() => container.querySelector<HTMLButtonElement>('[data-action-key="duplicate"]')!.click())
+        act(() => container.querySelector<HTMLButtonElement>('[data-action-key="new-version"]')!.click())
+        expect(onDuplicate).toHaveBeenCalledExactlyOnceWith(series, next)
+        expect(onNewVersion).toHaveBeenCalledExactlyOnceWith(series, next)
     })
 
     it('uses a named trash icon on the version card to ask the page to confirm', async () => {
@@ -155,6 +178,8 @@ describe('TariffDetailPane', () => {
         const energySeries = { ...series, billing_mode: 'energy', version_count: 1, active_version_id: 'e1', versions: [energy] } as unknown as TariffSeries
         const onDeletePeriod = vi.fn()
         const container = await pane({ series: energySeries, allSeries: [energySeries], onDeletePeriod })
+        expect(container.querySelector('.tariff-version-card.is-shown')).toBeNull()
+        expect(container.querySelector('[data-action-key="duplicate"]')?.textContent).toBe('pages.tariffs.versions.duplicate')
         const rows = [...container.querySelectorAll('.tariff-period-row')]
         expect(rows).toHaveLength(2)
         const trash = rows[1].querySelector<HTMLButtonElement>('.tariff-period-actions .button-danger')!

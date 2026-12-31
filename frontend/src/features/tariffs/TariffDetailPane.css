@@ -28,11 +28,6 @@
   background: var(--surface-card);
 }
 
-/* Which one the list pointed at, when the pane shows more than one. */
-.tariff-version-card.is-shown {
-  border-color: var(--brand-accent);
-}
-
 /* A price against the one before it; the words are for screen readers. */
 .tariff-change {
   color: var(--text-muted);
@@ -262,9 +257,30 @@
   background: var(--surface-card);
 }
 
+/* Offset the extra 3px of border so selecting a version keeps its text aligned. */
+.tariff-version-card.is-shown {
+  padding-inline-start: calc(1rem - 3px);
+}
+
+.tariff-version-row.is-shown .tariff-version-select {
+  padding-inline-start: calc(0.5rem - 3px);
+}
+
 .tariff-version-row.is-shown {
-  border-color: var(--brand-accent);
   background: var(--brand-pale);
+}
+
+/* A heavier leading edge distinguishes selection from the focus ring on a control. */
+.tariff-version-card.is-shown,
+.tariff-version-row.is-shown {
+  border-inline-start: 4px solid var(--brand-mid);
+}
+
+@media (forced-colors: active) {
+  .tariff-version-card.is-shown,
+  .tariff-version-row.is-shown {
+    border-inline-start-color: Highlight;
+  }
 }
 
 /* The whole row is the selector, so the click target matches the affordance. */

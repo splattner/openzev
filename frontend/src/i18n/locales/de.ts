@@ -3798,6 +3798,7 @@ export const de = {
                 },
             },
             versions: {
+                selected: 'Ausgewählte Version',
                 schedule: 'Preisänderung planen',
                 resultingPrices: 'Ab {{date}} gilt: {{prices}}',
                 history: 'Verlauf',

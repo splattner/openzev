@@ -158,8 +158,8 @@ bearbeiten** lässt Ihre Eingaben und Auswahl unverändert.
    - **Gültig ab** — Startdatum
    - **Gültig bis** — Enddatum (für laufenden Tarif leer lassen)
 
-   > **Tipp:** Lassen Sie **Gültig bis** leer. Wenn sich der Preis später ändert, nutzen Sie **Neue
-   > Version** statt zu bearbeiten oder einen zweiten Tarif anzulegen — siehe
+   > **Tipp:** Lassen Sie **Gültig bis** leer. Wenn sich der Preis ändert, erstellen Sie mit
+   > **Preisänderung planen** eine neue Version desselben Tarifs. Siehe
    > [Tarifversionen](#tarifversionen).
 
 4. Konfigurieren Sie den Preis: den [festen Produzentenanteil](#fester-produzentenanteil), den
@@ -990,7 +990,7 @@ Lokalenergie                                    ← ein Tarif, drei Versionen
 1. Klicken Sie auf den Tarif, um seinen Detailbereich zu öffnen, und klicken Sie auf **Preisänderung
    planen**
 2. Geben Sie das Datum ein, ab dem die neuen Preise gelten (Standard: heute)
-3. Passen Sie die aus der aktuellen Version vorausgefüllten Preise an. Wechseln Sie zur
+3. Passen Sie die aus der ausgewählten Version vorausgefüllten Preise an. Wechseln Sie zur
    [Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie),
    wählen Sie die BFE-Quellen und geben die geltende Minimalvergütung ein.
 4. Klicken Sie auf **Preisänderung planen**
@@ -1017,9 +1017,14 @@ Die Tarifseite zeigt **einen Eintrag pro Tarif** mit der von der aktuellen Liste
 Version, statt jede Version einzeln aufzulisten. Klicken Sie darauf, um den Detailbereich daneben zu
 öffnen.
 
-Oben im Detailbereich wirken **Preisänderung planen**, **Umbenennen** und **Duplizieren** auf den
-gesamten Tarif. Darunter besitzt jede gültige oder geplante Version eine eigene Karte, die gültige
-zuerst:
+Jede aktuelle oder geplante Version hat eine eigene Karte. Wählen Sie die
+angezeigte Version über den Tarifnamen, die geplante Änderung über ihren
+Link oder eine frühere Version im **Verlauf**.
+
+**Preisänderung planen** und **Duplizieren** übernehmen die Werte der
+ausgewählten Version. Bei mehreren Versionen kennzeichnet ein dickerer
+linker Rand die Auswahl. Eine andere Karte aufzuklappen oder den **Verlauf**
+zuzuklappen ändert die Auswahl nicht. **Umbenennen** gilt für alle Versionen.
 
 ![Aktuelle Version eines Tarifs und geplante Änderung](../screenshots/07e-tariff-scheduled-change.png)
 

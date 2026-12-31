@@ -3798,6 +3798,7 @@ export const fr = {
                 },
             },
             versions: {
+                selected: 'Version sélectionnée',
                 schedule: 'Planifier un changement de prix',
                 resultingPrices: 'À partir du {{date}} : {{prices}}',
                 history: 'Historique',

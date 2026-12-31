@@ -375,7 +375,8 @@ test('a full-length band name and its version fit on a phone in forced colours',
     await change.press('Enter')
     for (const year of [2026, 2027]) {
       const dates = `01.01.${year} – 31.12.${year}`
-      const card = page.getByRole('region', { name: dates, exact: true })
+      const windowLabel = year === 2027 ? `Ausgewählte Version · ${dates}` : dates
+      const card = page.getByRole('region', { name: windowLabel, exact: true })
       const name = `Bearbeiten: ${label} · ${dates}`
       const edit = card.getByRole('button', { name, exact: true })
       await edit.focus()
@@ -469,7 +470,76 @@ test('the next version is read from the current row and opens through the URL an
   }
 })
 
+// WCAG relative luminance of the opaque sRGB colours used for version selection.
+function luminance(rgb: string) {
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(rgb)
+  if (!channels) throw new Error(`Expected opaque sRGB, received ${rgb}`)
+  const [r, g, b] = channels.slice(1).map(channel => {
+    const value = Number(channel) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+async function expectVersionMarker(selected: Locator) {
+  await expect(selected).toHaveCSS('border-inline-start-width', '4px')
+  const [edge, fill] = await selected.evaluate(element => {
+    const style = getComputedStyle(element)
+    return [style.borderInlineStartColor, style.backgroundColor]
+  })
+  const [dark, light] = [luminance(edge), luminance(fill)].sort((a, b) => a - b)
+  expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(3)
+
+  await selected.page().emulateMedia({ forcedColors: 'active' })
+  const highlight = await selected.evaluate(element => {
+    const probe = document.createElement('span')
+    probe.style.border = '1px solid Highlight'
+    element.append(probe)
+    const color = getComputedStyle(probe).borderInlineStartColor
+    probe.remove()
+    return color
+  })
+  await expect(selected).toHaveCSS('border-inline-start-color', highlight)
+  await expect(selected).toHaveCSS('border-inline-start-width', '4px')
+  await selected.page().emulateMedia({ forcedColors: 'none' })
+}
+
 for (const width of [400, 1440]) {
+  test(`selection follows the opener and stays distinct in forced colours at ${width}px`, async ({ page }) => {
+    await tariffs(page, [{ ...grid, versions: [next, current], version_count: 2 }])
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/tariffs')
+    for (const [index, selector] of ['.tariff-select', '.tariff-next-change'].entries()) {
+      const opener = page.locator(selector)
+      await opener.press('Enter')
+      const cards = page.locator('.tariff-version-card')
+      const selected = cards.nth(index)
+      await expect(selected).toHaveAccessibleName(/^Selected version · /)
+      await expectVersionMarker(selected)
+      await expect(cards.nth(1 - index)).toHaveCSS('border-inline-start-width', '1px')
+      await page.keyboard.press('Escape')
+      await expect(opener).toBeFocused()
+    }
+  })
+
+  test(`folding History keeps the source of both price actions clear at ${width}px`, async ({ page }) => {
+    const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31',
+      periods: [band('past-flat', '0.245', { tariff: 'past' })] }
+    await tariffs(page, [{ ...grid, versions: [current, past], version_count: 2 }])
+    await page.setViewportSize({ width, height: 900 })
+    for (const name of ['Schedule price change', 'Duplicate']) {
+      await page.goto('/tariffs?tariff=42%3AGrid&version=past')
+      const pane = page.locator('.detail-pane')
+      const history = pane.locator('summary').filter({ hasText: 'History' })
+      await history.press('Enter')
+      await expect(pane.locator('.tariff-version-select')).toHaveCount(0)
+      const source = 'Selected version · 01.01.2025 – 31.12.2025'
+      await expect(history).toContainText(source)
+      await pane.getByRole('button', { name: `${name} · ${source}`, exact: true }).press('Enter')
+      await expect(pane.locator('.tariff-version-price-row input')).toHaveValue('0.245')
+    }
+  })
+
   test(`an older version keeps the scheduled change as the return target at ${width}px`, async ({ page }) => {
     const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
     await tariffs(page, [{ ...grid, versions: [next, current, past] }])
@@ -482,6 +552,7 @@ for (const width of [400, 1440]) {
       await pane.locator('summary').filter({ hasText: 'History' }).press('Enter')
       await pane.locator('.tariff-version-select').press('Enter')
       await expect(page).toHaveURL(/version=past/)
+      await expectVersionMarker(pane.locator('.tariff-version-row:has([aria-pressed="true"])'))
       if (viaBack) await page.goBack()
       else await page.keyboard.press('Escape')
       await expect(pane).toBeHidden()

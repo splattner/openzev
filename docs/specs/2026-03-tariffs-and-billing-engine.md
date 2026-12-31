@@ -1644,7 +1644,9 @@ beside the list when the content area is at least 62rem wide, otherwise the pane
 replaces the list (the list is `hidden`, so it leaves the tab order and the
 accessibility tree). At list widths up to 56rem the card header shows the
 category only. Sortable headings return in table mode. Forced colours add
-a 3px inset `Highlight` outline to the selected row. Closing the pane
+a 3px inset `Highlight` outline to the selected row. The selected version
+supplies the prices for **Schedule price change** and **Duplicate**, even
+when its card or history is folded. Closing the pane
 restores focus to the original name, scheduled-change or validity button when
 present, even after switching versions. See the split-view spec for the layout contract.
 The toolbar is the sole **New Tariff** opener for writers even on an empty
