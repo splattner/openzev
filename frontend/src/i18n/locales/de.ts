@@ -943,7 +943,6 @@ export const de = {
             continueAs: 'Weiter als {{account}}',
             confirmCurrent: 'Diese Sitzung abmelden?',
             changed: 'Das Konto oder die Sitzung hat gewechselt. Laden Sie die Seite neu, um zu prüfen, wer angemeldet ist.',
-            logoutFailed: 'Die Abmeldung wurde nicht bestätigt. Sie sind möglicherweise noch angemeldet. Versuchen Sie es erneut, bevor Sie das Gerät verlassen.',
             title: 'Sitzungen',
             description: 'Bestätigen Sie Ihre Identität, um Sitzungen zu prüfen und abzumelden. Sitzungen enden nach 30 Minuten Inaktivität oder spätestens nach 12 Stunden.',
             inspect: 'Sitzungen prüfen',

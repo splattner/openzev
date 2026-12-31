@@ -943,7 +943,6 @@ export const fr = {
             continueAs: 'Continuer en tant que {{account}}',
             confirmCurrent: 'Fermer cette session ?',
             changed: 'Le compte ou la session a changé. Rechargez la page pour vérifier qui est connecté.',
-            logoutFailed: 'Déconnexion non confirmée. La session peut être encore active. Réessayez avant de quitter cet appareil.',
             title: 'Sessions',
             description: 'Confirmez votre identité pour consulter et fermer les sessions. Les sessions prennent fin après 30 minutes d’inactivité ou 12 heures au total.',
             inspect: 'Consulter les sessions',

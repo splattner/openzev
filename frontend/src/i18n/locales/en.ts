@@ -952,7 +952,6 @@ export const en = {
             continueAs: 'Continue as {{account}}',
             confirmCurrent: 'Sign out of this session?',
             changed: 'This browser has switched accounts or sessions. Reload to check who is signed in.',
-            logoutFailed: 'Could not confirm sign-out. This browser may still be signed in. Retry before leaving it.',
             title: 'Sessions',
             description: 'Confirm your identity to review and sign out sessions. Sessions end after 30 minutes of inactivity or 12 hours in total.',
             inspect: 'Review sessions',
