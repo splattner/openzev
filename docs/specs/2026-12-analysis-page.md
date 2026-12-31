@@ -42,6 +42,13 @@ during loading only within the same account and community. All plus one
 participant uses a visible radio group. Longer lists use a select. Reset the selection before querying
 a new community or after changing accounts. The personal view makes no balance requests on Analysis.
 
+Balance and Analysis distinguish identical names using the [community
+summary's meter details](2026-03-metering-import-and-quality.md#54-dashboard-summary).
+As in Savings, use sorted distinct locations (meter ID when blank), then
+a distinguishing start date, meter IDs or a localised participation reference.
+Include the previous selection by ID even when absent from the period.
+Rebuild labels from raw data in the current language.
+
 | Selected shell role | Requested grouping | Rows used |
 |---|---|---|
 | Admin, manager or viewer, all participants | `zev` | Physical community consumption and hourly exports, requiring `meta.scope = zev` |

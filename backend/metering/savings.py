@@ -20,6 +20,7 @@ from zev import access
 from zev.models import AllocationMode, MeteringPointAssignment, Participant, Zev
 
 from .models import READING_DURATIONS, ReadingResolution
+from .participant_sites import add_personal_meters
 from .savings_prices import price_option, savings_prices
 from .supplementary.permissions import feature_enabled
 from .supplementary.stats import gross_energy
@@ -96,14 +97,9 @@ def savings_options(user, *, zev_id, date_from, date_to):
     }
     if not managed and not by_id:
         raise Http404
-    meters = MeteringPointAssignment.objects.filter(
-        participant_id__in=by_id, allocation_mode=AllocationMode.PERSONAL,
-        metering_point__zev=zev, metering_point__meter_type__in=CONSUMPTION_METER_TYPES,
-    ).active_during(date_from, date_to).order_by("metering_point__meter_id").values_list(
-        "participant_id", "metering_point__meter_id", "metering_point__location_description",
-    ).distinct()
-    for participant_id, meter_id, location in meters:
-        by_id[participant_id]["meters"].append({"meter_id": meter_id, "location": location.strip()})
+    add_personal_meters(
+        by_id, date_from, date_to, metering_point__zev=zev, metering_point__meter_type__in=CONSUMPTION_METER_TYPES,
+    )
     choices = sorted(by_id.values(), key=lambda p: (p["name"].casefold(), p["valid_from"]))
     prices = savings_prices(zev, date_from, date_to)
     return {"participants": choices, "references": [price_option(key, rates) for key, rates in prices.items()]}

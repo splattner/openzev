@@ -482,9 +482,12 @@ alongside `onboarding_url`, which the Participants page shows under the link
   the link's state, not portal access; setting a password revokes the link.
   Send/copy/revoke operations capture
   the submitting account/community/write-capability scope and recheck it before
-  dispatch. Successful requests invalidate that community's participant query;
-  obsolete completions do not display a URL or notify. Existing notices clear
-  on scope changes, including manager-to-viewer transitions. Delayed success/error
+  dispatch. Refresh that community’s participant list after success or failed
+  delivery. Only the original session and scope may show a link. A scope change
+  clears it. Successful revocation, unlinking or removal clears that participation’s
+  notice even if refresh fails. A read started after issuance also clears it for a
+  missing or anonymised row, absent, expired or revoked link, or different expiry.
+  Delayed success/error
   and notice-reset coverage is in `frontend/tests/participant-write-scope.test.ts`.
   Send/copy map `own_login_required` and `login_setup_required` to localized
   instructions; revoke uses its ordinary failure handler.

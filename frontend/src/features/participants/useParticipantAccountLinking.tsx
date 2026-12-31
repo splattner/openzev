@@ -26,37 +26,43 @@ export function useParticipantAccountLinking({
     isAdmin,
     participants,
     isCurrent,
+    sessionActive,
+    onUnlinked,
     confirm,
 }: {
     isAdmin: boolean
     participants: Participant[]
     isCurrent: () => boolean
+    sessionActive: () => boolean
+    onUnlinked?: (participantId: string) => void
     confirm: (options: ConfirmOptions) => void
 }) {
     const { t } = useTranslation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
-    const [target, setTarget] = useState<{ id: string; name: string; isCurrent: () => boolean } | null>(null)
+    type Submission = { participantId: string; current: () => boolean; sessionActive: () => boolean }
+    const [target, setTarget] = useState<(Submission & { name: string }) | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const available = target && isAdmin && participants.some(row => row.id === target.id && !row.anonymized_at && row.user == null)
+    const available = target && isAdmin && participants.some(row => row.id === target.participantId && !row.anonymized_at && row.user == null)
     useLayoutEffect(() => {
-        if (target && (!available || !target.isCurrent())) setTarget(null)
+        if (target && (!available || !target.current())) setTarget(null)
     }, [target, available, isCurrent])
 
     const usersQuery = useQuery({ queryKey: queryKeys.auth.users(), queryFn: fetchUsers, enabled: isAdmin })
 
     function refresh(participant: Participant) {
         markListForRefresh(queryClient, queryKeys.zev.participants(participant.zev))
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'participants'] })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(participant.zev) })
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
     }
 
     const linkMutation = useMutation({
-        mutationFn: ({ participantId, userId, current }: { participantId: string; userId: number; current: () => boolean }) => {
+        mutationFn: ({ participantId, userId, current }: Submission & { userId: number }) => {
             if (!current()) throw new Error(t('common.error'))
             return linkParticipantAccount(participantId, userId)
         },
-        onSuccess: (participant, { current }) => {
+        onSuccess: (participant, { current, sessionActive }) => {
+            if (!sessionActive()) return
             refresh(participant)
             if (!current()) return
             setTarget(null)
@@ -69,12 +75,20 @@ export function useParticipantAccountLinking({
     })
 
     const unlinkMutation = useMutation({
-        mutationFn: (participantId: string) => unlinkParticipantAccount(participantId),
-        onSuccess: (participant) => {
-            pushToast(t('pages.accounts.feedback.unlinkSuccess'), 'success')
-            refresh(participant)
+        mutationFn: ({ participantId, current }: Submission) => {
+            if (!current()) throw new Error(t('common.error'))
+            return unlinkParticipantAccount(participantId)
         },
-        onError: (err) => pushToast(formatApiError(err, t('pages.accounts.feedback.unlinkFailed')), 'error'),
+        onSuccess: (participant, { current, sessionActive }) => {
+            if (!sessionActive()) return
+            refresh(participant)
+            if (!current()) return
+            onUnlinked?.(participant.id)
+            pushToast(t('pages.accounts.feedback.unlinkSuccess'), 'success')
+        },
+        onError: (err, { current }) => {
+            if (current()) pushToast(formatApiError(err, t('pages.accounts.feedback.unlinkFailed')), 'error')
+        },
     })
 
     const linkable = linkableAccounts(usersQuery.data ?? [])
@@ -86,7 +100,7 @@ export function useParticipantAccountLinking({
         pending: linkMutation.isPending || unlinkMutation.isPending,
         openLink(participant: Participant, name: string) {
             setError(null)
-            setTarget({ id: participant.id, name, isCurrent })
+            setTarget({ participantId: participant.id, name, current: isCurrent, sessionActive })
         },
         confirmUnlink(participant: Participant, name: string, username: string) {
             confirm({
@@ -94,7 +108,7 @@ export function useParticipantAccountLinking({
                 message: t('pages.accounts.unlinkMessage', { username, name }),
                 confirmText: t('pages.accounts.unlinkConfirm'),
                 cancelText: t('common.cancel'),
-                onConfirm: () => consumeReportedError(unlinkMutation.mutateAsync(participant.id)),
+                onConfirm: () => consumeReportedError(unlinkMutation.mutateAsync({ participantId: participant.id, current: isCurrent, sessionActive })),
             })
         },
         linkModal: target && available ? (
@@ -103,7 +117,7 @@ export function useParticipantAccountLinking({
                 accounts={linkable}
                 error={error}
                 pending={linkMutation.isPending}
-                onSubmit={(userId) => linkMutation.mutate({ participantId: target.id, userId, current: target.isCurrent })}
+                onSubmit={(userId) => linkMutation.mutate({ ...target, userId })}
                 onClose={() => setTarget(null)}
             />
         ) : null,

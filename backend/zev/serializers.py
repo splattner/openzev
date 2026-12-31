@@ -11,7 +11,7 @@ from .grid_operators import grid_operator_ids
 from django.utils import timezone
 
 from .models import (
-    Building, GridConfigurationError, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
+    MANAGING_ROLES, Building, GridConfigurationError, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
     MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole,
     normalize_secondary_meter_id, validate_meter_identities, validity_date_errors,
 )
@@ -296,6 +296,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
     # written through to it (ADR 0028): every participation of that party shows
     # the change. ``party`` attaches a new participation to an existing party.
     party = serializers.PrimaryKeyRelatedField(queryset=Party.available(), required=False)
+    party_email_if_missing = serializers.EmailField(required=False, write_only=True, max_length=254)
     kind = serializers.ChoiceField(choices=PartyKind.choices, required=False)
     title = serializers.ChoiceField(choices=PartyTitle.choices, required=False, allow_blank=True)
     first_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
@@ -419,7 +420,11 @@ class ParticipantSerializer(serializers.ModelSerializer):
         if kind == PartyKind.PERSON and not current("last_name").strip():
             raise serializers.ValidationError({"last_name": "A person needs a last name."})
 
-        email = current("email").strip()
+        if "party_email_if_missing" in attrs and (self.instance is not None or not party or "email" in attrs):
+            raise serializers.ValidationError({
+                "party_email_if_missing": "Only supply this when creating with an existing party and no separate email.",
+            })
+        email = attrs.get("party_email_if_missing", current("email")).strip()
         if not email:
             raise serializers.ValidationError({"email": "Participant email is required."})
 
@@ -443,6 +448,18 @@ class ParticipantSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         try:
+            # A picker can be stale. Never replace a shared address added since
+            # the form opened. Hold the party lock through account creation.
+            if email := validated_data.pop("party_email_if_missing", None):
+                party = Party.available().select_for_update().filter(
+                    pk=validated_data["party"].pk, zev=validated_data["zev"],
+                ).first()
+                if party is None or party.email.strip():
+                    raise serializers.ValidationError({
+                        "code": "participant_contact_changed",
+                        "detail": "The contact has changed. Check the selection and try again.",
+                    })
+                validated_data.update(party=party, email=email)
             participant = super().create(validated_data)
             account = ensure_participant_account(participant)
             # A protected account can win a concurrent create after validate().
@@ -484,6 +501,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
             "full_name",
             "display_name",
             "party",
+            "party_email_if_missing",
             "kind",
             "title",
             "first_name",
@@ -532,6 +550,7 @@ class PartySerializer(serializers.ModelSerializer):
     display_name = serializers.ReadOnlyField()
     participations = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
+    requires_independent_login = serializers.SerializerMethodField()
     accounts = serializers.SerializerMethodField()
     team = serializers.UUIDField(source="team_id", required=False, allow_null=True)
     team_name = serializers.CharField(source="team.name", read_only=True, allow_null=True)
@@ -575,6 +594,10 @@ class PartySerializer(serializers.ModelSerializer):
             for row in sorted(obj.participations.all(), key=lambda row: (row.valid_from, str(row.pk)))
         ]
 
+    def get_requires_independent_login(self, obj) -> bool:
+        # The account guard also applies to past managing roles, omitted by current_roles.
+        return any(row.role in MANAGING_ROLES for row in obj.roles.all())
+
     def get_roles(self, obj):
         return current_roles(obj)
 
@@ -601,7 +624,8 @@ class PartySerializer(serializers.ModelSerializer):
         fields = [
             "id", "zev", "kind", "title", "first_name", "last_name", "organisation_name", "name_addition",
             "email", "phone", "address_line1", "address_line2", "postal_code", "city", "notes",
-            "display_name", "participations", "roles", "accounts", "team", "team_name", "created_at", "updated_at",
+            "display_name", "participations", "roles", "requires_independent_login", "accounts",
+            "team", "team_name", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "display_name", "participations", "roles", "accounts", "created_at", "updated_at"]
 

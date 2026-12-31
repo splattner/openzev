@@ -39,6 +39,7 @@ const PLAIN_CODES: Record<string, string> = {
   password_too_common: 'account.passwordCommon',
   password_too_similar: 'account.passwordContext',
   password_invalid: 'account.passwordInvalid',
+  participant_contact_changed: 'pages.participants.form.partyChanged',
   csrf_failed: 'apiErrors.csrfFailed',
   reauth_required: 'reauth.expired',
   reauth_expired: 'reauth.expired',

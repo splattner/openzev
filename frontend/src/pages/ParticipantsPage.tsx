@@ -46,7 +46,7 @@ import { PageState } from '../components/PageState'
 import { useTranslation } from 'react-i18next'
 import { deliverContract } from '../lib/api/inbox'
 import { useToast } from '../lib/toast'
-import { todayBusinessIso } from '../lib/dates'
+import { compareTimestamps, todayBusinessIso } from '../lib/dates'
 import { formatParticipantName, repeatedParties } from '../lib/participantFormat'
 import { getTitleLabelMap } from '../lib/participantTitle'
 import type { Participant, ParticipantInput } from '../types/api'
@@ -58,6 +58,16 @@ function getParticipantValidityState(participant: Participant, todayIso: string)
     if (participant.valid_from > todayIso) return 'upcoming'
     if (participant.valid_to && participant.valid_to < todayIso) return 'ended'
     return 'current'
+}
+
+type LinkNotice = ParticipantOnboardingNoticeData & { participantId: string; revision: number }
+
+function linkIsStale(notice: LinkNotice, rows: Participant[]) {
+    const row = rows.find(participant => participant.id === notice.participantId)
+    if (!row || row.anonymized_at || row.onboarding_status === 'revoked' || row.onboarding_status === 'expired'
+        || row.onboarding_status === 'not_sent') return true
+    const expiry = row.onboarding_link_expires_at
+    return expiry === null || (!!expiry && !!notice.onboardingExpiresAt && compareTimestamps(expiry, notice.onboardingExpiresAt) !== 0)
 }
 
 export function ParticipantsPage() {
@@ -74,9 +84,19 @@ export function ParticipantsPage() {
     const focusField = searchParams.get('field')
     const [highlightedId, setHighlightedId] = useState<string | null>(null)
     const { isZevScope, canWriteSelectedCommunity, shellRole } = useCommunityAccess()
+    const [onboardingNotice, setOnboardingNotice] = useState<LinkNotice | null>(null)
+    const linkRevision = useRef(0)
     const { data, accessDenied, needsRefresh, isPostWriteError, isLoading, isLoadingError, isRefetchError, isFetching, refetch } = useManagementList({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
-        queryFn: () => fetchParticipants(selectedZevId),
+        queryFn: async ({ signal }) => {
+            // Only an uncancelled server read started after issuance can retire a link.
+            const revision = linkRevision.current
+            const rows = await fetchParticipants(selectedZevId)
+            if (revision && !signal.aborted) {
+                setOnboardingNotice(notice => notice?.revision === revision && linkIsStale(notice, rows) ? null : notice)
+            }
+            return rows
+        },
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
     const { scope, isCurrent, assertWritable } = useWriteScope({
@@ -85,10 +105,6 @@ export function ParticipantsPage() {
     const cancelConfirmation = useEffectEvent(handleCancel)
     const isManagedScope = isZevScope
     const participants = data ?? []
-    const accountLinking = useParticipantAccountLinking({
-        isAdmin: shellRole === 'admin' && !accessDenied, participants, confirm,
-        isCurrent: () => isCurrent(scope) && isCurrentSession(),
-    })
     // A refetch can disable the map or change providers. Suspend the old layer while it runs.
     const mapQuery = useQuery({
         queryKey: queryKeys.zev.buildingMapTiles(),
@@ -113,13 +129,27 @@ export function ParticipantsPage() {
     const [searchTerm, setSearchTerm] = useState('')
     const searchRef = useRef<HTMLInputElement>(null)
     const [readinessFilter, setReadinessFilter] = useState<ParticipantReadinessFilter>('active')
-    const [onboardingNotice, setOnboardingNotice] = useState<ParticipantOnboardingNoticeData | null>(null)
     const [modalFocusField, setModalFocusField] = useState<'valid_to' | null>(null)
 
     const titleLabelByValue = useMemo(() => getTitleLabelMap(t), [t])
 
     const submission = { scope, sessionActive: isCurrentSession }
     type Submission = typeof submission
+    type LinkRequest = Submission & { participantId: string; action: 'copy' | 'send' }
+    const latestLinkRequest = useRef<LinkRequest | null>(null)
+
+    function forgetLink(participantId: string) {
+        // An earlier send/copy response must not restore a revoked link.
+        if (latestLinkRequest.current?.participantId === participantId) latestLinkRequest.current = null
+        setOnboardingNotice(notice => notice?.participantId === participantId ? null : notice)
+    }
+
+    const accountLinking = useParticipantAccountLinking({
+        isAdmin: shellRole === 'admin' && !accessDenied, participants, confirm,
+        isCurrent: () => isCurrent(scope) && isCurrentSession(),
+        sessionActive: isCurrentSession,
+        onUnlinked: forgetLink,
+    })
 
     function assertParticipantWritable({ scope: submittingScope, sessionActive }: Submission) {
         assertWritable(submittingScope)
@@ -147,7 +177,11 @@ export function ParticipantsPage() {
             pushToast(t('pages.participants.messages.created'), 'success')
         },
         onError: (error, variables) => {
-            if (variables.sessionActive() && isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.createFailed')), 'error')
+            if (!variables.sessionActive() || !isCurrent(variables.scope)) return
+            if (variables.payload.party) void queryClient.invalidateQueries({ queryKey: queryKeys.zev.parties(variables.payload.zev) })
+            const accountError = variables.payload.party_email_if_missing && apiErrorPayload(error)?.user
+            pushToast(accountError ? t('pages.participants.form.checkLogin')
+                : formatApiError(error, t('pages.participants.messages.createFailed')), 'error')
         },
     })
 
@@ -182,7 +216,7 @@ export function ParticipantsPage() {
             if (!variables.sessionActive()) return
             refreshAfterWrite(variables.zevId, variables)
             if (!isCurrent(variables.scope)) return
-            setOnboardingNotice(null)
+            forgetLink(variables.id)
             if (variables.action === 'anonymize') {
                 pushToast(t(result?.shared_party_preserved ? 'pages.participants.anonymize.shared' : 'pages.participants.anonymize.done'), 'success')
             } else {
@@ -198,11 +232,6 @@ export function ParticipantsPage() {
         },
     })
 
-    function participantDisplayName(participantId: string): string {
-        const participant = data?.find((entry) => entry.id === participantId)
-        return participant ? `${participant.first_name} ${participant.last_name}` : t('pages.participants.fallbackName')
-    }
-
     function onboardingLinkError(error: unknown): string {
         const code = apiErrorPayload(error)?.code
         if (code === 'login_setup_required') return t('pages.participants.messages.loginSetupRequired')
@@ -215,73 +244,73 @@ export function ParticipantsPage() {
         // Refresh both list consumers without refetching open participant history.
         void queryClient.invalidateQueries({ queryKey: prefix, exact: true })
         const { accountId, canWrite, scopeKey: role } = submitted
-        void queryClient.invalidateQueries({ queryKey: queryKeys.managementList(prefix, { accountId, canWrite, role }), exact: true })
+        const listKey = queryKeys.managementList(prefix, { accountId, canWrite, role })
+        void queryClient.invalidateQueries({ queryKey: listKey, exact: true })
     }
 
-    const sendLinkMutation = useMutation({
-        mutationFn: ({ participantId, scope: submittingScope }: { participantId: string; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return sendOnboardingLink(participantId)
+    const linkMutation = useMutation({
+        mutationFn: async (request: LinkRequest) => {
+            assertParticipantWritable(request)
+            return request.action === 'send' ? sendOnboardingLink(request.participantId) : getOnboardingLink(request.participantId)
         },
         onSuccess: (result, variables) => {
-            refreshOnboardingStatus(variables.scope)
-            if (!isCurrent(variables.scope)) return
-            const { participantId } = variables
-            const participant = data?.find((entry) => entry.id === participantId)
-            pushToast(
-                t('pages.participants.messages.onboardingLinkSent', { email: participant?.email || '' }),
-                'success',
-            )
+            if (!variables.sessionActive()) return
+            if (!isCurrent(variables.scope) || latestLinkRequest.current !== variables) {
+                refreshOnboardingStatus(variables.scope)
+                return
+            }
+            const { participantId, action } = variables
+            const participant = data?.find(entry => entry.id === participantId)
+            if (action === 'send') {
+                pushToast(t('pages.participants.messages.onboardingLinkSent', { email: participant?.email || '' }), 'success')
+            }
             setOnboardingNotice({
-                participantName: participantDisplayName(participantId),
+                revision: ++linkRevision.current,
+                participantId,
+                participantName: participant ? formatParticipantNameWithTitle(participant) : t('pages.participants.fallbackName'),
                 onboardingUrl: result.onboarding_url,
                 onboardingExpiresAt: result.onboarding_expires_at,
-                message: t('pages.participants.messages.onboardingLinkSentDetail'),
+                message: t(action === 'send' ? 'pages.participants.messages.onboardingLinkSentDetail' : 'pages.participants.messages.onboardingLinkCopiedDetail'),
             })
+            refreshOnboardingStatus(variables.scope)
         },
         onError: (error, variables) => {
-            if (apiErrorPayload(error)?.code === 'onboarding_delivery_failed') refreshOnboardingStatus(variables.scope)
-            if (isCurrent(variables.scope)) pushToast(onboardingLinkError(error), 'error')
+            if (!variables.sessionActive()) return
+            // Delivery can fail after the server has already issued a link.
+            if (variables.action === 'send') refreshOnboardingStatus(variables.scope)
+            if (isCurrent(variables.scope) && latestLinkRequest.current === variables) pushToast(onboardingLinkError(error), 'error')
+        },
+        onSettled: (_result, _error, variables) => {
+            if (latestLinkRequest.current === variables) latestLinkRequest.current = null
         },
     })
 
-    const copyLinkMutation = useMutation({
-        mutationFn: ({ participantId, scope: submittingScope }: { participantId: string; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return getOnboardingLink(participantId)
-        },
-        onSuccess: (result, variables) => {
-            refreshOnboardingStatus(variables.scope)
-            if (!isCurrent(variables.scope)) return
-            const { participantId } = variables
-            setOnboardingNotice({
-                participantName: participantDisplayName(participantId),
-                onboardingUrl: result.onboarding_url,
-                onboardingExpiresAt: result.onboarding_expires_at,
-                message: t('pages.participants.messages.onboardingLinkCopiedDetail'),
-            })
-        },
-        onError: (error, variables) => {
-            if (isCurrent(variables.scope)) pushToast(onboardingLinkError(error), 'error')
-        },
-    })
+    function requestLink(participantId: string, action: LinkRequest['action']) {
+        if (participantActionPending || latestLinkRequest.current || !isCurrent(scope)) return
+        const request = { ...submission, participantId, action }
+        latestLinkRequest.current = request
+        linkMutation.mutate(request)
+    }
 
     const revokeLinkMutation = useMutation({
-        mutationFn: ({ participantId, scope: submittingScope }: { participantId: string; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return revokeOnboardingLink(participantId)
+        mutationFn: (request: Submission & { participantId: string }) => {
+            assertParticipantWritable(request)
+            return revokeOnboardingLink(request.participantId)
         },
         onSuccess: (_, variables) => {
+            if (!variables.sessionActive()) return
             refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
+            forgetLink(variables.participantId)
             pushToast(t('pages.participants.messages.onboardingLinkRevoked'), 'success')
         },
         onError: (error, variables) => {
-            if (isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.onboardingLinkFailed')), 'error')
+            if (variables.sessionActive() && isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.onboardingLinkFailed')), 'error')
         },
     })
 
-    const onboardingLinkPending = sendLinkMutation.isPending || copyLinkMutation.isPending || revokeLinkMutation.isPending
+    const participantActionPending = linkMutation.isPending || revokeLinkMutation.isPending
+        || accountLinking.pending || removalMutation.isPending || dialogLoading
 
     function formatParticipantNameWithTitle(participant: Participant): string {
         const titleLabel = participant.title ? (titleLabelByValue[participant.title as keyof typeof titleLabelByValue] ?? '') : ''
@@ -544,7 +573,7 @@ export function ParticipantsPage() {
             confirmText: t('pages.participants.revokeOnboardingConfirm'),
             isDangerous: true,
             onConfirm: () => {
-                if (scope.canWrite && isCurrent(scope)) revokeLinkMutation.mutate({ participantId, scope })
+                if (scope.canWrite && isCurrent(scope)) revokeLinkMutation.mutate({ ...submission, participantId })
             },
         })
     }
@@ -658,8 +687,8 @@ export function ParticipantsPage() {
                     }
                 }}
                 onDeliverContract={deliverContractToInbox}
-                onSendOnboardingLink={(participantId) => sendLinkMutation.mutate({ participantId, scope })}
-                onCopyOnboardingLink={(participantId) => copyLinkMutation.mutate({ participantId, scope })}
+                onSendOnboardingLink={(participantId) => requestLink(participantId, 'send')}
+                onCopyOnboardingLink={(participantId) => requestLink(participantId, 'copy')}
                 onRevokeOnboardingLink={confirmRevokeOnboardingLink}
                 onConfirmAnonymize={confirmAnonymizeParticipant}
                 onConfirmDelete={confirmDeleteParticipant}
@@ -668,9 +697,9 @@ export function ParticipantsPage() {
                 onLinkAccount={accountLinking.openLink}
                 onUnlinkAccount={(participant, name) =>
                     accountLinking.confirmUnlink(participant, name, participant.account_username ?? '')}
-                accountActionPending={accountLinking.pending || dialogLoading}
-                onboardingLinkPending={onboardingLinkPending || dialogLoading}
-                removalPending={removalMutation.isPending || dialogLoading}
+                accountActionPending={participantActionPending}
+                onboardingLinkPending={participantActionPending}
+                removalPending={participantActionPending}
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity || isPostWriteError}
             />

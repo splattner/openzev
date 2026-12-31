@@ -721,6 +721,8 @@ export interface Party {
     display_name: string
     participations: { id: string; valid_from: string; valid_to: string | null }[]
     roles: PartyRoleWindow[]
+    /** An issuer or representative role at any time requires an independent login. */
+    requires_independent_login?: boolean
     /** The party's logins (its own, then its participations'); as issuer or representative each manages the ZEV. */
     accounts: { id: number; email: string; full_name: string; is_active: boolean }[]
     created_at: string
@@ -894,6 +896,8 @@ export interface ParticipantInput {
     zev: string
     /** On create: attach to this existing party (a second participation); its name and address are then kept. */
     party?: string
+    /** Create only, fails if the selected party already has an email. */
+    party_email_if_missing?: string
     kind?: PartyKind
     organisation_name?: string
     name_addition?: string
@@ -2641,6 +2645,9 @@ export interface ZevOwnerDashboardSummary {
     participant_stats: Array<{
         participant_id: string
         participant_name: string
+        /** Site hints for repeated names in the management summary. */
+        valid_from?: string
+        meters?: Array<{ meter_id: string; location: string }>
         total_consumed_kwh: number
         total_produced_kwh: number
         from_zev_kwh: number

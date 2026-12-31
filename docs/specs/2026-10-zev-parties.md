@@ -248,6 +248,7 @@ participant "cannot unlink the owner account" rule goes. Django admin drops the 
 | Field | Read / write | Notes |
 |---|---|---|
 | `party` | write-once on create, read | UUID of an existing party of the same ZEV to attach to (a second participation); absent → a new party from the name fields |
+| `party_email_if_missing` | write-only on create | Optional email (max 254) with an existing `party`, mutually exclusive with `email` |
 | `kind` | read/write | `person` \| `organisation` |
 | `organisation_name` | read/write | |
 | `name_addition` | read/write | |
@@ -259,11 +260,16 @@ Validation: a person needs `last_name`, an organisation `organisation_name`; att
 of another ZEV → 400 `{"party": ["The party belongs to another ZEV."]}`. The existing
 `requires_independent_login` edit guard is unchanged. `full_name` stays (= `display_name`).
 
+When `party_email_if_missing` is supplied, lock the available party in this ZEV
+and check its address again. A missing party at save time or a nonblank email
+returns 400 `participant_contact_changed`. Saving the address, participation
+and account is atomic. The account guards apply to the supplied email.
+
 ### 5.2 Parties (`/api/v1/zev/parties/`, new; `PartyViewSet`)
 
 | Method | Path | Behaviour |
 |---|---|---|
-| GET | `/zev/parties/?zev_id=` | Parties of the ZEV, each with `participations: [{id, valid_from, valid_to}]` and `roles: [...]` |
+| GET | `/zev/parties/?zev_id=` | Parties of the ZEV with `participations: [{id, valid_from, valid_to}]`, `roles: [...]` and read-only `requires_independent_login` (true for issuer or representative roles at any time, including ended roles) |
 | POST | `/zev/parties/` | Create a non-participant party (`zev`, kind, names, contact, address) |
 | GET / PATCH | `/zev/parties/{id}/` | Read / edit; edits show on every participation |
 | DELETE | `/zev/parties/{id}/` | Only without participations and roles → else 400 `"This party is still a participant or holds a role."` |
@@ -523,7 +529,7 @@ export interface Party {
 on 204); query keys `zev.parties(zevId)`, `zev.partyRoles(zevId, includeEnded)`. Types as
 shipped: `PartyRoleName`, `PartyRoleWindow` (`{id, role, valid_from, valid_to}` on parties and
 participants), `Party`, `PartyInput` (its editable fields), `ZevPartyRole` (with
-`party_display_name`); `ParticipantInput` gains optional `party`, `kind`,
+`party_display_name`); `ParticipantInput` gains optional `party`, `party_email_if_missing`, `kind`,
 `organisation_name`, `name_addition`, and its name and email fields become optional.
 
 ### 8.3 ZEV settings → People & access (`features/zev/ZevPeopleSection.tsx`)
@@ -631,10 +637,13 @@ table, with a container query to cards); radii and the type scale come from the 
 - Participant form: kind switch (person / organisation), organisation name, name addition (with
   a hint), "contact" labels for first/last name of an organisation; a person needs first and
   last name, an organisation its name (`participantFormSchema`). On create, "Same person or
-  organisation as" (the ZEV's parties, `fetchParties`) picks a party: the party fields are
-  hidden behind a note naming it and the payload carries only `party` plus the participation
-  fields (`mapParticipantFormValuesToInput`). On edit a note says the name and address are the
-  party's. `formatParticipantName` uses the organisation name for an organisation.
+  organisation as" picks a contact and keeps the hidden new-contact draft separate.
+  Show the selected email for review. Submit only `party` and participation
+  fields, plus `party_email_if_missing` when
+  the contact lacks an email. In that case explain the shared update and any
+  independent login requirement before submission. Offer retry on lookup errors
+  and block a missing selection. On edit the form explains shared contact changes.
+  `formatParticipantName` uses the organisation name for an organisation.
 - Cards show `display_name`, the name addition, and role badges (Issuer, Representative,
   Landowner) replacing the "Owner" badge (which compared `zev.owner` with `participant.user`).
 
@@ -712,13 +721,14 @@ through the participant endpoints keep the existing participant audit events.
 
 ## 13. Test plan
 
-- **PR 3** `zev/test_parties.py` (16, shipped): `PartyTests` (4: validation by kind, names
+- **PR 3** `zev/test_parties.py` (20): `PartyTests` (4: validation by kind, names
   and name lines, the 70-character QR name, sorting organisations among people),
   `ParticipantFacadeTests` (7: creating makes the party, edits write through incl.
   `update_fields`, two participations share edits, refresh drops staged values, another ZEV's
   party refused, an organisation participant's recipient copy, the QR debtor name with the
-  second line), `ParticipantApiTests` (4: organisation participant, names required by kind, a
-  second participation of the same party, another ZEV's party refused), `PartyMigrationTests`
+  second line), `ParticipantApiTests` (8: organisation participant, names required by kind, a
+  second participation of the same party, another ZEV's party refused, explicit email
+  addition, former issuer login and rollback, concurrent correction, create-only guard), `PartyMigrationTests`
   (1: forward copies every field into a party, backward restores them). The rest of the suite
   moved its name lookups to `party__…`; `zev/test_onboarding.py`'s upgrade test now writes its
   rows with the historical models. Golden check on the dev data: 21 invoices, 9 contracts and

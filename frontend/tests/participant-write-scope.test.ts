@@ -14,9 +14,10 @@ import type { ComponentProps } from 'react'
 
 const state = vi.hoisted(() => ({
     zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), anonymize: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
-    fetchParticipants: vi.fn(), mapTiles: vi.fn().mockResolvedValue(null),
+    fetchParticipants: vi.fn(), fetchParties: vi.fn(), mapTiles: vi.fn().mockResolvedValue(null),
     fetchExport: vi.fn(), download: vi.fn(), saveBlob: vi.fn(),
     issueContract: vi.fn(), advisory: vi.fn(), hasSite: false,
+    unlinked: null as ((id: string) => void) | null,
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
@@ -49,12 +50,17 @@ vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove, anonymizeParticipant: state.anonymize,
     downloadParticipantContractPdf: state.issueContract,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
-    fetchParticipants: state.fetchParticipants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [], fetchParties: async () => [],
+    fetchParticipants: state.fetchParticipants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [], fetchParties: state.fetchParties,
 }))
 vi.mock('../src/features/participants/BuildingsMap', () => ({
     BuildingsMap: ({ tiles }: { tiles: { host: string } }) => createElement('div', { 'data-host': tiles.host }),
 }))
-vi.mock('../src/features/participants/useParticipantAccountLinking', () => ({ useParticipantAccountLinking: () => ({}) }))
+vi.mock('../src/features/participants/useParticipantAccountLinking', () => ({
+    useParticipantAccountLinking: ({ onUnlinked }: { onUnlinked: (id: string) => void }) => {
+        state.unlinked = onUnlinked
+        return {}
+    },
+}))
 vi.mock('../src/features/participants/ParticipantFormModal', async importOriginal => {
     const { ParticipantFormModal: Form } = await importOriginal<typeof import('../src/features/participants/ParticipantFormModal')>()
     return {
@@ -107,6 +113,7 @@ beforeEach(async () => {
     state.hasSite = false
     state.relation = 'manager'
     state.fetchParticipants.mockImplementation(async (zev: string) => participants.filter(row => row.zev === zev))
+    state.fetchParties.mockResolvedValue([])
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -115,6 +122,140 @@ beforeEach(async () => {
     await render()
 })
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
+
+it('patches a cleared allocation weight with the default', async () => {
+    const saved = { ...participants[0], allocation_weight: '2.0000', email: 'a@example.test' }
+    act(() => { seedParticipants([saved]) })
+    await waitForCondition(() => state.cards!.participantCards[0].participant.allocation_weight === '2.0000', 'saved weight')
+    state.write.mockResolvedValueOnce({ ...saved, allocation_weight: '1.0000' })
+    act(() => state.cards!.onStartEdit(saved))
+    const weight = container.querySelector<HTMLInputElement>('input[name="allocation_weight"]')!
+    act(() => setInputValue(weight, ''))
+    await act(async () => container.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click())
+    expect(state.write).toHaveBeenCalledWith('pA', expect.objectContaining({ allocation_weight: '1' }))
+})
+
+async function openContactPicker() {
+    state.fetchParties.mockResolvedValue([
+        { id: 'anna', display_name: 'Anna Consumer', first_name: 'Anna', email: 'anna@example.test', participations: [{ id: 'first' }] },
+        { id: 'otto', display_name: 'Otto Vorbesitzer', email: '', requires_independent_login: true, participations: [] },
+    ])
+    act(() => state.toolbar!.onOpenCreateModal())
+    await waitForCondition(() => !!container.querySelector('option[value="anna"]'), 'contact options')
+    const select = container.querySelector('option[value="anna"]')!.closest('select')!
+    const pick = (id: string) => act(() => {
+        select.value = id
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    return { pick, select, submit: container.querySelector<HTMLButtonElement>('form button[type="submit"]')! }
+}
+
+it('restores the new contact draft after multiple picks and never submits it with an existing party', async () => {
+    const { pick, submit } = await openContactPicker()
+    act(() => {
+        setInputValue(firstName()!, 'Draft')
+        setInputValue(container.querySelector('input[name="email"]')!, 'unfinished')
+        setInputValue(container.querySelector('input[name="allocation_weight"]')!, '2')
+    })
+    pick('anna')
+    expect(container.textContent).toContain('anna@example.test')
+    expect(firstName()).toBeNull()
+    pick('otto')
+    act(() => setInputValue(container.querySelector('input[name="party_email_if_missing"]')!, 'other@example.test'))
+    pick('')
+    expect(firstName()!.value).toBe('Draft')
+    expect(container.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe('unfinished')
+    pick('anna')
+    state.write.mockResolvedValueOnce(participants[0])
+    await act(async () => submit.click())
+    expect(state.write).toHaveBeenCalledExactlyOnceWith({
+        zev: 'A', party: 'anna', valid_from: expect.any(String), valid_to: null, notes: '', allocation_weight: '2',
+    })
+})
+
+it('adds an email explicitly to the selected shared contact without sending draft details', async () => {
+    const { pick, submit } = await openContactPicker()
+    pick('otto')
+    const email = container.querySelector<HTMLInputElement>('input[name="party_email_if_missing"]')!
+    expect(document.getElementById(email.getAttribute('aria-describedby')!)?.textContent).toContain('pages.participants.form.partyNeedsEmail')
+    expect(submit.textContent).toContain('pages.participants.form.addEmailAndCreate')
+    await act(async () => submit.click())
+    expect(state.write).not.toHaveBeenCalled()
+    act(() => setInputValue(email, 'otto@example.test'))
+    state.write.mockResolvedValueOnce(participants[0])
+    await act(async () => submit.click())
+    expect(state.write).toHaveBeenCalledExactlyOnceWith({
+        zev: 'A', party: 'otto', party_email_if_missing: 'otto@example.test', valid_from: expect.any(String), valid_to: null, notes: '',
+    })
+})
+
+it('explains the independent login requirement for a former issuer and retains the draft on refusal', async () => {
+    const { pick, submit } = await openContactPicker()
+    pick('otto')
+    expect(container.textContent).toContain('pages.participants.form.independentLogin')
+    const email = container.querySelector<HTMLInputElement>('input[name="party_email_if_missing"]')!
+    act(() => setInputValue(email, 'otto@example.test'))
+    state.write.mockRejectedValueOnce({ isAxiosError: true, response: { data: { user: ['Login required'] } } })
+    await act(async () => submit.click())
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'login guidance')
+    expect(state.toast).toHaveBeenCalledWith('pages.participants.form.checkLogin', 'error')
+    expect(email.value).toBe('otto@example.test')
+})
+
+it('offers a retry when loading contacts fails without losing the new contact draft', async () => {
+    state.fetchParties.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce([{ id: 'anna', display_name: 'Anna' }])
+    act(() => state.toolbar!.onOpenCreateModal())
+    const retry = () => container.querySelector<HTMLButtonElement>('.notice--retry button')
+    await waitForCondition(() => !!retry(), 'retry contact lookup')
+    act(() => setInputValue(firstName()!, 'Draft'))
+    await act(async () => retry()!.click())
+    await waitForCondition(() => !!container.querySelector('option[value="anna"]'), 'contacts loaded')
+    expect(firstName()!.value).toBe('Draft')
+})
+
+it('retries a failed refresh after a concurrent email change without resubmitting the stale address', async () => {
+    const { pick, submit } = await openContactPicker()
+    pick('otto')
+    const email = () => container.querySelector<HTMLInputElement>('input[name="party_email_if_missing"]')
+    act(() => {
+        setInputValue(email()!, 'stale@example.test')
+        setInputValue(container.querySelector('input[name="allocation_weight"]')!, '2')
+    })
+    state.write.mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 'participant_contact_changed' } } })
+    state.fetchParties.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce([
+        { id: 'otto', display_name: 'Otto Vorbesitzer', email: 'saved@example.test' },
+    ])
+    await act(async () => submit.click())
+    const retry = () => container.querySelector<HTMLButtonElement>('.notice--retry button')
+    await waitForCondition(() => !!retry(), 'retry failed contact refresh')
+    expect(email()!.value).toBe('stale@example.test')
+    expect(container.textContent).not.toContain('pages.participants.form.partyUnavailable')
+    await act(async () => retry()!.click())
+    await waitForCondition(() => !!container.textContent?.includes('saved@example.test'), 'updated contact address')
+    expect(email()).toBeNull()
+    state.write.mockResolvedValueOnce(participants[0])
+    await act(async () => submit.click())
+    expect(state.write).toHaveBeenNthCalledWith(2, {
+        zev: 'A', party: 'otto', valid_from: expect.any(String), valid_to: null, notes: '', allocation_weight: '2',
+    })
+})
+
+it('keeps a stale selection visible and blocks submission if the contact disappears', async () => {
+    const { pick, select, submit } = await openContactPicker()
+    pick('otto')
+    state.fetchParties.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce([])
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.zev.parties('A') }) })
+    const retry = () => container.querySelector<HTMLButtonElement>('.notice--retry button')
+    await waitForCondition(() => !!retry(), 'retry contact refresh')
+    await act(async () => retry()!.click())
+    await waitForCondition(() => select.selectedOptions[0]?.disabled, 'unavailable selection')
+    expect(submit.disabled).toBe(true)
+    expect(select.getAttribute('aria-invalid')).toBe('true')
+    await act(async () => { select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    expect(state.write).not.toHaveBeenCalled()
+    pick('')
+    expect(submit.disabled).toBe(false)
+})
 
 it('preserves participant edits on refresh retry', async () => {
     act(() => state.cards!.onStartEdit(participants[0]))
@@ -523,7 +664,7 @@ const onboarding = [
     { name: 'copy', run: () => state.cards!.onCopyOnboardingLink('pA'), confirmed: false },
     { name: 'revoke', run: () => state.cards!.onRevokeOnboardingLink('pA', 'Name A'), confirmed: true },
 ]
-const link = { onboarding_url: 'https://example.test/onboard/A', onboarding_expires_at: null }
+const link = { onboarding_url: 'https://example.test/onboard/A', onboarding_expires_at: '2027-01-04T10:00:00.123456Z' }
 /** Start an onboarding action; revoke must ask first, send and copy must not. */
 async function start({ run, confirmed }: { run: () => void; confirmed: boolean }) {
     act(() => run())
@@ -562,6 +703,106 @@ it('asks before revoking an onboarding link, and revokes nothing when cancelled'
     expect(state.onboardingWrite).toHaveBeenCalledTimes(1)
     expect(state.toast).toHaveBeenCalledWith('pages.participants.messages.onboardingLinkRevoked', 'success')
 })
+
+it.each(onboarding.slice(0, 2))('revocation clears only the matching $name notice on success, even if refresh fails', async action => {
+    state.onboardingWrite.mockResolvedValue(link)
+    await start(action)
+    await waitForCondition(() => !!container.textContent?.includes(link.onboarding_url), 'link notice')
+    await start({ run: () => state.cards!.onRevokeOnboardingLink('other', 'Other'), confirmed: true })
+    expect(container.textContent).toContain(link.onboarding_url)
+    state.onboardingWrite.mockRejectedValueOnce(new Error('Failed'))
+    await start(onboarding[2])
+    expect(container.textContent).toContain(link.onboarding_url)
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await start(onboarding[2])
+    await waitForCondition(() => !!container.querySelector('.warning-banner'), 'failed participant refresh')
+    expect(container.textContent).not.toContain(link.onboarding_url)
+})
+
+it('keeps a newly issued link across a stale revoked row, then drops it when refreshed as revoked elsewhere', async () => {
+    const revoked = { ...participants[0], onboarding_status: 'revoked' as const }
+    act(() => { seedParticipants([revoked]) })
+    const refresh = Promise.withResolvers<Participant[]>()
+    state.fetchParticipants.mockReturnValueOnce(refresh.promise)
+    state.onboardingWrite.mockResolvedValue(link)
+    await start(onboarding[1])
+    await waitForCondition(() => !!container.textContent?.includes(link.onboarding_url), 'new link notice')
+    await act(async () => refresh.resolve([{ ...participants[0], onboarding_status: 'sent', onboarding_link_expires_at: '2027-01-04T11:00:00.123456+01:00' }]))
+    await waitForCondition(() => state.cards!.participantCards[0].participant.onboarding_status === 'sent', 'updated status')
+    expect(container.textContent).toContain(link.onboarding_url)
+    state.fetchParticipants.mockResolvedValueOnce([revoked])
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    await waitForCondition(() => !container.textContent?.includes(link.onboarding_url), 'revoked notice removed')
+})
+
+it.each([null, '2027-01-04T10:00:00.123457Z'])('drops a replaced or missing link expiry (%s) only after a server read', async expiry => {
+    state.onboardingWrite.mockResolvedValueOnce(link)
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await start(onboarding[1])
+    await waitForCondition(() => !!container.querySelector('.warning-banner'), 'failed participant refresh')
+    const rows = [{ ...participants[0], onboarding_status: 'sent' as const, onboarding_link_expires_at: expiry }]
+    act(() => { seedParticipants(rows) })
+    await waitForCondition(() => state.cards!.participantCards[0].participant.onboarding_status === 'sent', 'manual cache update')
+    expect(container.textContent).toContain(link.onboarding_url)
+    state.fetchParticipants.mockResolvedValueOnce(rows)
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    await waitForCondition(() => !container.textContent?.includes(link.onboarding_url), 'stale notice removed')
+})
+
+it('names the organisation and clears the matching notice on unlink even when the list refresh fails', async () => {
+    act(() => { seedParticipants([{ ...participants[0], kind: 'organisation', organisation_name: 'Solar AG' }]) })
+    await waitForCondition(() => state.cards!.participantCards[0].participant.kind === 'organisation', 'organisation')
+    state.onboardingWrite.mockResolvedValueOnce(link)
+    await start(onboarding[1])
+    await waitForCondition(() => !!container.textContent?.includes('Solar AG'), 'organisation notice')
+    expect(container.textContent).toContain(link.onboarding_url)
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await act(async () => {
+        const refresh = client.invalidateQueries({ queryKey: managerList('A') })
+        state.unlinked!('pA')
+        await refresh
+    })
+    await waitForCondition(() => !!container.querySelector('.warning-banner'), 'failed participant refresh')
+    expect(container.textContent).not.toContain(link.onboarding_url)
+})
+
+it('refreshes after a failed send and ignores a duplicate click while the request is in flight', async () => {
+    const result = Promise.withResolvers<typeof link>()
+    state.onboardingWrite.mockReturnValueOnce(result.promise)
+    act(() => {
+        state.cards!.onSendOnboardingLink('pA')
+        state.cards!.onSendOnboardingLink('pA')
+    })
+    await waitForCondition(() => !!state.cards!.removalPending, 'removal disabled')
+    expect(state.onboardingWrite).toHaveBeenCalledTimes(1)
+    await act(async () => result.reject(new Error('Failed')))
+    await waitForCondition(() => state.fetchParticipants.mock.calls.length > 0, 'refreshed after send error')
+    expect(container.textContent).not.toContain(link.onboarding_url)
+})
+
+it('a delayed link response cannot restore a notice after revocation', async () => {
+    let resolve!: (value: typeof link) => void
+    state.onboardingWrite.mockReturnValueOnce(new Promise(done => { resolve = done })).mockResolvedValueOnce({})
+    await start(onboarding[1])
+    await start(onboarding[2])
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'revoke completion')
+    await act(async () => resolve(link))
+    expect(container.textContent).not.toContain(link.onboarding_url)
+})
+
+it('ignores a copy result after the same account starts a new session', async () => {
+    let resolve!: (value: typeof link) => void
+    state.onboardingWrite.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await start(onboarding[1])
+    await waitForCondition(() => state.onboardingWrite.mock.calls.length > 0, 'copy request')
+    state.session++
+    await render()
+    await act(async () => resolve(link))
+    expect(container.textContent).not.toContain(link.onboarding_url)
+    expect(invalidate).not.toHaveBeenCalled()
+})
+
 for (const change of ['community', 'permission', 'account'] as const) {
     for (const outcome of ['success', 'error'] as const) {
         it.each(onboarding)(`ignores an old $name onboarding ${outcome} after changing ${change}`, async (action) => {

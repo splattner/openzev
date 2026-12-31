@@ -139,8 +139,57 @@ class DashboardSummaryAlignmentTests(TestCase):
 
 		stats = resp.data["participant_stats"]
 		self.assertEqual(len(stats), 1)
+		self.assertNotIn("meters", stats[0])
 		self.assertAlmostEqual(float(stats[0]["total_consumed_kwh"]), 10.0, places=6)
 		self.assertAlmostEqual(float(stats[0]["total_produced_kwh"]), 10.0, places=6)
+
+	def test_only_management_gets_personal_meter_hints_for_repeated_names(self):
+		second = Participant.objects.create(
+			zev=self.zev, party=self.participant.party, user=self.participant_user, valid_from=date(2026, 1, 1),
+		)
+		for meter_id, mode, start in (
+			("CH-GARAGE", AllocationMode.PERSONAL, date(2026, 1, 1)),
+			("CH-SHARED", AllocationMode.COMMUNITY, date(2026, 1, 1)),
+			("CH-FUTURE", AllocationMode.PERSONAL, date(2026, 1, 2)),
+		):
+			meter = MeteringPoint.objects.create(
+				zev=self.zev, meter_id=meter_id, location_description=" Garage ", meter_type=MeteringPointType.CONSUMPTION,
+			)
+			MeteringPointAssignment.objects.create(
+				metering_point=meter, participant=second, valid_from=start, allocation_mode=mode,
+			)
+			MeterReading.objects.create(
+				metering_point=meter, timestamp=datetime(2026, 1, 1, 6, tzinfo=timezone.utc), energy_kwh=Decimal("1"),
+				direction=ReadingDirection.IN, resolution=ReadingResolution.FIFTEEN_MIN,
+			)
+
+		viewer = make_user("dash_viewer", UserRole.USER)
+		ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+		url = "/api/v1/metering/readings/dashboard-summary/"
+		params = {"zev_id": str(self.zev.id), "date_from": "2026-01-01", "date_to": "2026-01-01"}
+		for user in (self.owner, viewer):
+			auth(self.client, user)
+			response = self.client.get(url, {**params, "participant_id": str(second.pk)})
+			self.assertEqual(response.status_code, 200)
+			stats = {row["participant_id"]: row for row in response.data["participant_stats"]}
+			self.assertEqual(stats[str(second.pk)]["valid_from"], "2026-01-01")
+			self.assertEqual(stats[str(second.pk)]["meters"], [{"meter_id": "CH-GARAGE", "location": "Garage"}])
+			self.assertEqual([m["meter_id"] for m in stats[str(self.participant.pk)]["meters"]], ["CH-CONS-1", "CH-PROD-1"])
+			self.assertEqual(response.data["selected_participant_name"], "Alice Example")
+		auth(self.client, self.participant_user)
+		personal = self.client.get(url, params)
+		self.assertEqual(personal.status_code, 200)
+		self.assertEqual(len(personal.data["zev_participant_stats"]), 2)
+		for row in personal.data["zev_participant_stats"]:
+			self.assertNotIn("meters", row)
+			self.assertNotIn("valid_from", row)
+
+		Participant.objects.filter(pk=second.pk).update(user=None, anonymized_at=datetime.now(timezone.utc))
+		auth(self.client, self.owner)
+		stats = self.client.get(url, params).data["participant_stats"]
+		archived = next(row for row in stats if row["participant_id"] == str(second.pk))
+		self.assertNotIn("meters", archived)
+		self.assertNotIn("valid_from", archived)
 
 	def test_owner_participant_filter_excludes_other_participants(self):
 		second_participant_user = make_user("dash_participant_2", UserRole.USER)

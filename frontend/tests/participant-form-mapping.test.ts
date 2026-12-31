@@ -107,6 +107,13 @@ describe('participant form mapping', () => {
     expect(input.valid_from).toBe(defaultParticipantFormValues.valid_from)
   })
 
+  it('validates email only for the visible contact fields', () => {
+    const draft = { ...defaultParticipantFormValues, first_name: 'A', last_name: 'B', email: 'unfinished' }
+    expect(participantFormSchema.safeParse(draft).success).toBe(false)
+    expect(participantFormSchema.safeParse({ ...draft, party: 'existing' }).success).toBe(true)
+    expect(participantFormSchema.safeParse({ ...draft, party: 'existing', party_email_if_missing: 'a@b' }).success).toBe(false)
+  })
+
   it('preserves an existing allocation_weight when mapping into form values', () => {
     const participant = {
       id: 'p-1',
@@ -127,6 +134,14 @@ describe('participant form mapping', () => {
     )
 
     expect(input.allocation_weight).toBeUndefined()
+  })
+
+  it('resets a cleared saved weight to one and leaves an untouched weight out of a patch', () => {
+    const original = { allocation_weight: '2.0000' } as Participant
+    const draft = { ...defaultParticipantFormValues, notes: 'Edited', allocation_weight: original.allocation_weight }
+    expect(mapParticipantFormValuesToInput(draft, 'z-1', original)).not.toHaveProperty('allocation_weight')
+    expect(mapParticipantFormValuesToInput({ ...draft, allocation_weight: '' }, 'z-1', original).allocation_weight).toBe('1')
+    expect(mapParticipantFormValuesToInput({ ...draft, allocation_weight: '0.7500' }, 'z-1', original).allocation_weight).toBe('0.7500')
   })
 
   it('sends a non-empty allocation_weight through unchanged', () => {

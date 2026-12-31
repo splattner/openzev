@@ -1345,6 +1345,12 @@ scope. Dashboard summary dates are optional; hourly profile requires both.
 }
 ```
 
+For repeated names in the [management filters](2026-12-analysis-page.md),
+non-anonymised `participant_stats` rows include `valid_from` (ISO date) and,
+when available, `meters` (array of `{ meter_id: string, location: string }`).
+Only personal assignments on the scoped meters overlapping the first through
+last Swiss reading dates qualify. The personal dashboard omits both fields.
+
 `has_behind_meter_generation` per participant and the top-level
 `zev_has_behind_meter_generation` are from `SPEC-2026-behind-the-meter-generation`
 §4.2/§5.2: a participant who personally held a metering point with
@@ -2356,7 +2362,7 @@ handoff, locked commit, replay and isolation from the ordinary importer.
 
 | Test class | Validates |
 |---|---|
-| `DashboardSummaryAlignmentTests` | §5.4: timestamp-level local/grid split; owner participant filtering; malformed dashboard query parameters for participant, manager and admin accounts |
+| `DashboardSummaryAlignmentTests` | §5.4 covers the timestamp-level local/grid split, owner participant filtering, management-only personal meter labels for repeated names and malformed query parameters for participant, manager and admin accounts |
 | `DashboardAggregationRegressionTests.test_owner_participant_ties_are_sorted_by_id` | Equal-consumption and production-only rows sort by participant ID regardless of reading order |
 | `DashboardAggregationRegressionTests.test_owner_selection_keeps_exports_zero_buckets_and_global_totals` | Selected totals, grid exports, explicit-zero buckets and unchanged global statistics |
 | `DashboardMidPeriodTransferTests` | §5.4: readings attributed per assignment timestamp for owner stats, participant totals/timeline, ZEV-wide stats, and the hourly profile; post-transfer readings excluded |

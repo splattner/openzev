@@ -56,6 +56,8 @@ to another flat within it. Name, contact and address are then taken from the
 existing party and stay shared: editing them on one entry changes them on every
 entry of that party.
 
+Switching back to **Someone new** restores the contact details you typed.
+
 The participant is added to the list. Each row shows the name with the
 participant's roles and contact details, the address, the membership dates,
 then four status icons: **Email**, **Address** and **Metering point** carry

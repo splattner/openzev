@@ -2704,7 +2704,9 @@ fields written through — `kind`, `title`, `first_name`, `last_name`,
 **Validation:**
 - `user` field cannot be set directly ("Participant accounts are created
   automatically.").
-- `email` is required (even though the model allows blank).
+- The participant needs an email address. On create with an existing `party`,
+  the optional write-only `party_email_if_missing` fills a blank address under
+  lock. See [party validation](2026-10-zev-parties.md).
 - A person needs `last_name`, an organisation `organisation_name`.
 - `Participant.clean()` and the API reject an end before the start. On create
   or a date edit, the API returns HTTP 400 on `valid_to`. A partial edit uses

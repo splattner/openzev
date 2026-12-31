@@ -7,7 +7,7 @@ import { useParticipantAccountLinking } from '../src/features/participants/usePa
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { Participant } from '../src/types/api'
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn(), unlink: vi.fn(), link: vi.fn() }))
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), unlink: vi.fn(), link: vi.fn(), onUnlinked: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: mocks.toast }) }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
@@ -17,13 +17,18 @@ vi.mock('../src/lib/api/zev', async importOriginal => ({
 }))
 
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>, client: QueryClient
+let session = 0
 let current: ReturnType<typeof useConfirmDialog>
 let linking: ReturnType<typeof useParticipantAccountLinking>
 const participant = { id: 'p42', zev: 'A' } as Participant
 
 function Harness({ isAdmin = true, participants = [participant] }: { isAdmin?: boolean; participants?: Participant[] }) {
     const dialog = useConfirmDialog()
-    const accounts = useParticipantAccountLinking({ isAdmin, participants, isCurrent: () => isAdmin, confirm: dialog.confirm })
+    const version = session
+    const accounts = useParticipantAccountLinking({
+        isAdmin, participants, isCurrent: () => isAdmin && version === session, sessionActive: () => version === session,
+        confirm: dialog.confirm, onUnlinked: mocks.onUnlinked,
+    })
     useLayoutEffect(() => { current = dialog; linking = accounts }, [dialog, accounts])
     return dialog.dialog && createElement(ConfirmDialog, {
         ...dialog.dialog, isLoading: dialog.isLoading,
@@ -64,9 +69,24 @@ it.each(['link', 'unlink'])('marks only the affected community for refresh after
         mocks.unlink.mockResolvedValueOnce(participant)
         act(() => linking.confirmUnlink(participant, 'Participant A', 'account@example.test'))
         await act(async () => { await current.handleConfirm() })
+        expect(mocks.onUnlinked).toHaveBeenCalledExactlyOnceWith(participant.id)
     }
     expect(client.getQueryData(list('A'))).toEqual({ rows: [participant], needsRefresh: true })
     expect(client.getQueryData(list('B'))).toEqual({ rows: [] })
+})
+
+it('ignores a delayed unlink result after a new session starts', async () => {
+    const result = Promise.withResolvers<Participant>()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    mocks.unlink.mockReturnValueOnce(result.promise)
+    act(() => linking.confirmUnlink(participant, 'Participant A', 'account@example.test'))
+    let submitted!: Promise<void>
+    await act(async () => { submitted = current.handleConfirm() })
+    session++
+    await act(async () => { result.resolve(participant); await submitted })
+    expect(invalidate).not.toHaveBeenCalled()
+    expect(mocks.onUnlinked).not.toHaveBeenCalled()
+    expect(mocks.toast).not.toHaveBeenCalled()
 })
 
 describe('participant account unlink feedback', () => {
@@ -85,6 +105,7 @@ describe('participant account unlink feedback', () => {
                 await submitted
             })
             expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Unlink failed', 'error')
+            expect(mocks.onUnlinked).not.toHaveBeenCalled()
             expect(current.dialog).toBeNull()
             expect(current.isLoading).toBe(false)
         })

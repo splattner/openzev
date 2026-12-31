@@ -275,7 +275,8 @@ ZEV settings.
 - **Every building is a group with the same header**, one building or several
   (`MeteringPointsList`, SPEC-2026-08-ui-redesign-pdf-style §15.4): its own sheet, ordered by
   building name, starting with a `BuildingHeader`: name, address, EGID, landowners whose
-  role names it and the metering-point count, with "Add metering point" and a visible
+  role names it and covers today in Europe/Zurich (both dates inclusive, null end
+  open), and the metering-point count, with "Add metering point" and a visible
   "Edit building" button for managers. A "Delete building" trash icon appears
   (confirm) only while the building has no metering points. The name is an `h2`
   (`metering-building-${building.id}`) labelling that building's metering-point table. Buildings do not fold. A building with no
