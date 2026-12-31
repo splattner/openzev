@@ -303,8 +303,9 @@ class RetentionTests(TestCase):
     def test_readiness_ignores_retained_cancelled_invoice(self):
         from invoices.readiness import compute_readiness
 
-        self._cancelled(issued=True)
         make_invoice(self.zev, self.participant, InvoiceStatus.DRAFT)
+        # A legacy archive could import the cancelled original last.
+        self._cancelled(issued=True)
         steps = {step["key"]: step for step in compute_readiness(self.zev, date(2026, 1, 1), date(2026, 1, 31))["steps"]}
         self.assertEqual((steps["approved"]["count"], steps["approved"]["total"]), (1, 1))
 

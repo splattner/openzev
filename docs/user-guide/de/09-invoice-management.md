@@ -270,6 +270,10 @@ Link auf **Meine Dokumente** ohne Anhang, und das Ergebnis nennt die Anzahl eing
 übersprungener Teilnehmer ohne E-Mail-Adresse. Den Text bearbeiten Admins unter **Plattform →
 Vorlagen → E-Mail-Vorlagen**.
 
+Auch wenn eine E-Mail übersprungen wird oder ihr Warteschlangenstatus unklar ist,
+liegt das Dokument bereits unter **Meine Dokumente**. Erneutes Hochladen oder
+Ausstellen kann eine zweite Zustellung auslösen.
+
 - **Zurückziehen** neben **Herunterladen** nimmt eine hochgeladene Mitteilung von den Teilnehmern
   zurück (z. B. an die falsche Person gesandt). Eintrag und Datei bleiben hier als zurückgezogen
   erhalten. Rechnungen, Abrechnungen und andere ausgestellte Dokumente werden durch erneutes
@@ -419,6 +423,11 @@ freigeben*. Weitere Aktionen stehen daneben oder unter **Weitere Sammelaktionen*
 zählt freigegebene Rechnungen mit E-Mail-Adresse. Es bleibt deaktiviert, solange ein Versand läuft
 oder geprüft wird. Die Zeilenaktion **E-Mail senden** bleibt während ihrer eigenen Zustellprüfung
 deaktiviert.
+
+**Alle PDFs herunterladen** enthält das verfügbare PDF jeder Periodenzeile.
+Fehlt das PDF einer Ersatzrechnung noch, überspringt die ZIP-Datei diese Zeile.
+Öffnen Sie die ursprüngliche Rechnung über die Zeile der Ersatzrechnung, um ihr
+PDF separat herunterzuladen.
 
 ### Rechnungspositionen als CSV exportieren
 
@@ -740,6 +749,11 @@ Sobald eine Rechnung freigegeben ist, können Sie sie dem Teilnehmer per E-Mail 
    Fehler erscheint zusätzlich rot unter dem Teilnehmer.
 
 Bei einer `Versandt`-Rechnung sendet **Mehr → E-Mail erneut senden** eine weitere Kopie.
+
+Wenn Sie eine Rechnung stornieren oder ersetzen, stoppt openZEV eine noch
+wartende E-Mail. Sobald die Übergabe an den Mailserver begonnen hat, kann die
+E-Mail noch ankommen. Fragen Sie im Zweifel vor dem Versand der Ersatzrechnung
+beim Empfänger nach.
 
 Haben Sie die Rechnung anders zugestellt (gedruckt, persönlich übergeben), wählen Sie bei der
 freigegebenen Rechnung stattdessen **Mehr → Als versendet markieren**: Sie wechselt ohne E-Mail zu

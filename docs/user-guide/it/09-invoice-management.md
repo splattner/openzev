@@ -280,6 +280,10 @@ indica quante e-mail sono in coda e quanti partecipanti sono stati esclusi perch
 indirizzo e-mail. Gli amministratori possono modificare il testo in **Piattaforma → Modelli →
 Modelli e-mail**.
 
+Anche se un’e-mail viene saltata o il suo inserimento in coda è incerto, il documento
+è già disponibile in **I miei documenti**. Caricarlo o emetterlo di nuovo può
+causare una seconda consegna.
+
 - **Ritira**, accanto a **Scarica**, rende inaccessibile ai partecipanti un avviso caricato, ad
   esempio se lo ha inviato alla persona sbagliata. I dati e il file vengono conservati. La riga
   rimane nell’elenco con l’indicazione del ritiro. Per correggere fatture, conteggi e altri
@@ -438,6 +442,11 @@ esempio *Approva 4 fatture*. Le altre azioni compaiono accanto o sotto **Altre a
 **Invia tutte** conta le fatture approvate con un indirizzo e-mail. Rimane disattivato finché è in
 corso un invio o una verifica. Sulla singola riga **Invia e-mail** resta disattivato durante la
 verifica dell’invio di quella fattura.
+
+**Scarica tutti i PDF** include il PDF disponibile per ciascuna riga del periodo.
+Se manca ancora il PDF di una fattura sostitutiva, lo ZIP omette la riga.
+Per scaricare il PDF originale separatamente, apra la fattura originale dalla
+riga della fattura sostitutiva.
 
 ### Esportazione delle righe di fattura in CSV
 
@@ -768,6 +777,11 @@ Una volta approvata una fattura, può inviarla via e-mail al partecipante.
 
 Per inviare un’altra copia di una fattura già inviata, scelga **Altro → Invia nuovamente
 e-mail**.
+
+Se annulla o sostituisce una fattura, openZEV interrompe l’invio delle e-mail
+ancora in coda. Se il trasferimento al server di posta è già iniziato, l’e-mail
+potrebbe comunque arrivare. In caso di dubbio, chieda al destinatario prima
+di inviare la fattura sostitutiva.
 
 Se ha già consegnato la fattura in altro modo, ad esempio su carta, scelga **Altro → Segna come
 inviata** sulla fattura approvata. Lo stato passa a **Inviata** senza che venga spedita

@@ -34,7 +34,7 @@ from zev.parties import issuers_on
 from .charges import CHARGE_SORT_ORDER, bearers_among, split_charge
 from .document_parties import draft_needs_regeneration
 from .payment_reference import payment_address_error
-from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus
+from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus, period_invoice_order
 from .overlap import InvoiceOverlap, covering_invoice, load_overlaps, replacement_blockers, spans_cover
 from .workflow import market_approval_blocked, market_evidence
 
@@ -617,11 +617,11 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
             .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
             .values_list("day", flat=True).distinct()
         )
-    # Newest first per participant so `_bulk_invoice_steps` picks the same
-    # invoice as the single-period path when duplicates exist. Bounded to the
+    # Live invoices first per participant so `_bulk_invoice_steps` picks the same
+    # invoice as the period overview when duplicates exist. Bounded to the
     # requested span so old ZEVs don't load their entire invoice history.
     invoices = load_overlaps(
-        Invoice.objects.filter(zev=zev).order_by("participant_id", "-created_at", "-id"),
+        Invoice.objects.filter(zev=zev).order_by("participant_id", *period_invoice_order()),
         span_start, span_end,
     )
     latest_email_status: dict[UUID, str] = {}

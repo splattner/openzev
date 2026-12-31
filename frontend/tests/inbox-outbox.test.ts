@@ -14,8 +14,11 @@ vi.mock('../src/lib/appSettings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
     useAppSettings: () => ({ settings: { date_format_short: 'DD.MM.YYYY' }, isLoading: false, isError: false }),
 }))
-vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
-vi.mock('../src/lib/managedZev', () => ({ useManagedZev: () => ({ selectedZevId: 'z1' }) }))
+const pushToast = vi.fn()
+vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 7 } }) }))
+let selectedZevId = 'z1'
+vi.mock('../src/lib/managedZev', () => ({ useManagedZev: () => ({ selectedZevId }) }))
 let canWrite = true
 vi.mock('../src/lib/communityAccess', () => ({ useCommunityAccess: () => ({ canWriteSelectedCommunity: canWrite }) }))
 vi.mock('../src/lib/api/inbox', () => ({
@@ -46,7 +49,7 @@ function doc(overrides: Partial<DeliveredDocument>): DeliveredDocument {
         title: 'House rules', document_number: '', period_start: null, period_end: null, file_name: 'rules.pdf',
         size_bytes: 2048, sha256: '', delivered_at: '2026-03-04T10:00:00Z', delivered_by_name: null,
         superseded_at: null, superseded_by: null, withdrawn_at: null, batch_id: null, invoice: null,
-        invoice_status: null, contract_issue: null, ...overrides,
+        invoice_status: null, contract_issue: null, invoice_figures: null, credit_figures: null, ...overrides,
     }
 }
 
@@ -55,15 +58,16 @@ function render() {
     document.body.appendChild(container)
     const root = createRoot(container)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    act(() => root.render(createElement(
+    const rerender = () => act(() => root.render(createElement(
         MantineProvider, null,
         createElement(QueryClientProvider, { client }, createElement(Outbox)),
     )))
-    return { container, client, unmount: () => { act(() => root.unmount()); client.clear(); container.remove() } }
+    rerender()
+    return { container, client, rerender, unmount: () => { act(() => root.unmount()); client.clear(); container.remove() } }
 }
 
 async function settled(page: { container: HTMLElement }, text: string) {
-    await waitForCondition(() => page.container.textContent?.includes(text) ?? false, text)
+    await waitForCondition(() => !!page.container.textContent?.includes(text), text)
 }
 
 const headers = (container: HTMLElement) =>
@@ -86,7 +90,9 @@ describe('Outbox over Swiss New Year', () => {
             { id: 'p2', first_name: 'Ben', last_name: 'B', user: null, valid_to: '2026-12-31' },
         ] as Participant[])
         const page = render()
-        await settled(page, 'Ben B')
+        // The Swiss date is frozen, so a Date.now-based wait cannot time out.
+        for (let i = 0; i < 20 && !page.container.textContent?.includes('Ben B'); i++) await flush()
+        expect(page.container.textContent).toContain('Ben B')
         await click(button(`inbox.outbox.${dialog}`))
         return page
     }
@@ -148,8 +154,28 @@ describe('Outbox over Swiss New Year', () => {
     })
 })
 
+async function confirmWithdrawal(container: HTMLElement, layout = '.doc-wide') {
+    act(() => container.querySelector<HTMLButtonElement>(`${layout} .button-destructive`)!.click())
+    await act(async () => { container.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')!.click() })
+    await flush()
+}
+
+async function filterParticipant(container: HTMLElement, value: string) {
+    const participant = container.querySelector('select')!
+    await act(async () => {
+        participant.value = value
+        participant.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+}
+
 describe('Outbox table', () => {
-    afterEach(() => { vi.clearAllMocks(); canWrite = true })
+    afterEach(() => {
+        onlineManager.setOnline(true)
+        vi.clearAllMocks()
+        selectedZevId = 'z1'
+        canWrite = true
+    })
 
     it('blocks a named delivery during a refresh and keeps the other recipient after review', async () => {
         vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([])
@@ -313,5 +339,247 @@ describe('Outbox table', () => {
         await settled(readOnly, 'House rules')
         expect([...readOnly.container.querySelectorAll('.doc-wide tbody tr button')]).toHaveLength(1)
         readOnly.unmount()
+    })
+
+    it('waits for every withdrawal, shows mixed results in both layouts and retries only remaining recipients', async () => {
+        const anna = doc({ id: 'a', batch_id: 'b1' })
+        const ben = doc({ id: 'b', participant: 'p2', participant_name: 'Ben', batch_id: 'b1' })
+        const withdrawn_at = '2026-03-05T10:00:00Z'
+        const delayed = deferred<DeliveredDocument>()
+        const list = vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([anna, ben])
+            .mockResolvedValueOnce([anna, { ...ben, withdrawn_at }])
+            .mockResolvedValue([{ ...anna, withdrawn_at }, { ...ben, withdrawn_at }])
+        const withdraw = vi.mocked(inboxApi.withdrawInboxDocument)
+            .mockRejectedValueOnce(new Error('Failed'))
+            .mockReturnValueOnce(delayed.promise)
+            .mockResolvedValueOnce({ ...anna, withdrawn_at })
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        expect(withdraw.mock.calls).toEqual([['a'], ['b']])
+        expect(list).toHaveBeenCalledTimes(1)
+        expect(pushToast).not.toHaveBeenCalled()
+
+        await act(async () => delayed.resolve({ ...ben, withdrawn_at }))
+        await settled(page, 'inbox.outbox.notWithdrawn')
+        await flush()
+        expect(list).toHaveBeenCalledTimes(2)
+        expect(pushToast).toHaveBeenCalledWith('inbox.outbox.withdrawUnconfirmed', 'error')
+        for (const layout of ['.doc-wide', '.doc-cards']) {
+            const section = page.container.querySelector(layout)!
+            expect(section.textContent).toContain('inbox.outbox.partiallyWithdrawn')
+            const names = [...section.querySelectorAll('.doc-recipients li')].map(item => item.textContent)
+            expect(names[0]).toContain('Anna · inbox.outbox.notWithdrawn')
+            expect(names[1]).toContain('Ben · inbox.standing.withdrawn')
+        }
+        await confirmWithdrawal(page.container, '.doc-cards')
+        await flush()
+        expect(withdraw.mock.calls).toEqual([['a'], ['b'], ['a']])
+        expect(list).toHaveBeenCalledTimes(3)
+        expect(page.container.querySelector('.button-destructive')).toBeNull()
+        expect(pushToast).toHaveBeenLastCalledWith('inbox.outbox.withdrawn', 'success')
+        page.unmount()
+    })
+
+    it('refreshes even when every response is lost and the server completed the withdrawal', async () => {
+        const row = doc({ id: 'a' })
+        const list = vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([row])
+            .mockResolvedValue([{ ...row, withdrawn_at: '2026-03-05T10:00:00Z' }])
+        vi.mocked(inboxApi.withdrawInboxDocument).mockRejectedValueOnce(new Error('Connection lost'))
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        await settled(page, 'inbox.standing.withdrawn')
+        for (const layout of ['.doc-wide', '.doc-cards']) {
+            const section = page.container.querySelector(layout)!
+            expect(section.textContent).toContain('House rules')
+            expect(section.textContent).toContain('inbox.standing.withdrawn')
+        }
+        expect(list).toHaveBeenCalledTimes(2)
+        expect(page.container.querySelector('.button-destructive')).toBeNull()
+        page.unmount()
+    })
+
+    it('keeps confirmed recipients visible during a failed refresh and reconciles before retry', async () => {
+        const anna = doc({ id: 'a', batch_id: 'b1' })
+        const ben = doc({ id: 'b', participant_name: 'Ben', batch_id: 'b1' })
+        const withdrawn = { ...anna, withdrawn_at: '2026-03-05T10:00:00Z' }
+        vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([anna, ben])
+            .mockRejectedValueOnce(new Error('Refresh failed'))
+            .mockResolvedValue([withdrawn, ben])
+        vi.mocked(inboxApi.withdrawInboxDocument)
+            .mockResolvedValueOnce(withdrawn)
+            .mockRejectedValueOnce(new Error('No reply'))
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        await settled(page, 'common.refreshError')
+        for (const layout of ['.doc-wide', '.doc-cards']) {
+            const section = page.container.querySelector(layout)!
+            expect(section.textContent).toContain('Anna · inbox.standing.withdrawn')
+            expect(section.textContent).toContain('Ben · inbox.outbox.withdrawUnknown')
+            expect(section.querySelector<HTMLButtonElement>('.button-destructive')!.disabled).toBe(true)
+        }
+        act(() => page.container.querySelector<HTMLButtonElement>('.warning-banner button')!.click())
+        await settled(page, 'inbox.outbox.notWithdrawn')
+        expect(page.container.textContent).not.toContain('common.refreshError')
+        expect(page.container.querySelector<HTMLButtonElement>('.button-destructive')!.disabled).toBe(false)
+        page.unmount()
+    })
+
+    it('keeps a lost reply locked in an inactive filter until that filter refreshes', async () => {
+        const row = doc({ id: 'a' })
+        const delayed = deferred<DeliveredDocument[]>()
+        const withdrawn = { ...row, withdrawn_at: '2026-03-05T10:00:00Z' }
+        const list = vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([row]).mockResolvedValueOnce([row]).mockResolvedValueOnce([row])
+            .mockResolvedValueOnce([withdrawn]).mockReturnValueOnce(delayed.promise)
+        vi.mocked(inboxApi.withdrawInboxDocument).mockRejectedValueOnce(new Error('Lost reply'))
+        const page = render()
+        await settled(page, 'House rules')
+        await filterParticipant(page.container, 'p1')
+        await settled(page, 'House rules')
+        await filterParticipant(page.container, '')
+        await waitForCondition(() => list.mock.calls.length === 3 && !page.client.isFetching(), 'full list')
+        await confirmWithdrawal(page.container)
+        await settled(page, 'inbox.standing.withdrawn')
+        await filterParticipant(page.container, 'p1')
+        await settled(page, 'inbox.outbox.withdrawUnknown')
+        expect(page.container.querySelector<HTMLButtonElement>('.button-destructive')!.disabled).toBe(true)
+        await act(async () => delayed.resolve([withdrawn]))
+        await settled(page, 'inbox.standing.withdrawn')
+        expect(page.container.querySelector('.button-destructive')).toBeNull()
+        page.unmount()
+    })
+
+    it('marks only the attempted recipient during a paused refresh', async () => {
+        const row = doc({ id: 'a' })
+        const prior = [
+            doc({ id: 'b', batch_id: 'old', withdrawn_at: '2026-03-05T10:00:00Z' }),
+            doc({ id: 'c', batch_id: 'old', participant_name: 'Ben' }),
+            doc({ id: 'd', batch_id: 'old', participant_name: 'Carla', superseded_at: '2026-03-05T10:00:00Z' }),
+        ]
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([row, ...prior])
+        vi.mocked(inboxApi.withdrawInboxDocument).mockImplementationOnce(async () => {
+            onlineManager.setOnline(false)
+            throw new Error('Offline')
+        })
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        await settled(page, 'inbox.outbox.withdrawUnknown')
+        const rows = page.container.querySelectorAll('.doc-wide tbody tr')
+        expect(rows[0].textContent).toContain('inbox.outbox.withdrawUnknown')
+        expect(rows[1].textContent).toContain('Ben · inbox.outbox.notWithdrawn')
+        expect(rows[1].textContent).toContain('Carla · inbox.standing.superseded')
+        expect(rows[1].textContent).not.toContain('inbox.outbox.withdrawUnknown')
+        expect(rows[0].querySelector<HTMLButtonElement>('.button-destructive')!.disabled).toBe(true)
+        await act(async () => { onlineManager.setOnline(true) })
+        await waitForCondition(() => !page.container.querySelector<HTMLButtonElement>('.button-destructive')?.disabled, 'fresh list')
+        expect(page.container.textContent).not.toContain('inbox.outbox.withdrawUnknown')
+        page.unmount()
+    })
+
+    it('disables an open confirmation after a failed read and discards it when recipients change', async () => {
+        const row = doc({ id: 'a' })
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValueOnce([row])
+            .mockRejectedValueOnce(new Error('Offline'))
+            .mockResolvedValueOnce([{ ...row, withdrawn_at: '2026-03-05T10:00:00Z' }])
+        const page = render()
+        await settled(page, 'House rules')
+        act(() => page.container.querySelector<HTMLButtonElement>('.button-destructive')!.click())
+        const refresh = () => act(async () => { await page.client.invalidateQueries({ queryKey: ['inbox'] }) })
+        await refresh()
+        await settled(page, 'common.refreshError')
+        const confirm = page.container.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')!
+        expect(confirm.disabled).toBe(true)
+        act(() => confirm.click())
+        expect(inboxApi.withdrawInboxDocument).not.toHaveBeenCalled()
+        await refresh()
+        await settled(page, 'inbox.standing.withdrawn')
+        expect(page.container.querySelector('.confirm-dialog')).toBeNull()
+        page.unmount()
+    })
+
+    it('keeps withdrawal feedback in the community that started it', async () => {
+        const row = doc({ id: 'a' })
+        const delayed = deferred<DeliveredDocument>()
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValueOnce([row]).mockResolvedValue([])
+        vi.mocked(inboxApi.withdrawInboxDocument).mockReturnValueOnce(delayed.promise)
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        act(() => page.container.querySelector<HTMLButtonElement>('.confirm-dialog .button-secondary')!.click())
+        selectedZevId = 'z2'
+        page.rerender()
+        await act(async () => delayed.resolve({ ...row, withdrawn_at: '2026-03-05T10:00:00Z' }))
+        await waitForCondition(() => !page.client.isMutating(), 'withdrawal settled')
+        expect(pushToast).not.toHaveBeenCalled()
+        page.unmount()
+    })
+
+    it('clears other filters and stops older reads only for the denied outbox', async () => {
+        const row = doc({ id: 'a' })
+        const delayed = deferred<DeliveredDocument[]>()
+        const list = vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([row])
+            .mockReturnValueOnce(delayed.promise)
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+            .mockResolvedValueOnce([{ ...row, title: 'New delivery' }])
+        const page = render()
+        await settled(page, 'House rules')
+        const otherLists = [
+            queryKeys.inbox.list('outbox', { zevId: 'z2', accountId: 7 }),
+            queryKeys.inbox.list('outbox', { zevId: 'z1', accountId: 8 }),
+            queryKeys.inbox.list('mine', { zevId: 'z1', accountId: 7 }),
+        ]
+        for (const key of otherLists) page.client.setQueryData(key, 'unchanged')
+
+        act(() => { void page.client.invalidateQueries({ queryKey: queryKeys.inbox.all }) })
+        await waitForCondition(() => list.mock.calls.length === 2, 'full list refreshing')
+        await filterParticipant(page.container, 'p1')
+        await settled(page, 'inbox.failed')
+        await act(async () => delayed.resolve([row]))
+        await filterParticipant(page.container, '')
+        await waitForCondition(() => list.mock.calls.length === 4 && !page.client.isFetching(), 'failed full list')
+        expect(page.container.textContent).toContain('inbox.failed')
+        expect(page.container.textContent).not.toContain('House rules')
+        expect(page.container.querySelector('.doc-wide, .doc-cards')).toBeNull()
+        for (const key of otherLists) expect(page.client.getQueryData(key)).toBe('unchanged')
+
+        act(() => page.container.querySelector<HTMLButtonElement>('.error-banner button')!.click())
+        await settled(page, 'New delivery')
+        page.unmount()
+    })
+
+    it('hides cached recipients when the refresh reports lost access', async () => {
+        const row = doc({ id: 'a' })
+        vi.mocked(inboxApi.listInboxDocuments)
+            .mockResolvedValueOnce([row])
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+            .mockResolvedValueOnce([{ ...row, title: 'New delivery' }])
+        vi.mocked(inboxApi.withdrawInboxDocument).mockResolvedValueOnce({ ...row, withdrawn_at: '2026-03-05T10:00:00Z' })
+        const page = render()
+        await settled(page, 'House rules')
+        await confirmWithdrawal(page.container)
+        await settled(page, 'inbox.failed')
+        expect(page.container.textContent).toContain('inbox.failed')
+        expect(page.container.textContent).not.toContain('House rules')
+        expect(page.container.querySelector('.doc-wide, .doc-cards')).toBeNull()
+        const retry = () => page.container.querySelector<HTMLButtonElement>('.error-banner button')!.click()
+        await act(async () => retry())
+        await flush()
+        expect(page.container.textContent).toContain('inbox.failed')
+        expect(page.container.querySelector('.doc-wide, .doc-cards')).toBeNull()
+        act(() => retry())
+        await settled(page, 'New delivery')
+        expect(page.container.textContent).toContain('New delivery')
+        expect(page.container.textContent).not.toContain('House rules')
+        page.unmount()
     })
 })

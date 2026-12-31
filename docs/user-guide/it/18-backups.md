@@ -432,9 +432,9 @@ di firma può rendere nuovamente validi i JWT non ancora scaduti.
 ### Su una nuova installazione
 
 1. **Installi openZEV e crei una banca dati vuota.** Se possibile, usi la versione che ha creato
-   il backup. Per il ripristino occorre lo stesso schema della banca dati di origine.
-   `openzev_backup_verify` indica la versione. In caso di differenze il comando di ripristino
-   precisa come procedere.
+   il backup. `openzev_backup_verify` indica la versione. Il comando di ripristino verifica
+   la compatibilità. Se richiede un’installazione separata, ripristini lì il backup
+   e poi aggiorni quell’installazione.
 2. **Configuri le chiavi necessarie** nell’ambiente della nuova installazione.
    - `BACKUP_ENCRYPTION_KEYS` — la chiave usata per cifrare il backup, se cifrato.
    - `CREDENTIAL_ENCRYPTION_KEYS` — tutte le chiavi originali necessarie per OAuth e link riutilizzabili.

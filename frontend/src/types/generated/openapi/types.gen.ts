@@ -154,6 +154,14 @@ export type DeliveryResult = {
      * Recipients skipped for lack of email. Zero unless `notify` is true.
      */
     without_email: number;
+    /**
+     * Delivered document IDs for which email queueing could not be confirmed.
+     */
+    email_queue_unconfirmed: Array<string>;
+    /**
+     * Delivered document IDs skipped during email queueing.
+     */
+    email_queue_skipped: Array<string>;
     documents: Array<DeliveredDocument>;
 };
 

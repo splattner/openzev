@@ -374,6 +374,12 @@ optional on import, so an archive written before they existed still imports
 `local_sale_feed_in_chf` (the annual report's producer uplift, `2026-09-annual-zev-report.md`):
 additive, with model defaults, so an older archive imports with zero sales and an unknown
 benchmark, and no format-version bump is needed.
+Export invoices in ascending `period_start, created_at, id` order. Import assigns
+fresh creation timestamps in file order, so a prefix change must not reorder
+a replacement and its cancelled original. For archives written in invoice-number
+order, the [period overview and PDF ZIP](2026-03-invoice-lifecycle-and-communication.md#55-period-overview)
+use the live replacement first, then approval times for issued cancellations.
+
 `INVOICE_FIELDS` carries the printed `invoice_date`, optional with no format-version bump: an older
 archive gets `due_date` − `payment_term_days`, or the import day without a due date.
 `INVOICE_FIELDS` carries `approved_at`, and each invoice nests its `payments`
@@ -861,7 +867,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 versions 1–20, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
-`RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not
+`RoundTripTests` checks replacement links, overview and ZIP bytes after
+cancelling a transferred replacement. A PDF travels when `invoice_pdfs` is selected and does not
 when it is not (with `pdf_status` reflecting each case); an invoice with no
 PDF contributes no member and is unaffected; selecting `invoice_pdfs` without
 `invoices` is refused by `check_dependencies`; a version-1/2-shaped archive

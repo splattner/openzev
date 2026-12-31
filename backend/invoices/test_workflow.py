@@ -15,6 +15,7 @@ from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from invoices import email_attempts
 from invoices.engine import DynamicPriceGapError
 from invoices.models import Invoice, InvoiceStatus
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
@@ -386,12 +387,9 @@ class InvoiceEngineGuardTests(TestCase):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
-    """Payment must wait for a concurrent cancellation to commit (#572).
-
-    Hold the row lock in one transaction and call ``mark_invoice_paid`` in
-    another. The second transaction must see the cancellation and refuse payment.
-    """
+@pytest.mark.parametrize("action", ["mark_paid", "claim_email"])
+def test_concurrent_cancellation_serializes_on_the_row_lock(action):
+    """Payment and email handoff must wait for a concurrent cancellation to commit."""
     if connection.vendor != "postgresql":
         pytest.skip("Requires PostgreSQL row locks and pg_blocking_pids")
 
@@ -407,6 +405,8 @@ def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
         total_chf=Decimal("42.00"),
     )
 
+    if action == "claim_email":
+        attempt = email_attempts.replace(invoice, participant.email)
     holder_ready, release, blocked_connected = Event(), Event(), Event()
     blocked_pid = []
     result = {}
@@ -424,7 +424,7 @@ def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
         finally:
             connections.close_all()
 
-    def attempt_mark_paid():
+    def attempt_action():
         try:
             # Grabbed on this thread's own (as yet unused) connection before
             # the blocking call, so the pid is valid for the query that is
@@ -433,6 +433,9 @@ def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
                 cursor.execute("SELECT pg_backend_pid()")
                 blocked_pid.append(cursor.fetchone()[0])
             blocked_connected.set()
+            if action == "claim_email":
+                result["claimed"] = email_attempts.claim(attempt.pk, invoice=invoice, subject="Invoice")
+                return
             try:
                 mark_invoice_paid(Invoice.objects.get(pk=invoice.pk))
                 result["error"] = None
@@ -445,7 +448,7 @@ def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
         holder = pool.submit(hold_the_lock)
         assert holder_ready.wait(10)
         try:
-            blocked = pool.submit(attempt_mark_paid)
+            blocked = pool.submit(attempt_action)
             assert blocked_connected.wait(10)
             deadline = monotonic() + 5
             is_blocked = False
@@ -456,16 +459,17 @@ def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
                 if is_blocked:
                     break
                 sleep(0.01)
-            assert is_blocked, "mark_invoice_paid did not wait for the cancelling transaction's row lock"
+            assert is_blocked, f"{action} did not wait for the cancelling transaction's row lock"
         finally:
             release.set()
         holder.result(timeout=10)
         blocked.result(timeout=10)
 
-    # The lock serialized the two writers: mark_invoice_paid only ran its
-    # guard after the cancellation committed, so it saw `cancelled` — not
-    # the `sent` status the invoice had when this test set it up — and
-    # correctly refused rather than racing it into `paid`.
-    assert result["error"] == "Only sent invoices can be marked as paid."
+    if action == "claim_email":
+        assert result["claimed"] is False
+        attempt.refresh_from_db()
+        assert (attempt.status, attempt.send_started_at, attempt.error_code) == ("failed", None, "cancelled")
+    else:
+        assert result["error"] == "Only sent invoices can be marked as paid."
     invoice.refresh_from_db()
     assert invoice.status == InvoiceStatus.CANCELLED

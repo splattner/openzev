@@ -1916,7 +1916,7 @@ export interface EmailLog {
     status: 'pending' | 'sent' | 'failed' | 'unknown'
     error_message?: string
     /** A failure the UI words itself; empty when `error_message` says it. */
-    error_code?: '' | 'interrupted' | 'replaced'
+    error_code?: '' | 'interrupted' | 'replaced' | 'cancelled' | 'invalid_subject' | 'not_sent' | 'unexpected_result'
     /** When the attempt went to the mail server; null while it only waits. */
     send_started_at?: string | null
     sent_at?: string | null

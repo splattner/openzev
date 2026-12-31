@@ -27,7 +27,7 @@ from backups.test_restore_instance import (
     before_sdat_reception, create_sdat_mandate, lines, plain_value, put_lines, snapshot, tamper,
 )
 from exports.models import ExportJob
-from invoices.models import BankTransaction, ContractIssue, Credit, Invoice, InvoiceStatus
+from invoices.models import BankTransaction, ContractIssue, Credit, EmailLog, Invoice, InvoiceStatus
 from metering.models import MeterReading
 from testing.helpers import make_user
 from zev.models import MeteringPoint, Participant, Zev, ZevAccessGrant
@@ -96,6 +96,7 @@ class ZevRestoreTestCase(TestCase):
 class ReplaceInPlaceTests(ZevRestoreTestCase):
     def test_older_backup_does_not_recommend_rerunning_invoice_link_cleanup_for_other_communities(self):
         def edit(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._EMAIL_LOG_MIGRATION)
             manifest["migrations"]["invoices"].remove(restore._INVOICE_LINK_MIGRATION)
 
         raw = tamper(self.raw, edit)
@@ -119,6 +120,22 @@ class ReplaceInPlaceTests(ZevRestoreTestCase):
 
         restore_from(self.raw, self.alpha_id)
         self.assertEqual(self.world.alpha_invoice.access_tokens.get().secret, "s" * 32)
+
+    def test_older_email_logs_restore_without_narrowing_another_communitys_subjects(self):
+        def old_log_schema(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._EMAIL_LOG_MIGRATION)
+
+        raw = tamper(self.raw, old_log_schema)
+        other = EmailLog.objects.create(
+            invoice=Invoice.objects.get(zev_id=self.beta_id), recipient="other@example.com",
+            subject="x" * 501, status=EmailLog.Status.SENT,
+        )
+        self.damage_alpha()
+        restore_from(raw, self.alpha_id, dry_run=True)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(zev_rows(self.alpha_id), self.original_alpha)
+        other.refresh_from_db()
+        self.assertEqual(other.subject, "x" * 501)
 
     def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
         raw = tamper(self.raw, before_sdat_reception)

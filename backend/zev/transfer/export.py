@@ -308,7 +308,11 @@ def _export_invoices(zev):
         # the data and would dominate the archive size. See the issue's note —
         # a regenerated PDF uses today's template, so this is not the right
         # answer if original documents have to be retained.
-        for invoice in Invoice.objects.filter(zev=zev).prefetch_related("items", "payments", "credits", "credit_applications__credit", "dynamic_evidence__source", "reading_impacts").order_by("period_start", "invoice_number")
+        # Import assigns fresh timestamps in archive order. Preserve the
+        # replacement sequence even when an invoice prefix has changed.
+        for invoice in Invoice.objects.filter(zev=zev).prefetch_related(
+            "items", "payments", "credits", "credit_applications__credit", "dynamic_evidence__source", "reading_impacts",
+        ).order_by("period_start", "created_at", "id")
     ]
 
 

@@ -1,10 +1,13 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DeliveryResult } from '../src/types/api'
+import type { DeliveredDocument, DeliveryResult } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
-    useTranslation: () => ({ t: (key: string, options?: { count?: number }) => (options?.count !== undefined ? `${key}:${options.count}` : key) }),
+    useTranslation: () => ({
+        t: (key: string, options?: { count?: number; recipients?: string }) =>
+            [key, options?.count, options?.recipients].filter(value => value !== undefined).join(':'),
+    }),
 }))
 
 const post = vi.fn()
@@ -19,7 +22,7 @@ import { issueAnnualStatements, issueTariffOverview, uploadInboxDocument } from 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const result = (overrides: Partial<DeliveryResult> = {}): DeliveryResult => ({
-    batch_id: 'b', delivered: 3, without_account: 0, emailed: 0, without_email: 0, documents: [], ...overrides,
+    batch_id: 'b', delivered: 3, without_account: 0, emailed: 0, without_email: 0, email_queue_unconfirmed: [], email_queue_skipped: [], documents: [], ...overrides,
 })
 
 beforeEach(() => {
@@ -62,11 +65,34 @@ describe('DeliveryResultNotice', () => {
         expect(shown).toContain('inbox.result.delivered:3')
         expect(shown).not.toContain('inbox.result.emailed')
         expect(shown).not.toContain('inbox.result.withoutEmail')
+        expect(shown).not.toContain('inbox.result.emailUnconfirmed')
     })
 
     it('reports the emails queued and the recipients without an address', () => {
         const shown = text(result({ emailed: 2, without_email: 1 }))
         expect(shown).toContain('inbox.result.emailed:2')
         expect(shown).toContain('inbox.result.withoutEmail:1')
+    })
+
+    it('keeps the delivery result and identifies only recipients with unconfirmed queueing', () => {
+        const shown = text(result({
+            delivered: 2, emailed: 1, email_queue_unconfirmed: ['b'],
+            documents: [{ id: 'a', participant_name: 'Anna' }, { id: 'b', participant_name: 'Ben' }] as DeliveredDocument[],
+        }))
+        expect(shown).toContain('inbox.result.delivered:2')
+        expect(shown).toContain('inbox.result.emailed:1')
+        expect(shown).toContain('inbox.result.emailUnconfirmed:1')
+        expect(shown).toContain('Ben')
+        expect(shown).not.toContain('Anna')
+        expect(shown).toContain('inbox.result.doNotRepeat')
+    })
+
+    it('distinguishes skipped emails and counts a recipient without a name', () => {
+        const shown = text(result({
+            delivered: 2, email_queue_unconfirmed: ['a'], email_queue_skipped: ['b'],
+            documents: [{ id: 'a', participant_name: 'Anna' }, { id: 'b', participant_name: null }] as DeliveredDocument[],
+        }))
+        expect(shown).toContain('inbox.result.emailUnconfirmed:1:Anna')
+        expect(shown).toContain('inbox.result.emailSkipped:1:inbox.result.unnamedRecipient')
     })
 })

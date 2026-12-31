@@ -66,6 +66,14 @@ class InvoiceReplacementTests(TestCase):
         Invoice.objects.filter(pk=self.current.pk).delete()
         self.assertIsNone(self._detail(self.second)["replaced_by"])
 
+    def test_equal_approval_times_do_not_prove_a_replacement_direction(self):
+        Invoice.objects.filter(pk=self.current.pk).delete()
+        Invoice.objects.filter(zev=self.zev).update(approved_at=_T0)
+        for invoice in (self.first, self.second):
+            detail = self._detail(invoice)
+            self.assertIsNone(detail["replaced_by"])
+            self.assertEqual(detail["replaces"], [])
+
     def test_other_periods_and_participants_are_not_related(self):
         other = make_participant(self.zev, first="Other", last="Person")
         _invoice(self.zev, other, InvoiceStatus.CANCELLED, 5)

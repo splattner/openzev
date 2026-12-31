@@ -61,13 +61,15 @@ def delivery_response(
 ):
     """Notify new recipients and queue email only when `notify` is true."""
     notification_producers.notify_documents_delivered(delivery.fresh)
-    emailed, without_email = queue_document_emails(delivery.fresh) if notify else (0, 0)
+    emailed, without_email, unconfirmed, skipped = queue_document_emails(delivery.fresh) if notify else (0, 0, [], [])
     payload = {
         "batch_id": delivery.batch_id,
         "delivered": delivery.created,
         "without_account": delivery.without_account,
         "emailed": emailed,
         "without_email": without_email,
+        "email_queue_unconfirmed": unconfirmed,
+        "email_queue_skipped": skipped,
         "documents": delivery.documents,
     }
     return Response(

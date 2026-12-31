@@ -3,8 +3,8 @@
 ## Panoramica delle e-mail
 
 openZEV invia le e-mail di fatturazione in background. Ogni comunità può personalizzare l’oggetto e
-il testo. openZEV registra i tentativi di invio e gli errori. Se l’invio non riesce, riprova
-automaticamente fino a tre volte.
+il testo. openZEV registra ogni tentativo. Se il server di posta rifiuta il messaggio o non è
+raggiungibile, openZEV riprova fino a tre volte.
 
 ![Invii per e-mail e relativi tentativi](../screenshots/08e-billing-emails.png)
 
@@ -149,11 +149,12 @@ Cordiali saluti,
 Se un segnaposto non è valido (errore di battitura o variabile non supportata), il sistema registra
 un avviso e usa il modello predefinito.
 
-Usi nomi semplici per i segnaposto. Le espressioni con attributi o indici sono rifiutate. Ogni
-modello può contenere fino a 20’000 caratteri. La larghezza e la precisione del formato possono
-avere al massimo quattro cifre e un valore non superiore a 1’000. Anche il superamento di questi
-limiti comporta il ripristino del testo predefinito, separatamente per l’oggetto e per il messaggio.
-La lunghezza totale del risultato può essere maggiore, ad esempio se si ripete una variabile.
+Il modello dell’oggetto può contenere fino a 500 caratteri, segnaposto inclusi.
+
+Usi nomi semplici per i segnaposto. Le espressioni con attributi o indici sono rifiutate.
+Il modello del testo del messaggio può contenere fino a 20’000 caratteri. La larghezza
+e la precisione del formato possono avere al massimo quattro cifre e un valore non
+superiore a 1’000. Per valori maggiori, openZEV usa il testo predefinito del campo interessato.
 
 ## Avvisi sulle letture mancanti
 

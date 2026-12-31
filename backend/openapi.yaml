@@ -1745,6 +1745,19 @@ components:
           type: integer
           description: Recipients skipped for lack of email. Zero unless `notify`
             is true.
+        email_queue_unconfirmed:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Delivered document IDs for which email queueing could not be
+            confirmed.
+        email_queue_skipped:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Delivered document IDs skipped during email queueing.
         documents:
           type: array
           items:
@@ -1753,6 +1766,8 @@ components:
       - batch_id
       - delivered
       - documents
+      - email_queue_skipped
+      - email_queue_unconfirmed
       - emailed
       - without_account
       - without_email

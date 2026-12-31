@@ -56,6 +56,7 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | `error.stack_trace` | Innermost six module, function and line locations from `exc_info`, without exception text, chains, paths, locals or source |
 | `openzev.view`, `openzev.zev_id` | Resolved Django URL name and explicit community UUID |
 | `openzev.task_name`, `openzev.task_id`, `openzev.correlation_id` | Registered name, invocation ID and workflow ID during task execution |
+| `openzev.document_id` | UUID of the delivered document for a per-recipient email event |
 | Other UUIDs under `openzev` | `invoice_id`, `credit_id`, `job_id`, `source_id`, `email_log_id` |
 | Non-negative integers under `openzev` | `generated`, `failed`, `omitted`, `pdf_failed`, `size_bytes`, `proxy_hop` |
 | Skipped reading counts under `openzev` | `personal_consumption`, `personal_production`, `community_consumption`, `community_production` |
@@ -67,10 +68,12 @@ validation, transport and JSON decoding), `oauth_token_response` (error or
 unusable access token) or `oauth_userinfo` (request or profile validation).
 For an OAuth `HTTPError`, `http.response.status_code` records the provider's
 status (integer 100–599). Proxy refusals keep `proxy_required`.
-Other OAuth failures during exchange
-and geocoding warnings set `exception_class` to the exception class itself so
+Other OAuth exchange failures, geocoding warnings and document email
+diagnostics set `exception_class` to the exception class itself so
 `error.type` remains available without attaching an exception or traceback.
 The formatter ignores strings and instances supplied in this field.
+Batch events report broker connection errors or the number of skipped
+document emails (`omitted`).
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.
 Recognize Django request and security diagnostics and Celery trace templates.
 Never interpolate arguments or copy preformatted text. Exclude names, email,
@@ -372,7 +375,7 @@ missing data, signal substitution, brief dips and independent recovery.
 
 `config/test_logging.py` covers projection, error handling and process
 configuration (7 cases), request context, publication and cleanup (6 cases).
-Application cases cover invoice, backup and tariff failures. The production
+Application cases cover invoice, document email, backup and tariff failures. The production
 image smoke check covers both Python images, all three nginx configurations,
 secret canaries on both streams, upstream refusal, truncated responses and
 a worker retry followed by a child and unrelated task.

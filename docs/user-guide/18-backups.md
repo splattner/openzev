@@ -422,9 +422,9 @@ you keep the old signing key.
 ### On a fresh installation
 
 1. **Install openZEV and create an empty database.** Use the version that made the
-   backup if you can: a backup restores only into the database structure it was
-   taken from. `openzev_backup_verify` prints that version, and the restore
-   command tells you exactly what to do if the two differ.
+   backup if possible. `openzev_backup_verify` prints that version. The restore
+   command checks compatibility. If it requires a separate installation,
+   restore there first and then upgrade it.
 2. **Set the keys the backup needs** in the new installation's environment:
    - `BACKUP_ENCRYPTION_KEYS` — the key the backup was encrypted with, if it was.
    - `CREDENTIAL_ENCRYPTION_KEYS` — all original keys needed for OAuth and reusable links.

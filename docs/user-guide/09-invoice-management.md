@@ -274,6 +274,9 @@ many emails were queued and how many participants were skipped because they have
 no email address. The text of that email is edited by admins under **Platform →
 Templates → Email templates**.
 
+Even if an email is skipped or its queue status is unknown, the document is
+already in **My documents**. Repeating the upload or issue can create a duplicate.
+
 - **Withdraw**, beside **Download**, takes an uploaded notice back from participants (for example sent
   to the wrong person). The record and the file are kept and the row stays here,
   marked as withdrawn. Invoices, statements and the other issued documents are
@@ -437,6 +440,10 @@ The filled button shows the recommended action and its scope, such as
 actions**. **Send all** counts approved invoices with an email address.
 It stays disabled while any delivery is in progress or being checked.
 The row’s **Send Email** stays disabled during its own delivery check.
+
+**Download all PDFs** includes the available PDF for each period row. If a
+replacement has no PDF yet, the ZIP skips that row. Open the original invoice
+from the replacement row to download its PDF separately.
 
 ### Export invoice lines as CSV
 
@@ -749,6 +756,10 @@ Once an invoice is approved, you can email it to the participant.
    fails; a failure also appears in red under the participant.
 
 For a `Sent` invoice, **More → Resend Email** sends another copy.
+
+Cancelling or replacing an invoice stops an email that is still waiting in the
+queue. Once openZEV starts handing it to the mail server, the email may still
+arrive. If in doubt, check with the recipient before sending a replacement.
 
 If you delivered the invoice some other way (printed, handed over), use
 **More → Mark as Sent** on the approved invoice instead: it moves to `Sent`

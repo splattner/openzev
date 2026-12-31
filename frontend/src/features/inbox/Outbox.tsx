@@ -1,26 +1,29 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDownload, faEllipsis, faFileArrowUp, faPaperPlane } from '@fortawesome/free-solid-svg-icons'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryFilters, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActionMenu } from '../../components/ActionMenu'
 import { Badge } from '../../components/Badge'
-import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Disclosure } from '../../components/Disclosure'
 import { EmptyState } from '../../components/EmptyState'
 import { NoMatches } from '../../components/ListFilterFeedback'
 import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { Toolbar } from '../../components/Toolbar'
+import { isAccessLost } from '../../lib/api/errors'
 import { listInboxDocuments, withdrawInboxDocument } from '../../lib/api/inbox'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { fetchParticipants } from '../../lib/api/zev'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
+import { useAuth } from '../../lib/auth'
 import { useCommunityAccess } from '../../lib/communityAccess'
 import { useBusinessDate } from '../../lib/useBusinessDate'
 import { useManagedZev } from '../../lib/managedZev'
 import { useToast } from '../../lib/toast'
+import { useWriteScope } from '../../lib/useWriteScope'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
 import { participantLabel, type Recipients } from './AudienceFields'
 import { DOCUMENT_KINDS, documentCaption, documentStanding, groupOutbox, KIND_ICON, type OutboxEntry } from './documentPresentation'
@@ -29,6 +32,8 @@ import { IssueReportsDialog, issueYears } from './IssueReportsDialog'
 import { UploadDocumentDialog } from './UploadDocumentDialog'
 import './inbox.css'
 import './DocumentCards.css'
+
+type OutboxList = { rows: DeliveredDocument[]; unconfirmed?: string[] } | null
 
 /**
  * The manager's *Participant documents* page body (spec §7.2): what the community delivered to
@@ -42,7 +47,10 @@ export function Outbox() {
   const queryClient = useQueryClient()
   const { selectedZevId, selectedZev } = useManagedZev()
   const { canWriteSelectedCommunity } = useCommunityAccess()
-  const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
+  const { user } = useAuth()
+  const { scope, isCurrent, assertWritable } = useWriteScope(
+    { selectedZevId, canWrite: canWriteSelectedCommunity, accountId: user?.id }, t('common.error'),
+  )
   const download = useDownloadDocument()
 
   const [participantId, setParticipantId] = useState('')
@@ -57,9 +65,25 @@ export function Outbox() {
     year: year ? Number(year) : undefined,
     includeWithdrawn: true,
   }
-  const documentsQuery = useQuery({
-    queryKey: queryKeys.inbox.list('outbox', filters),
-    queryFn: () => listInboxDocuments(filters),
+  const listKey = queryKeys.inbox.list('outbox', { ...filters, accountId: user?.id })
+  const documentsQuery = useQuery<OutboxList>({
+    queryKey: listKey,
+    queryFn: async context => {
+      try {
+        return { rows: await listInboxDocuments(filters) }
+      } catch (error) {
+        if (!isAccessLost(error) || context.signal.aborted) throw error
+        // Access applies to the whole outbox. Stop older reads before
+        // clearing the other filters so they cannot restore denied rows.
+        const otherFilters: QueryFilters = {
+          queryKey: queryKeys.inbox.list('outbox', { zevId: filters.zevId, accountId: user?.id }),
+          predicate: query => query.queryKey !== context.queryKey,
+        }
+        await queryClient.cancelQueries(otherFilters)
+        queryClient.setQueriesData<OutboxList>(otherFilters, null)
+        return null
+      }
+    },
     enabled: !!selectedZevId,
   })
   // Waits for the selection like the documents query: a fetch under the empty key was repeated under the selected one.
@@ -78,94 +102,136 @@ export function Outbox() {
         : { status: 'ready', participants: current, refreshing: participantsQuery.isFetching }
   const byId = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants])
 
+  type Withdrawal = { rows: DeliveredDocument[]; submitted: typeof scope; list: OutboxList }
+  const [selection, setSelection] = useState<Withdrawal | null>(null)
   const withdraw = useMutation({
-    mutationFn: (documents: DeliveredDocument[]) => Promise.all(documents.map((document) => withdrawInboxDocument(document.id))),
-    onSuccess: () => {
-      pushToast(t('inbox.outbox.withdrawn'), 'success')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all })
+    mutationFn: async ({ rows, submitted }: Withdrawal) => {
+      assertWritable(submitted)
+      const results = await Promise.allSettled(rows.map(row => withdrawInboxDocument(row.id)))
+      const confirmed = new Map<string, string>()
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value.withdrawn_at) {
+          confirmed.set(result.value.id, result.value.withdrawn_at)
+        }
+      }
+      return confirmed
     },
-    onError: () => pushToast(t('common.error'), 'error'),
+    onSuccess: async (confirmed, { rows, submitted }) => {
+      const matching = { queryKey: queryKeys.inbox.list('outbox', { zevId: submitted.selectedZevId, accountId: submitted.accountId }) }
+      // A read started before the write could overwrite its result, even
+      // in a filter the user has already left.
+      await queryClient.cancelQueries(matching)
+      const attempted = new Set(rows.map(row => row.id))
+      queryClient.setQueriesData<OutboxList>(matching, list => {
+        if (!list) return list
+        const unknown = new Set(list.unconfirmed)
+        const updated = list.rows.map(row => {
+          if (!attempted.has(row.id)) return row
+          const withdrawn_at = confirmed.get(row.id)
+          if (!withdrawn_at && !row.withdrawn_at) unknown.add(row.id)
+          else unknown.delete(row.id)
+          return withdrawn_at ? { ...row, withdrawn_at } : row
+        })
+        return { rows: updated, unconfirmed: [...unknown] }
+      })
+      if (!isCurrent(submitted)) return
+      if (confirmed.size === rows.length) {
+        pushToast(t('inbox.outbox.withdrawn'), 'success')
+      } else {
+        pushToast(t('inbox.outbox.withdrawUnconfirmed', { confirmed: confirmed.size, total: rows.length }), 'error')
+      }
+    },
+    onSettled: () => {
+      setSelection(null)
+      return queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all })
+    },
   })
 
-  /** The rows of an entry that can still be taken back: an operator document not yet withdrawn. */
-  const withdrawable = (entry: OutboxEntry) =>
-    canWriteSelectedCommunity ? entry.documents.filter((document) => document.kind === 'operator' && !document.withdrawn_at) : []
-
-  function askWithdraw(entry: OutboxEntry) {
-    const rows = withdrawable(entry)
-    const first = entry.documents[0]
-    confirm({
-      title: t('inbox.outbox.withdrawTitle'),
-      message: rows.length > 1
-        ? t('inbox.outbox.withdrawGroupMessage', { title: first.title, count: rows.length })
-        : t('inbox.outbox.withdrawMessage', { title: first.title, name: rows[0]?.participant_name ?? '' }),
-      confirmText: t('inbox.outbox.withdraw'),
-      isDangerous: true,
-      onConfirm: () => withdraw.mutateAsync(rows).then(() => undefined),
+  const list = documentsQuery.data
+  const stale = !!list && (documentsQuery.isRefetchError || documentsQuery.isPaused)
+  const blocked = withdraw.isPending || stale || !!list?.unconfirmed?.length
+  const entries = useMemo(() => {
+    const unknown = new Set(list?.unconfirmed)
+    return groupOutbox(list?.rows ?? []).map(entry => {
+      const recipients = entry.documents.map(document => {
+        const participant = document.participant ? byId.get(document.participant) : undefined
+        return {
+          document, standing: documentStanding(document), unconfirmed: unknown.has(document.id),
+          withoutAccount: participant != null && participant.user == null,
+        }
+      })
+      const withdrawn = recipients.filter(row => row.standing === 'withdrawn').length
+      const partiallyWithdrawn = withdrawn > 0 && withdrawn < recipients.length ? withdrawn : 0
+      const unconfirmed = recipients.some(row => row.unconfirmed)
+      return {
+        ...entry,
+        recipients,
+        standing: recipients.every(row => row.standing === recipients[0].standing) ? recipients[0].standing : null,
+        partiallyWithdrawn,
+        unconfirmed,
+        inline: recipients.length > 1 && recipients.length <= 3,
+        withoutAccount: recipients.filter(row => row.withoutAccount).length,
+        withdrawable: entry.documents.filter(row => row.kind === 'operator' && !row.withdrawn_at && !row.superseded_at),
+      }
     })
-  }
-
-  const documents = documentsQuery.data ?? []
-  const entries = useMemo(() => groupOutbox(documentsQuery.data ?? []), [documentsQuery.data])
-  const isWithoutAccount = (document: DeliveredDocument) => {
-    const addressee = document.participant ? byId.get(document.participant) : undefined
-    return addressee != null && addressee.user == null
-  }
-  /** What an entry says about itself: one standing when all its rows share it, and who has no account yet. */
-  const statusOf = (entry: OutboxEntry) => {
-    const standings = entry.documents.map(documentStanding)
-    return {
-      standing: standings.every((standing) => standing === standings[0]) ? standings[0] : null,
-      withoutAccount: entry.documents.filter(isWithoutAccount).length,
-    }
-  }
-  // The Status column only earns its width when a row has something to say.
-  const showStatus = entries.some((entry) => {
-    const status = statusOf(entry)
-    return status.standing !== null || status.withoutAccount > 0
-  })
+  }, [list, byId])
+  type Entry = typeof entries[number]
+  const showStatus = entries.some(row => row.standing || row.partiallyWithdrawn || (row.unconfirmed && !row.inline) || row.withoutAccount)
   const sorting = useTableSorting(entries, {
     document: row => row.documents[0].title,
     participant: row => row.documents[0].participant_name,
     delivered: row => row.documents[0].delivered_at,
-    status: row => statusOf(row).standing ?? (statusOf(row).withoutAccount > 0 ? 'no_account' : null),
+    status: row => {
+      if (row.unconfirmed) return 'unconfirmed'
+      if (row.partiallyWithdrawn) return 'partially_withdrawn'
+      return row.standing ?? (row.withoutAccount > 0 ? 'no_account' : null)
+    },
   })
   const isGroup = (entry: OutboxEntry) => entry.documents.length > 1
   const years = issueYears(today, filters.year)
   const filtered = !!(participantId || kind || year)
 
-  const participantCell = (entry: OutboxEntry) => {
+  const participantCell = (entry: Entry) => {
     if (!isGroup(entry)) return entry.documents[0].participant_name ?? '—'
+    const mixed = entry.partiallyWithdrawn > 0 || entry.unconfirmed
     const names = (
       <ul>
-        {entry.documents.map((document) => (
+        {entry.recipients.map(({ document, standing, unconfirmed, withoutAccount }) => (
           <li key={document.id}>
             {document.participant_name ?? '—'}
-            {isWithoutAccount(document) && <small className="muted"> · {t('inbox.outbox.noAccount')}</small>}
+            {mixed && <> · {standing
+              ? t(`inbox.standing.${standing}`)
+              : t(unconfirmed ? 'inbox.outbox.withdrawUnknown' : 'inbox.outbox.notWithdrawn')}</>}
+            {withoutAccount && <small className="muted"> · {t('inbox.outbox.noAccount')}</small>}
           </li>
         ))}
       </ul>
     )
-    if (entry.documents.length <= 3) return <div className="doc-recipients">{names}</div>
+    if (entry.inline) return <div className="doc-recipients">{names}</div>
     return (
       <Disclosure summary={t('inbox.outbox.recipients', { count: entry.documents.length })} className="doc-recipients">
         {names}
       </Disclosure>
     )
   }
-  const statusBadges = (entry: OutboxEntry) => {
-    const status = statusOf(entry)
-    return (
-      <>
-        {status.standing && <StandingBadge document={entry.documents[0]} />}
-        {status.withoutAccount > 0 && (
-          <Badge tone="neutral">
-            {isGroup(entry) ? t('inbox.outbox.noAccountCount', { count: status.withoutAccount }) : t('inbox.outbox.noAccount')}
-          </Badge>
-        )}
-      </>
-    )
-  }
+  const statusBadges = (entry: Entry) => (
+    <>
+      {entry.standing && <StandingBadge document={entry.documents[0]} />}
+      {entry.unconfirmed && !entry.inline && (
+        <Badge tone="neutral">{t('inbox.outbox.withdrawUnknown')}</Badge>
+      )}
+      {entry.partiallyWithdrawn > 0 && (
+        <Badge tone="neutral">
+          {t('inbox.outbox.partiallyWithdrawn', { withdrawn: entry.partiallyWithdrawn, total: entry.documents.length })}
+        </Badge>
+      )}
+      {entry.withoutAccount > 0 && (
+        <Badge tone="neutral">
+          {isGroup(entry) ? t('inbox.outbox.noAccountCount', { count: entry.withoutAccount }) : t('inbox.outbox.noAccount')}
+        </Badge>
+      )}
+    </>
+  )
   const downloadButton = (entry: OutboxEntry, compact: boolean) => {
     const document = entry.documents[0]
     return (
@@ -180,13 +246,16 @@ export function Outbox() {
       </button>
     )
   }
-  const moreActions = (entry: OutboxEntry) =>
-    withdrawable(entry).length > 0 ? (
+  const moreActions = (entry: Entry) =>
+    canWriteSelectedCommunity && list && entry.withdrawable.length > 0 ? (
       <ActionMenu
         label={t('inbox.outbox.moreActions')}
         icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
         iconOnly
-        items={[{ key: 'withdraw', label: t('inbox.outbox.withdraw'), danger: true, onClick: () => askWithdraw(entry) }]}
+        items={[{
+          key: 'withdraw', label: t('inbox.outbox.withdraw'), danger: true,
+          disabled: blocked, onClick: () => setSelection({ rows: entry.withdrawable, submitted: scope, list }),
+        }]}
       />
     ) : null
 
@@ -235,13 +304,14 @@ export function Outbox() {
         <QueryErrorNotice query={participantsQuery} messageKey="common.participantsLoadFailed" />
       )}
 
+      {stale && <QueryErrorNotice query={documentsQuery} messageKey="inbox.failed" />}
       {documentsQuery.isPending && documentsQuery.isPaused ? (
         <Notice tone="warning">{t('inbox.offline')}</Notice>
       ) : documentsQuery.isLoading ? (
         <PageSkeleton variant="tableRows" />
-      ) : documentsQuery.isError ? (
+      ) : documentsQuery.data === null || (documentsQuery.isError && !stale) ? (
         <Notice tone="error" onRetry={() => void documentsQuery.refetch()} isRetrying={documentsQuery.isFetching}>{t('inbox.failed')}</Notice>
-      ) : documents.length === 0 ? (
+      ) : entries.length === 0 ? (
         filtered ? (
           <NoMatches
             titleKey="inbox.outbox.noMatch"
@@ -335,8 +405,23 @@ export function Outbox() {
       {canWriteSelectedCommunity && selectedZevId && dialogOpen?.kind === 'issue' && (
         <IssueReportsDialog savedNote={selectedZev?.tariff_overview_note ?? ''} onClose={() => setDialogOpen(null)} zevId={selectedZevId} recipients={recipients} />
       )}
-      {dialog && (
-        <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />
+      {selection && selection.submitted === scope && selection.list === list && (
+        <ConfirmDialog
+          title={t('inbox.outbox.withdrawTitle')}
+          message={selection.rows.length > 1
+            ? t('inbox.outbox.withdrawGroupMessage', { title: selection.rows[0].title, count: selection.rows.length })
+            : t('inbox.outbox.withdrawMessage', { title: selection.rows[0].title, name: selection.rows[0].participant_name ?? '' })}
+          confirmText={t('inbox.outbox.withdraw')}
+          isDangerous
+          isLoading={withdraw.isPending}
+          confirmDisabled={blocked}
+          onConfirm={() => {
+            if (!blocked && isCurrent(selection.submitted) && queryClient.getQueryData(listKey) === selection.list) {
+              withdraw.mutate(selection)
+            }
+          }}
+          onCancel={() => setSelection(null)}
+        />
       )}
     </div>
   )

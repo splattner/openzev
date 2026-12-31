@@ -4,8 +4,9 @@ from contextlib import suppress
 from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from celery.exceptions import Retry
+from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage, get_connection
-from django.db import transaction
+from django.db import DataError, transaction
 from django.utils import timezone as djtimezone
 from config.job_alerts import mark_job_failed
 from config.logging import Event
@@ -44,7 +45,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None, 
 def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
     from accounts.models import AppSettings
     from .document_parties import copy_for_render
-    from .models import Invoice, EmailLog, InvoicePdfStatus
+    from .models import Invoice, EmailLog, InvoicePdfStatus, InvoiceStatus
     from .pdf import (
         InvoicePdfSupersededError, pdf_status_guard, save_invoice_pdf, validate_issued_payment, _format_date_value,
     )
@@ -101,6 +102,13 @@ def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
 
     # A queued retry can carry the old address even after the contact was removed.
     if skip_if_archived():
+        return
+    # Checked again under the invoice lock in claim().
+    if invoice.status == InvoiceStatus.CANCELLED:
+        close_attempt("", error_code=EmailLog.ErrorCode.CANCELLED)
+        logger.info(Event.EMAIL_SUPERSEDED, extra={
+            "invoice_id": invoice.pk, "email_log_id": email_log_id, "zev_id": invoice.zev_id,
+        })
         return
 
     try:
@@ -244,16 +252,28 @@ def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
     # that can fail or take time comes before it. From the claim on, silence
     # means that delivery is unknown, also to the sweep (job_recovery).
     claimed = False
+    error_code = ""
     try:
+        # Django rejects multiline headers during send. Check the expanded
+        # value before a connection or claim, including substituted names.
+        if "\r" in subject or "\n" in subject:
+            error_code = EmailLog.ErrorCode.INVALID_SUBJECT
+            raise ValueError("The invoice email subject contains a line break.")
         connection.open()
-        claimed = email_attempts.claim(log.pk, subject=subject)
+        claimed = email_attempts.claim(log.pk, invoice=invoice, subject=subject)
         if not claimed:
             logger.info(Event.EMAIL_SUPERSEDED, extra=log_fields)
             return
-        email.send()
+        sent = email.send()
+        if type(sent) is not int or sent not in (0, 1):
+            error_code = EmailLog.ErrorCode.UNEXPECTED_RESULT
+            raise RuntimeError("The mail backend did not confirm delivery of one invoice email.")
+        if sent == 0:
+            error_code = EmailLog.ErrorCode.NOT_SENT
+            raise email_attempts.InvoiceEmailNotSent("The mail backend sent no invoice email.")
     except Exception as exc:
         if claimed and not email_attempts.was_refused(exc):
-            email_attempts.lose_track(log.pk, str(exc))
+            email_attempts.lose_track(log.pk, str(exc), error_code=error_code)
             logger.exception(Event.EMAIL_UNCONFIRMED, extra=log_fields)
             mark_job_failed()
             record_event(
@@ -262,8 +282,10 @@ def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
                 metadata={"error": str(exc), "delivery": "unknown"},
             )
             return
+        # Invalid input before handoff will fail again on the same data.
+        retry = self.request.retries < self.max_retries and not isinstance(exc, (DataError, ValidationError, ValueError))
         still_open, next_attempt = email_attempts.fail_sending(
-            log, str(exc), claimed=claimed, retry=self.request.retries < self.max_retries,
+            log, str(exc), claimed=claimed, retry=retry, error_code=error_code,
         )
         logger.exception(Event.EMAIL_FAILED, extra=log_fields)
         record_event(

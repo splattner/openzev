@@ -37,7 +37,7 @@ from backups.registry import backed_up_labels
 from backups.test_archive import KEY, build
 from config.logging import Event
 from exports.models import ExportJob
-from invoices.models import Invoice
+from invoices.models import EmailLog, Invoice
 from metering.models import MeterReading, SdatRoute
 from zev.models import Zev
 from zev.transfer import build_archive as build_transfer_archive
@@ -214,6 +214,15 @@ class RoundTripTests(RestoreTestCase):
             call_command("rotate_credential_key", "--check-only", stdout=StringIO())
             self.assertEqual(InvoiceAccessToken.objects.get().secret, "s" * 32)
             self.assertEqual(ParticipantOnboardingToken.objects.get().secret, "o" * 32)
+
+    def test_wider_email_log_accepts_an_older_instance_backup(self):
+        def edit(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._EMAIL_LOG_MIGRATION)
+
+        raw = tamper(self.raw, edit)
+        wipe()
+        restore_from(raw)
+        self.assertEqual(snapshot(), self.original)
 
     def test_teams_and_grants_survive_whole_instance_restore(self):
         from zev import access
@@ -405,6 +414,25 @@ class DryRunTests(RestoreTestCase):
 
 
 class RefusalTests(RestoreTestCase):
+    def test_email_log_compatibility_is_one_way_and_does_not_skip_link_cleanup(self):
+        def before_link_cleanup(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._EMAIL_LOG_MIGRATION)
+            manifest["migrations"]["invoices"].remove(restore._INVOICE_LINK_MIGRATION)
+
+        raw = tamper(self.raw, before_link_cleanup)
+        EmailLog.objects.create(invoice=self.world.alpha_invoice, recipient="a@example.com", subject="x" * 501)
+        with self.assertRaisesMessage(restore.RestoreError, "separate installation") as error:
+            restore_from(raw, dry_run=True, force=True)
+        self.assertNotIn("migrate invoices", str(error.exception))
+
+        applied = restore.MigrationRecorder(connection).applied_migrations()
+        del applied[("invoices", restore._EMAIL_LOG_MIGRATION)]
+        with (
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=applied),
+            self.assertRaisesMessage(restore.RestoreError, "has not applied migrations"),
+        ):
+            restore_from(self.raw, dry_run=True, force=True)
+
     def test_dry_run_requires_sdat_tables_even_for_an_old_backup(self):
         applied = restore.MigrationRecorder(connection).applied_migrations()
         without = {key: value for key, value in applied.items() if key[1] != restore._SDAT_MIGRATION}

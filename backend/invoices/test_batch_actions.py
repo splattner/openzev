@@ -143,7 +143,7 @@ class TestInvoiceBatchActions:
 
         def claim_before_update(**lookup):
             if lookup.get("invoice") == busy:
-                assert email_attempts.claim(attempt.pk, subject="Invoice")
+                assert email_attempts.claim(attempt.pk, invoice=busy, subject="Invoice")
                 if outcome == "sent":
                     EmailLog.objects.filter(pk=attempt.pk).update(status=EmailLog.Status.SENT, sent_at=timezone.now())
                 elif outcome == "unknown":
@@ -226,6 +226,41 @@ class TestInvoiceBatchActions:
         assert response["Content-Type"] == "application/zip"
         assert "invoices-2026-01-01.zip" in response["Content-Disposition"]
         assert response.content
+
+    @pytest.mark.parametrize("legacy_transfer", [False, True])
+    def test_period_zip_matches_overview_after_replacement(self, legacy_transfer):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        client = _owner_client(owner)
+        participant = ParticipantFactory(zev=zev)
+        original = _invoice(participant, status=InvoiceStatus.CANCELLED)
+        original.pdf_file.save("original.pdf", ContentFile(b"Original"))
+        replacement = _invoice(participant)
+        if legacy_transfer:
+            # Old transfers inserted rows in invoice-number order, even after a prefix change.
+            Invoice.objects.filter(pk=original.pk).update(created_at=replacement.created_at + timedelta(seconds=1))
+        url = "/api/v1/invoices/invoices/"
+
+        # A replacement without a PDF must not fall back to the old file.
+        assert client.post(f"{url}download-pdfs/", _period_payload(zev), format="json").status_code == 404
+        historical = client.get(f"{url}{original.pk}/pdf/")
+        assert historical.status_code == 200
+        assert b"".join(historical.streaming_content) == b"Original"
+        assert client.get(f"{url}{original.pk}/").data["replaced_by"]["id"] == str(replacement.pk)
+
+        replacement.pdf_file.save("replacement.pdf", ContentFile(b"Replacement"))
+        lone_cancelled = _invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.CANCELLED)
+        lone_cancelled.pdf_file.save("cancelled.pdf", ContentFile(b"Only invoice"))
+        rows = client.get(f"{url}period-overview/", _period_payload(zev)).data["rows"]
+        current = next(row["invoice"] for row in rows if row["participant_id"] == str(participant.pk))
+        assert [prior["id"] for prior in current["replaces"]] == [str(original.pk)]
+        expected = {row["invoice"]["invoice_number"] for row in rows if row["invoice"] and row["invoice"]["pdf_url"]}
+        assert expected == {replacement.invoice_number, lone_cancelled.invoice_number}
+
+        response = client.post(f"{url}download-pdfs/", _period_payload(zev), format="json")
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert sorted(archive.namelist()) == sorted(f"{number}.pdf" for number in expected)
+            assert archive.read(f"{replacement.invoice_number}.pdf") == b"Replacement"
 
     def test_download_pdfs_skips_and_logs_missing_file(self, caplog):
         owner = OwnerFactory()

@@ -64,6 +64,7 @@ _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
 # Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
 _SDAT_MIGRATION = "0014_sdat_reception"
 _INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
+_EMAIL_LOG_MIGRATION = "0042_email_delivery"
 # Older import logs get the empty default the migration also gave existing rows. Receipts are never archived.
 _CSV_MIGRATION = "0015_csv_units"
 _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
@@ -135,6 +136,9 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
         **archived,
         "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _TIMESTAMP_MIGRATION, _GRID_MIGRATION},
     }
+    # Wider subjects and additional error codes accept all older email logs.
+    if _EMAIL_LOG_MIGRATION in current.get("invoices", ()):
+        required["invoices"] = archived.get("invoices", set()) | {_EMAIL_LOG_MIGRATION}
     # Rolling back a prerequisite would also remove a required table or column.
     for migration, feature in (
         (("metering", _SDAT_MIGRATION), "SDAT reception"),

@@ -21,6 +21,16 @@ class InvoiceStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+def period_invoice_order():
+    """Live replacements precede cancellations, even after an older transfer
+    assigned creation times in invoice-number order."""
+    cancelled = models.Case(models.When(status=InvoiceStatus.CANCELLED, then=1), default=0)
+    # Regeneration deletes unapproved cancellations, so any surviving one
+    # follows the issued history. Approval times survive a transfer.
+    approved = models.Case(models.When(status=InvoiceStatus.CANCELLED, then="approved_at"))
+    return cancelled, approved.desc(nulls_first=True), "-created_at", "-id"
+
+
 def sent_to_participant() -> models.Q:
     """Invoices that have reached their participant (#861).
 
@@ -1295,15 +1305,20 @@ class EmailLog(models.Model):
         UNKNOWN = "unknown", "Delivery unknown"
 
     class ErrorCode(models.TextChoices):
-        """Failures the UI words itself. Neither attempt reached the mail server."""
+        """Delivery problems the UI explains in the viewer's language."""
 
         INTERRUPTED = "interrupted", "Interrupted before sending"
         REPLACED = "replaced", "Replaced by a newer attempt"
+        CANCELLED = "cancelled", "Invoice cancelled before sending"
+        INVALID_SUBJECT = "invalid_subject", "Line break in email subject"
+        NOT_SENT = "not_sent", "No message sent"
+        UNEXPECTED_RESULT = "unexpected_result", "Unexpected mail backend result"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="email_logs")
     recipient = models.EmailField()
-    subject = models.CharField(max_length=500)
+    # The 500-character template can expand beyond that limit when fields are substituted.
+    subject = models.CharField()
     status = models.CharField(
         max_length=20,
         choices=Status.choices,

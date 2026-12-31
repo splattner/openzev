@@ -46,7 +46,7 @@ from .tasks import (
     generate_zev_pdfs_task,
     send_invoice_email_task,
 )
-from .period_overview import compute_period_overview
+from .period_overview import compute_period_overview, period_invoices_by_participant
 from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
@@ -1172,7 +1172,12 @@ class InvoiceViewSet(
         if error:
             return error
 
-        invoices_with_pdf = list(invoices.exclude(pdf_file="").exclude(pdf_file__isnull=True))
+        current = period_invoices_by_participant(
+            invoices.select_related(None).prefetch_related(None).only(
+                "participant_id", "zev_id", "invoice_number", "period_start", "pdf_file",
+            )
+        )
+        invoices_with_pdf = [invoice for invoice in current.values() if invoice.pdf_file]
         if not invoices_with_pdf:
             return Response({"error": "No PDFs available for this period."}, status=status.HTTP_404_NOT_FOUND)
 
