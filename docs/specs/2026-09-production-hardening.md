@@ -347,6 +347,16 @@ DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
 
 ## 4. Helm chart
 
+- Beat runs by default and requires one replica when enabled. Its
+  [`Recreate` Deployment](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment)
+  waits for the old pod to terminate before starting its replacement during
+  rollouts. Scheduling pauses during replacement. Without leader election,
+  manual deletion can still overlap pods. A crash before schedule sync can
+  repeat a dispatch.
+- On upgrade with Beat enabled, a live Helm `lookup` of the release's Beat
+  Deployment stops rendering if it still uses `RollingUpdate`. The
+  [one-time merge patch](../../charts/openzev/README.md#celery-beat) removes
+  `rollingUpdate` while setting `Recreate`. Offline rendering skips this check.
 - Backend, worker, Beat and the Django metrics exporter receive both keys
   from `secretKey` and `jwtSigningKey`, with `existingSecret.name` taking
   precedence over inline `value`. All receive `DEBUG` and `FRONTEND_URL`.
@@ -359,9 +369,9 @@ DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
   `database.existingSecret.name` is set; and empty/whitespace or
   `http://localhost:5173` frontend origins. Django checks the rest of the
   production configuration.
-- `values.schema.json` requires boolean `debug` and
-  `backend.secureSslRedirect`, and non-negative integer `backend.numProxies`
-  and `backend.hstsSeconds`.
+- `values.schema.json` checks that `debug`, `beat.enabled` and
+  `backend.secureSslRedirect` are booleans and that `backend.numProxies`
+  and `backend.hstsSeconds` are non-negative integers.
 - A positive count requires a nonempty `backend.trustedProxyCidrs` list.
   Helm joins it with commas for the backend's `TRUSTED_PROXY_CIDRS`.
   Zero-hop upgrades with `--reuse-values` may omit the key and render an
@@ -434,8 +444,9 @@ Regression coverage:
   and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
   accepts a trusted certificate for its host and refuses a different hostname.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
-  independent negative cases, debug/production, map override/removal, and which
-  encryption keys each workload receives.
+  Beat replica limits and rendered rollout strategy, independent negative cases,
+  debug/production, map override/removal, and which encryption keys each
+  workload receives.
 - `scripts/check-production-images.py` and `scripts/compose_postgres_smoke.py`
   exercise production backend and Celery on the PostgreSQL image from
   `deploy/docker-compose.yml`, fresh setup, migration,

@@ -1,7 +1,8 @@
 # openZEV Helm Chart
 
 Deploy the openZEV frontend, backend, Celery worker and Beat scheduler on
-Kubernetes. Start with the [example production values](#example-values).
+Kubernetes. See the [production install](#use-as-a-helm-repo) or the
+[one-time Beat upgrade step](#celery-beat).
 
 ## Included resources
 
@@ -137,18 +138,39 @@ helm upgrade --install openzev ./charts/openzev -n openzev --create-namespace \
   --set debug=true --set backend.secureSslRedirect=false --set backend.hstsSeconds=0
 ```
 
-A production install must use a values file containing real secrets and the
-public HTTPS origin; the default non-debug values intentionally fail closed.
-
 ## Use as a Helm repo
 
-The chart packages and `index.yaml` are served by GitHub Pages (deployed by the `Publish Site` workflow from the `gh-pages` branch plus the built site). Add this repository as a Helm repo:
+Before upgrading an existing release, check the [one-time Beat migration](#celery-beat).
+For a fresh production install, follow these steps.
 
-```bash
-helm repo add openzev https://splattner.github.io/openzev
-helm repo update
-helm install openzev openzev/openzev -n openzev --create-namespace -f values-prod.yaml
-```
+1. Create the namespace if it does not exist. For a custom namespace, change
+   the name here and in every `-n` argument.
+
+   ```bash
+   kubectl create namespace openzev
+   ```
+
+2. Copy the [example values](#example-values) to `values-prod.yaml`. Set your
+   public HTTPS origin, services and ingress. Replace the example
+   [trusted proxy address](#reverse-proxies-and-num_proxies) with your ingress
+   source. The defaults fail closed outside debug mode.
+
+3. Create each Secret in that namespace using the `existingSecret.name` and
+   `existingSecret.key` from your values file. For example, use a file named
+   `DATABASE_URL` containing just the database URL without a trailing newline
+   (use `printf '%s'` instead of `echo`).
+
+   ```bash
+   kubectl -n openzev create secret generic openzev-db-secret --from-file=DATABASE_URL
+   ```
+
+4. Install in the same namespace and wait for the workloads to become ready.
+
+   ```bash
+   helm repo add openzev https://splattner.github.io/openzev
+   helm repo update
+   helm upgrade --install openzev openzev/openzev -n openzev --wait -f values-prod.yaml
+   ```
 
 ## Database credentials via existing secret
 
@@ -429,9 +451,33 @@ mounting. Keep the gateway separate from public media.
 
 ## Celery Beat
 
-The chart runs one Beat scheduler using `django_celery_beat` by default.
-Keep `beat.replicaCount: 1` to avoid scheduling duplicate tasks. Set
-`beat.enabled: false` only if you run an external scheduler.
+The chart runs one `django_celery_beat` scheduler by default. Keep
+`beat.replicaCount: 1` to [avoid duplicate tasks](https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#introduction).
+For an external scheduler, set `beat.enabled: false` without quotes.
+
+**Before upgrading an existing Beat Deployment from `RollingUpdate`**, switch
+it to `Recreate` once. Skip this for fresh installs, external schedulers and
+Deployments already using `Recreate`. Adjust the namespace and Deployment
+name for your release.
+
+```bash
+kubectl -n openzev get deployment openzev-beat -o jsonpath='{.spec.strategy}'
+kubectl -n openzev patch deployment openzev-beat --type=merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+```
+
+The [merge patch](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/#use-a-json-merge-patch-to-update-a-deployment)
+removes the old rolling settings in the same request. Server-side apply can
+retain them and Kubernetes rejects that combination. A connected Helm upgrade
+stops before applying changes if Beat still uses `RollingUpdate`. Offline
+renderers cannot check the live Deployment.
+
+During a [`Recreate` rollout](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment),
+scheduling pauses until the old pod exits and its replacement starts. If the
+replacement fails, scheduling stays paused. With workload metrics enabled,
+check that `openzev_celery_beat_last_tick_timestamp_seconds` advances.
+Manually deleting the pod can still cause overlap. A crash before Beat saves
+its progress can cause a task to run again.
 
 ## Media PVC
 
@@ -660,10 +706,10 @@ its current server (Redis or Valkey) with no change. Move the values to
 
 ## Example values
 
-A complete production-oriented example covering the required Django host,
-trusted-origin and passkey settings, external database and Valkey, secrets,
-email, and ingress. This block is kept in sync with the `DEBUG=False`
-production system checks by `backend/config/test_helm_example.py`:
+This example references the database, Django, JWT and SMTP Secrets. Production
+[backups](#backup-encryption-key) require a key by default. Add the corresponding
+`existingSecret` block for backups and, if used, for
+[authenticator apps](#two-factor-encryption-key) and [pull integrations](#integration-encryption-key).
 
 ```yaml
 frontendUrl: https://openzev.example.com
@@ -720,10 +766,4 @@ ingress:
         - /
       backendPaths:
         - /api
-```
-
-Apply a values file with:
-
-```bash
-helm upgrade --install openzev openzev/openzev -n openzev --create-namespace -f values-prod.yaml
 ```

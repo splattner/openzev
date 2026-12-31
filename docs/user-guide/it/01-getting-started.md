@@ -844,20 +844,33 @@ Celery Beat, un Ingress e un volume per i file delle fatture. **Non** installa P
 (è possibile usare anche Redis). Li metta a disposizione separatamente tramite servizi gestiti o
 chart dedicati.
 
-1. Crei i Secret per l’URL della banca dati, `SECRET_KEY`, `JWT_SIGNING_KEY`, la password SMTP e le chiavi
-   di cifratura. Generi le chiavi come indicato al [passo 2](#2-configurare-env).
-2. Crei un file `values-prod.yaml` con il dominio, le origini attendibili, il dominio delle passkey,
-   gli endpoint della banca dati e di Valkey, le impostazioni SMTP e l’Ingress. Può partire
-   dall’esempio completo nel [README del chart](../../../charts/openzev/README.md#example-values).
-3. Esegua l’installazione.
+Prima di aggiornare un’installazione esistente, verifichi se occorre
+[migrare Beat](../../../charts/openzev/README.md#celery-beat) una tantum.
+
+1. Se il namespace non esiste ancora, lo crei con `kubectl create namespace openzev`.
+   Per usare un altro namespace, ne cambi il nome qui e dopo ogni `-n`.
+2. Copi l’[esempio del chart](../../../charts/openzev/README.md#example-values) in `values-prod.yaml`.
+   Specifichi il dominio, le origini attendibili, il dominio delle passkey, gli endpoint
+   della banca dati e di Valkey, le impostazioni SMTP e l’Ingress. In produzione i
+   [backup](../../../charts/openzev/README.md#backup-encryption-key) richiedono per impostazione
+   predefinita una chiave. Aggiunga il riferimento al relativo Secret e, se necessario,
+   quelli per le [app di autenticazione](../../../charts/openzev/README.md#two-factor-encryption-key)
+   e le [integrazioni pull](../../../charts/openzev/README.md#integration-encryption-key).
+3. [Generi le chiavi](#2-configurare-env) e [crei i Secret](../../../charts/openzev/README.md#use-as-a-helm-repo)
+   per l’URL della banca dati, `SECRET_KEY`, `JWT_SIGNING_KEY`, la password SMTP e le chiavi
+   configurate nel namespace `openzev`.
+4. Installi il chart nello stesso namespace.
 
    ```bash
-   helm repo add openzev https://splattner.github.io/openzev
+   helm repo add openzev \
+     https://splattner.github.io/openzev
    helm repo update
-   helm upgrade --install openzev openzev/openzev -n openzev --create-namespace -f values-prod.yaml
+   helm upgrade --install openzev \
+     openzev/openzev -n openzev \
+     --wait -f values-prod.yaml
    ```
 
-4. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
+5. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
 
 Prima di aggiornare, verifichi le [chiavi di firma](#rotazione-delle-chiavi-di-firma).
 Arresti i vecchi pod prima delle migrazioni. Un aggiornamento

@@ -2,16 +2,27 @@
 {{- if ne (int .Values.beat.replicaCount) 1 }}
 {{- fail "beat.replicaCount must be 1; multiple Celery Beat schedulers duplicate periodic tasks" }}
 {{- end }}
+{{- $name := printf "%s-beat" (include "openzev.fullname" .) }}
+{{- if .Release.IsUpgrade }}
+{{- /* Server-side apply can retain the old rollingUpdate defaults. Stop before updating other workloads. */}}
+{{- with lookup "apps/v1" "Deployment" .Release.Namespace $name }}
+{{- if eq .spec.strategy.type "RollingUpdate" }}
+{{- fail (printf "Migrate Deployment %s/%s to Recreate before upgrading. See Celery Beat in the chart README." $.Release.Namespace $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "openzev.fullname" . }}-beat
+  name: {{ $name }}
   labels:
     {{- include "openzev.labels" . | nindent 4 }}
     app.kubernetes.io/component: beat
 spec:
-  # Keep this at one: two schedulers would enqueue every periodic task twice.
   replicas: {{ .Values.beat.replicaCount }}
+  # A rolling update can start a second scheduler even with one replica.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
