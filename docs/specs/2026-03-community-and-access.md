@@ -1467,7 +1467,7 @@ the table specifies another identity. Password validation also enforces
 |---|---|---|---|
 | `POST /api/v1/auth/token/` | `AuthLoginThrottle` | `auth_login` | `40/hour` per network identity (`AUTH_LOGIN_THROTTLE_RATE`) |
 | `POST /api/v1/auth/token/mfa/` | `AuthMfaThrottle` | `auth_mfa` | `10/hour` (`AUTH_MFA_THROTTLE_RATE`), keyed on the account in the challenge token (per-IP if the token is unreadable) |
-| `POST /api/v1/auth/me/` + `mfa/totp/confirm/`, `passkeys/register/complete/` or `mfa/recovery-codes/` | `MfaSetupThrottle` | `mfa_setup` | `10/hour` (`MFA_SETUP_THROTTLE_RATE`), shared per authenticated account across all three routes |
+| `POST /api/v1/auth/me/` + `mfa/totp/confirm/`, `passkeys/register/complete/` or `mfa/recovery-codes/` | `MfaSetupThrottle` | `mfa_setup` | `10/hour` (`MFA_SETUP_THROTTLE_RATE`), shared per authenticated account across all three routes. Regeneration checks the limit without charging until the request includes a nonempty `X-Reauth-Token` |
 | `POST /api/v1/auth/me/` + `mfa/totp/` or `passkeys/register/begin/` | `MfaSetupPreflightThrottle` | `mfa_setup` | Check the same limit before device setup without counting a second attempt |
 | `POST /api/v1/auth/me/reauth/`, `POST /api/v1/auth/me/change-password/` | `ConfirmationThrottle`, `ReauthThrottle` | `auth_reauth` | `20/hour` (`AUTH_REAUTH_THROTTLE_RATE`) per account, separate counter at the same rate for `begin_passkey` |
 | `POST /api/v1/auth/passkeys/authenticate/{begin,complete}/` | `AuthPasskeyThrottle` | `auth_passkey` | `30/hour` (`AUTH_PASSKEY_THROTTLE_RATE`), per IP, both calls counted |

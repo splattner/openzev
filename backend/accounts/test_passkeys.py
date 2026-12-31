@@ -64,7 +64,8 @@ class PasskeyRegistrationTests(TestCase):
             self.assertEqual(self.client.post(REGISTER_BEGIN_URL).status_code, 429)
             begin.assert_not_called()
         self.assertEqual(self.client.post("/api/v1/auth/me/mfa/totp/").status_code, 429)
-        self.assertEqual(self.client.delete(f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/").status_code, 204)
+        url = f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/"
+        self.assertEqual(sensitive(self.client, url, method="delete").status_code, 204)
 
     def test_registration_stores_credential_and_audits(self):
         resp = register_passkey(self.client, self.authenticator, name="MacBook Touch ID")

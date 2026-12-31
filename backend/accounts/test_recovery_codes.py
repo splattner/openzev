@@ -17,6 +17,7 @@ from audit.models import AuditEvent
 from testing.helpers import authenticate, make_user
 from testing.migrations import MigrationTestCase
 from testing.postgres import blocked_call
+from testing.reauth import sensitive, verify
 
 from . import mfa
 from .api_keys import hash_secret
@@ -105,7 +106,7 @@ class RecoveryRollbackTests(TestCase):
         charged = (regenerate, "/api/v1/auth/me/mfa/totp/confirm/", "/api/v1/auth/me/passkeys/register/complete/")
         for url in charged:
             self.assertEqual(client.options(url).status_code, 200)
-        issued = client.post(regenerate)
+        issued = sensitive(client, regenerate, code=mfa.issue_recovery_codes(user)[0])
         self.assertEqual(issued.status_code, 200)
         with patch("accounts.mfa.make_password") as encode:
             for url in charged:
@@ -116,7 +117,8 @@ class RecoveryRollbackTests(TestCase):
                 self.assertEqual(client.options(url).status_code, 200)
             encode.assert_not_called()
         self.assertEqual(redeem(user, issued.data["recovery_codes"][0]).status_code, 200)
-        self.assertEqual(client.delete("/api/v1/auth/me/mfa/totp/").status_code, 204)
+        removed = sensitive(client, "/api/v1/auth/me/mfa/totp/", method="delete", code=issued.data["recovery_codes"][1])
+        self.assertEqual(removed.status_code, 204)
         authenticate(client, make_user("other_recovery_user"))
         self.assertEqual(client.post(regenerate).status_code, 400)
 
@@ -175,11 +177,15 @@ class RecoveryConcurrencyTests(TransactionTestCase):
     def test_admin_reset_waits_for_regeneration_and_removes_the_new_set(self):
         client = APIClient()
         authenticate(client, make_user("reset_admin", UserRole.ADMIN))
+        url = f"/api/v1/auth/users/{self.user.pk}/mfa/"
+        challenge = client.delete(url)
+        self.assertEqual(challenge.status_code, 403)
+        proof = verify(client, challenge.data["params"]["challenge"]).data["proof"]
         with ThreadPoolExecutor(1) as pool:
             with transaction.atomic():
                 User.objects.locked().get(pk=self.user.pk)
                 pending = blocked_call(
-                    pool, lambda: client.delete(f"/api/v1/auth/users/{self.user.pk}/mfa/"), 'FROM "accounts_user"',
+                    pool, lambda: client.delete(url, HTTP_X_REAUTH_TOKEN=proof), 'FROM "accounts_user"',
                 )
                 mfa.issue_recovery_codes(self.user)
             self.assertEqual(pending.result(timeout=15).status_code, 200)
