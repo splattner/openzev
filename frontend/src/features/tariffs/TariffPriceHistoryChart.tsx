@@ -17,7 +17,7 @@ import type { AppSettings, TariffSeries } from '../../types/api'
 import { buildPriceHistory, type BandKey, type PriceUnit } from './priceHistory'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRID, CHART_GRIDLINE, CHART_LOCAL, CONS_COLORS, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatNumber } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber, formatPercent } from '../../lib/numbers'
 import { kwhPricePrecision } from './rateLines'
 
 // Flat never shares a version with HT/NT in practice, so it reuses the
@@ -60,7 +60,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
     // Recharts wants each band as a top-level key, while the builder keeps them
     // nested so the shape stays easy to assert in tests.
     const data = useMemo(
-        () => history.points.map((point) => ({ t: point.t, note: point.note, ...point.values })),
+        () => history.points.map((point) => ({ t: point.t, ...point.values })),
         [history.points],
     )
 
@@ -74,13 +74,13 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
         ? t('pages.tariffs.chfPerKwh')
         : history.unit === 'chf'
             ? 'CHF'
-            : '%'
+            : t('pages.tariffs.form.producerShare')
 
     return (
         <div className="tariff-price-history">
             <div className="tariff-price-history-header">
                 {titled && <h4>{t('pages.tariffs.priceHistory.title')}</h4>}
-                <span className="muted">{history.unit === 'percent' ? t('pages.tariffs.form.producerShare') : unitLabel}</span>
+                <span className="muted">{unitLabel}</span>
             </div>
 
             {history.derived && (
@@ -135,7 +135,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                                 return [t('pages.tariffs.pricePerKwh', { price: formatChf(amount, precision) }), band]
                             }
                             if (history.unit === 'chf') return [formatChf(amount), band]
-                            return [`${formatNumber(amount, { minDecimals: decimals, maxDecimals: decimals })} ${unitLabel}`, band]
+                            return [formatPercent(amount, { minDecimals: decimals, maxDecimals: decimals }), band]
                         }}
                         contentStyle={CHART_TOOLTIP_STYLE}
                     />

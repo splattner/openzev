@@ -21,9 +21,9 @@ export function ReconciliationSummary({ reconciliation }: { reconciliation: Supp
             {state !== 'insufficient' && (
                 <small className="muted">
                     {t('supplementary.reconciliation.deviation', {
-                        exported: formatPercent(reconciliation?.export_deviation_pct ?? 0),
-                        imported: formatPercent(reconciliation?.import_deviation_pct ?? 0),
-                        days: reconciliation?.days_compared ?? 0,
+                        exported: formatPercent(reconciliation?.export_deviation_pct),
+                        imported: formatPercent(reconciliation?.import_deviation_pct),
+                        days: reconciliation?.days_compared ?? '—',
                     })}
                 </small>
             )}

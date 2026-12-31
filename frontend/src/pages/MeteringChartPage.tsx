@@ -27,7 +27,7 @@ import { readBillingPeriodParams, useBillingPeriodParams } from '../lib/useBilli
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { formatBusinessIsoDate } from '../lib/dates'
-import { formatKwh } from '../lib/numbers'
+import { formatKwh, formatPercent } from '../lib/numbers'
 import { formatMeteringBucketDetail, meteringGapDays, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
 import type { ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
 import { CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
@@ -413,11 +413,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         {
             accessorKey: 'data_completeness',
             header: t('meteringDataQuality.dataCompleteness'),
+            meta: { numeric: true },
             cell: (ctx) => {
                 const mp = ctx.row.original
                 return (
                     <div className="actions-row">
-                        <div style={{ width: '80px', height: '20px', background: 'var(--line-subtle)', borderRadius: '4px', overflow: 'hidden' }}>
+                        <div style={{ width: '80px', flexShrink: 0, height: '20px', background: 'var(--line-subtle)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div
                                 style={{
                                     height: '100%',
@@ -426,7 +427,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 }}
                             />
                         </div>
-                        <strong>{mp.data_completeness}%</strong>
+                        <strong className="metering-dq-percent">{formatPercent(mp.data_completeness, { maxDecimals: 0 })}</strong>
                     </div>
                 )
             },

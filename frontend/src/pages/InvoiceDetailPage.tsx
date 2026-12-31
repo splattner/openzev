@@ -236,9 +236,9 @@ export function InvoiceDetailPage() {
                     <StatCard label={t('pages.invoiceDetail.vat')} value={inv.vat_chf != null ? formatChfAmount(Number(inv.vat_chf)) : null} currency="CHF" />
                 </section>
                 <section className="stat-grid" aria-label={t('pages.invoiceDetail.energyTotals')}>
-                    <StatCard label={t('pages.invoiceDetail.local')} value={formatKwh(Number(inv.total_local_kwh ?? 0))} unit="kWh" />
-                    <StatCard label={t('pages.invoiceDetail.grid')} value={formatKwh(Number(inv.total_grid_kwh ?? 0))} unit="kWh" />
-                    <StatCard label={t('pages.invoiceDetail.feedIn')} value={formatKwh(Number(inv.total_feed_in_kwh ?? 0))} unit="kWh" />
+                    <StatCard label={t('pages.invoiceDetail.local')} value={formatKwh(inv.total_local_kwh)} unit="kWh" />
+                    <StatCard label={t('pages.invoiceDetail.grid')} value={formatKwh(inv.total_grid_kwh)} unit="kWh" />
+                    <StatCard label={t('pages.invoiceDetail.feedIn')} value={formatKwh(inv.total_feed_in_kwh)} unit="kWh" />
                 </section>
             </div>
 

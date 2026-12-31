@@ -468,7 +468,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const reviewMeters = wizardStep !== 4 ? [] : createForm.metering_points.map((point) =>
         `${point.meter_id} · ${t(METER_TYPE_OPTIONS.find((option) => option.value === point.meter_type)?.labelKey ?? point.meter_type)}`,
     )
-    const reviewIban = createForm.bank_iban?.trim() || '–'
+    const reviewIban = createForm.bank_iban?.trim() || '—'
     const reviewBankName = createForm.bank_name?.trim()
     const reviewRecipientAddress = [
         createForm.owner.address_line1,
@@ -965,9 +965,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                                 )}
                                             </div>
                                         </td>
-                                        <td>{zev.issuer?.display_name ?? '–'}</td>
+                                        <td>{zev.issuer?.display_name ?? '—'}</td>
                                         <td>{formatShortDate(zev.start_date, settings)}</td>
-                                        <td>{zev.grid_operator || '-'}</td>
+                                        <td>{zev.grid_operator || '—'}</td>
                                         <td>{t(`pages.zevs.billingIntervals.${zev.billing_interval}` as Parameters<typeof t>[0], { defaultValue: zev.billing_interval })}</td>
                                         <td className="actions-cell">
                                             <div className="actions-cell-content">

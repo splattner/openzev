@@ -25,6 +25,12 @@ describe('percentageValues', () => {
   it('is empty for a tariff with no bands yet', () => {
     expect(percentageValues(version([]))).toEqual([])
   })
+
+  it('keeps the zero band and excludes missing percentages from the range', () => {
+    const values = percentageValues(version(['0.00', null, '', '  ', 'bad', '12.25'].map(pctPeriod)))
+    expect(values).toEqual([0, 12.25])
+    expect(percentageRangeLabel(values)).toBe('0–12.25\u00a0%')
+  })
 })
 
 describe('percentageRangeLabel', () => {
@@ -33,14 +39,14 @@ describe('percentageRangeLabel', () => {
   })
 
   it('is a single percentage when every band shares one', () => {
-    expect(percentageRangeLabel([60, 60, 60])).toBe('60%')
+    expect(percentageRangeLabel([60, 60, 60])).toBe('60\u00a0%')
   })
 
   it('is a min-max range when bands differ', () => {
-    expect(percentageRangeLabel([60, 90])).toBe('60–90%')
+    expect(percentageRangeLabel([60, 90])).toBe('60–90\u00a0%')
   })
 
   it('orders the range low to high regardless of input order', () => {
-    expect(percentageRangeLabel([90, 60, 75])).toBe('60–90%')
+    expect(percentageRangeLabel([90, 60, 75])).toBe('60–90\u00a0%')
   })
 })

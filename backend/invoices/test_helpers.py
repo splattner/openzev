@@ -7,6 +7,8 @@ newer tests gradually move to factories in ``testing.factories``.
 from datetime import date
 from decimal import Decimal
 
+from django.utils.html import strip_tags
+
 from invoices.document_parties import build_issuer, build_recipient
 from invoices.models import Invoice, InvoiceStatus
 from invoices.payment_reference import create_invoice_with_reference
@@ -15,6 +17,11 @@ from testing.camt import IBAN
 from testing.helpers import make_user as make_user, create_managed_zev
 from zev.models import Participant
 from zev.parties import ensure_initial_roles
+
+
+def pdf_text(markup):
+    """Read rendered amounts across the currency and figure cells."""
+    return " ".join(strip_tags(markup).split())
 
 
 def make_zev(owner, name="Test ZEV"):

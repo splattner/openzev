@@ -3,7 +3,7 @@ import { bandName, bandWindow } from './bands'
 import { bandsForDisplay, formatSeason, formatWeekdays, type BandSchedule } from './recurrence'
 import { numberDuplicates, qualifyDuplicates } from '../../lib/distinctLabels'
 import type { Translate } from '../../lib/translate'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { finiteDecimal, formatChf, formatChfAmount, formatPercent } from '../../lib/numbers'
 
 export type RateLine = { applies: string, price: string, unit: string, approximate?: boolean }
 
@@ -108,7 +108,7 @@ export function formatBandApplies(
         formatSeason(period.months, monthNames),
         catchAll && !unnamedCatchAll && allOtherHours,
     ].filter(Boolean).join(', ')
-    return `${name} ${when}`.trim()
+    return `${name.trim()} ${when}`.trim()
 }
 
 /** When a band applies, as the pane and the band editor say it: hours,
@@ -141,7 +141,10 @@ export function bandDisplayRows<T extends PricedBand & Pick<TariffPeriod, 'label
     const scheduled = qualifyDuplicates(names, (_, index) => formatBandApplies(rows[index], t, dayNames, monthNames))
     const priced = qualifyDuplicates(scheduled, (name, index) => {
         const { percentage, price_chf_per_kwh } = rows[index]
-        const rate = percentage ? `${Number(percentage)} %` : kwhPriceLabel(price_chf_per_kwh, t)
+        const share = finiteDecimal(percentage)
+        const rate = share != null
+            ? formatPercent(share, { maxDecimals: 2 })
+            : kwhPriceLabel(price_chf_per_kwh, t)
         return `${name} · ${rate}`
     })
     const labels = numberDuplicates(priced)
@@ -149,10 +152,10 @@ export function bandDisplayRows<T extends PricedBand & Pick<TariffPeriod, 'label
 }
 
 export function fixedShareText(
-    t: RateLineTranslate, share: number | string, floor: boolean, addOns: boolean, cap: number,
+    t: RateLineTranslate, share: TariffVersion['producer_share_percent'], floor: boolean, addOns: boolean, cap: number,
 ): string {
     return [
-        t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share }),
+        t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share: formatPercent(share, { maxDecimals: 2 }) }),
         cap > 0 && t('pages.tariffs.shareCapped', { cap }),
         addOns && t('pages.tariffs.shareAddOns'),
     ].filter(Boolean).join(' · ')
@@ -172,7 +175,8 @@ export function buildRateLines(
         const summary = version.fixed_share_summary
         const price = summary?.price_chf_per_kwh
         const share = fixedShareText(
-            t, Number(version.producer_share_percent), version.local_zero_floor, version.include_feed_in_add_ons,
+            t, version.producer_share_percent,
+            version.local_zero_floor, version.include_feed_in_add_ons,
             Number(version.grid_price_cap_percent),
         )
         const day = price != null && summary
@@ -220,7 +224,8 @@ export function buildRateLines(
                     unit: perKwh,
                 }
             }
-            const percentage = Number(period.percentage)
+            const percentage = finiteDecimal(period.percentage)
+            if (percentage == null) return { applies: `${applies} · —`, price: '—', approximate: false, unit: perKwh }
             const share = base != null
                 ? t('pages.tariffs.rateCard.percentOfBase', { percentage, base: formatChf(Number(base), { minDecimals: 3 }) })
                 : t('pages.tariffs.rateCard.percentOf', { percentage })

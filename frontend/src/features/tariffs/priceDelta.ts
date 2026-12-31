@@ -1,5 +1,5 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
-import { formatChfAmount } from '../../lib/numbers'
+import { formatChfAmount, PERCENT_SUFFIX } from '../../lib/numbers'
 import { kwhPricePrecision } from './rateLines'
 import { bandsForDisplay } from './recurrence'
 
@@ -67,7 +67,7 @@ export function versionDeltas(series: TariffSeries, from: TariffVersion, to: Tar
 export function formatDelta(value: PriceDelta, points: (diff: number) => string, short = false): string {
     const sign = value.diff > 0 ? '+' : '\u2212'
     const size = Math.abs(value.diff)
-    const percent = value.percent != null ? `${sign}${Math.abs(value.percent)} %` : null
+    const percent = value.percent != null ? `${sign}${Math.abs(value.percent)}${PERCENT_SUFFIX}` : null
     if (short && percent) return percent
     const amount = value.unit === 'points' ? points(size) : formatChfAmount(size, value.unit === 'price' ? kwhPricePrecision : undefined)
     return percent ? `${sign}${amount} (${percent})` : `${sign}${amount}`

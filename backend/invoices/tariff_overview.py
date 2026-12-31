@@ -188,26 +188,18 @@ def _price_row_for_percentage_tariff(
             effective_rp = band["effective_chf"] * Decimal("100")
             grid_rp = grid_sum_chf * Decimal("100")
             rows.append({
-                "label": f"{prefix}{float(pct):.2f} % × {float(grid_rp):.2f} {tr['unit_rp']}",
+                "label": f"{prefix}{float(pct):.2f}\u00a0% × {float(grid_rp):.2f} {tr['unit_rp']}",
                 "recurrence": band["recurrence"],
                 "amount": f"{float(effective_rp):.2f}",
                 "unit": tr["unit_rp"],
                 "footnote": footnote,
             })
-        elif grid_sum_chf is None:
-            rows.append({
-                "label": f"{prefix}{float(pct):.2f} {tr['unit_percent']}",
-                "recurrence": band["recurrence"],
-                "amount": tr["tariff_none"],
-                "unit": "",
-                "footnote": footnote,
-            })
         else:
             rows.append({
-                "label": f"{prefix}{float(pct):.2f} {tr['unit_percent']}",
+                "label": f"{prefix}{float(pct):.2f}\u00a0{tr['unit_percent']}",
                 "recurrence": band["recurrence"],
-                "amount": f"{float(pct):.2f}",
-                "unit": tr["unit_percent"],
+                "amount": tr["tariff_none"] if grid_sum_chf is None else f"{float(pct):.2f}",
+                "unit": "" if grid_sum_chf is None else tr["unit_percent"],
                 "footnote": footnote,
             })
     return rows

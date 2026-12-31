@@ -16,8 +16,6 @@ type PriceHistoryPoint = {
     date: string
     /** Band value at this boundary; `null` means the band does not apply then. */
     values: Partial<Record<BandKey, number | null>>
-    /** Extra context for the tooltip, e.g. the percentage behind a derived price. */
-    note?: string
 }
 
 type PriceHistory = {
@@ -380,14 +378,9 @@ function percentagePoints(
         const values: Partial<Record<BandKey, number | null>> = Object.fromEntries(
             bands.map((band) => [band, null]),
         )
-        let note: string | undefined
         const valueOf = (period: TariffPeriod | undefined): number | null => {
             if (!period) return null
             const pct = num(period.percentage) ?? 0
-            // A single-band tariff has one figure worth explaining in the
-            // tooltip; with several bands active the point carries no one
-            // note, since a point can hold only one.
-            if (bands.length === 1) note = `${pct}% × ${base.toFixed(5)}`
             return Number(((base * pct) / 100).toFixed(5))
         }
         named.forEach((band) => {
@@ -396,7 +389,7 @@ function percentagePoints(
         positional.forEach((key, index) => {
             values[key] = valueOf(plainBands(segment)[index])
         })
-        return { t: ms(day), date: day, values, note }
+        return { t: ms(day), date: day, values }
     })
 
     return { bands, bandLabels, points }

@@ -51,7 +51,7 @@ test('balance charts fit their available panel width', async ({ page }, testInfo
         separated: dates.slice(1).every((tick, i) =>
           tick.getBoundingClientRect().left > dates[i].getBoundingClientRect().right),
         ends: [dates[0]?.textContent, dates.at(-1)?.textContent],
-        percent: ticks.some(tick => tick.textContent === '100%'),
+        percent: ticks.some(tick => tick.textContent === '100\u00a0%'),
         kwh: ticks.some(tick => tick.textContent?.endsWith('kWh')),
       }
     }))).toEqual([expectedTicks, expectedTicks])

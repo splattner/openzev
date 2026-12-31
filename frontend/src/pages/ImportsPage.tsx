@@ -488,10 +488,10 @@ export function ImportsContent() {
             importLogs.map((log) => ({
                 ...log,
                 created_display: formatDateTime(log.created_at, settings),
-                filename_display: log.filename || '-',
-                rows_total_display: log.rows_total ?? '-',
-                zev_display: log.zev_name || log.zev || '-',
-                imported_by_display: log.imported_by_display || '-',
+                filename_display: log.filename || '—',
+                rows_total_display: log.rows_total ?? '—',
+                zev_display: log.zev_name || log.zev || '—',
+                imported_by_display: log.imported_by_display || '—',
             })),
         [importLogs, settings],
     )
@@ -574,7 +574,7 @@ export function ImportsContent() {
                                 onClick: () => confirm({
                                     title: t('pages.imports.delete.singleTitle'),
                                     message: t('pages.imports.delete.singleMessage', {
-                                        filename: ctx.row.original.filename || '-',
+                                        filename: ctx.row.original.filename || '—',
                                         createdAt: formatDateTime(ctx.row.original.created_at, settings),
                                     }),
                                     confirmText: t('pages.imports.delete.confirmAction'),
@@ -952,7 +952,7 @@ export function ImportsContent() {
     const bulkDeleteProtectedExamples = useMemo(
         () =>
             bulkDeleteProtectedLogs.slice(0, 5).map(
-                (log) => `${log.filename || '-'} — ${formatDateTime(log.created_at, settings)}`,
+                (log) => [log.filename, formatDateTime(log.created_at, settings)].filter(Boolean).join(' — '),
             ),
         [bulkDeleteProtectedLogs, settings],
     )

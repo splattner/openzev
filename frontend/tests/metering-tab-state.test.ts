@@ -262,8 +262,10 @@ describe('metering tab state', () => {
             })
         }
 
+        const meter = buttonByText(container, 'CH-TEST-1')
+        expect(meter.closest('tr')?.querySelector('strong')?.textContent).toBe('0\u00a0%')
         await act(async () => {
-            buttonByText(container, 'CH-TEST-1').click()
+            meter.click()
         })
 
         expect(container.querySelector('[data-testid="location"]')?.textContent).toBe(

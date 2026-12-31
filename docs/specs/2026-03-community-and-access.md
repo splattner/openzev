@@ -1897,7 +1897,7 @@ checksum. The wizard and self-setup endpoint use the shared
 IBAN is provided, the owner participant's address,
 postal code, and city are required because they form the creditor address on a
 QR-Rechnung. The wizard collects payment details alongside the responsible
-person's address; the step-4 review echoes the IBAN (or `–` when blank, with
+person's address; the step-4 review echoes the IBAN (or `—` when blank, with
 the informational bank name in parentheses only when non-empty). A blank or
 invalid IBAN keeps the billing-settings warning until it is corrected.
 

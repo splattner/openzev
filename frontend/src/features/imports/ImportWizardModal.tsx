@@ -32,7 +32,7 @@ import { Notice } from '../../components/Notice'
  * list rather than a single value.
  */
 function formatDirections(directions: string[] | undefined, t: (key: string) => string): string {
-    if (!directions || directions.length === 0) return '-'
+    if (!directions || directions.length === 0) return '—'
     return directions
         .map((direction) =>
             direction === 'out'
@@ -258,15 +258,15 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading?: st
                                     {sorting.rows.map((row) => (
                                         <tr key={`${row.row}-${row.meter_id ?? 'empty'}`}>
                                             <td>{row.row}</td>
-                                            <td>{row.meter_id ?? '-'}</td>
+                                            <td>{row.meter_id ?? '—'}</td>
                                             <td>
                                                 <CheckBadge label={row.metering_point_exists ? t('pages.imports.preview.exists') : t('pages.imports.preview.missing')} ok={row.metering_point_exists} />
                                             </td>
-                                            <td>{row.timestamp ?? '-'}</td>
+                                            <td>{row.timestamp ?? '—'}</td>
                                             {showsIntervals && <td>{formatStoredInterval(row.interval_start, preview.interval_minutes, settings)}</td>}
                                             <td>{formatDirections(row.directions, t)}</td>
                                             <td>
-                                                {row.existing_data == null ? '-' : row.existing_data ? t('pages.imports.preview.yes') : t('pages.imports.preview.no')}
+                                                {row.existing_data == null ? '—' : row.existing_data ? t('pages.imports.preview.yes') : t('pages.imports.preview.no')}
                                             </td>
                                         </tr>
                                     ))}

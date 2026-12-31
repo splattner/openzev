@@ -50,7 +50,7 @@ export function ChangeSummary({ comparison, selectedLabel, earlierLabel, quality
                         {stats.map(({ label, value, before }) => (
                             <div key={label}>
                                 <dt>{label}</dt>
-                                <dd>{formatKwh(value)} kWh</dd>
+                                <dd>{formatKwh(value, { withUnit: true })}</dd>
                                 <dd>{t('pages.analysis.delta', { amount: signedEnergy(value - before) })}</dd>
                             </div>
                         ))}

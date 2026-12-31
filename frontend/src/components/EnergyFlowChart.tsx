@@ -427,7 +427,7 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
                             onMouseEnter={() => setHoverLink(lk.id)}
                             onMouseLeave={() => setHoverLink(null)}
                         >
-                            <title>{`${src.label} → ${tgt.label}: ${formatKwh(lk.value)} kWh`}</title>
+                            <title>{`${src.label} → ${tgt.label}: ${formatKwh(lk.value, { withUnit: true })}`}</title>
                         </path>
                         {lk.th >= 10 && hit && (
                             <text
@@ -440,7 +440,7 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
                                 fillOpacity={0.85}
                                 pointerEvents="none"
                             >
-                                {formatKwh(lk.value)} kWh
+                                {formatKwh(lk.value, { withUnit: true })}
                             </text>
                         )}
                     </g>
@@ -467,7 +467,7 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
                         onMouseEnter={() => setHoverNode(n.id)}
                         onMouseLeave={() => setHoverNode(null)}
                     >
-                        {(isLeft || isRight) && <title>{`${n.label}: ${formatKwh(n.value)} kWh`}</title>}
+                        {(isLeft || isRight) && <title>{`${n.label}: ${formatKwh(n.value, { withUnit: true })}`}</title>}
                         <rect x={x} y={n.y} width={BAR_W} height={n.h} fill={n.color} rx={2} />
 
                         {(isLeft || isRight) && (() => {
@@ -480,7 +480,7 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
                                             <tspan key={i} x={tx} y={nameY(i)}>{line}</tspan>
                                         ))}
                                     </text>
-                                    <text x={tx} y={valueY} textAnchor={anchor} dominantBaseline="central" fontSize={10} fill={CHART_MUTED}>{formatKwh(n.value)} kWh</text>
+                                    <text x={tx} y={valueY} textAnchor={anchor} dominantBaseline="central" fontSize={10} fill={CHART_MUTED}>{formatKwh(n.value, { withUnit: true })}</text>
                                 </>
                             )
                         })()}
@@ -488,7 +488,7 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
                         {isMid && (
                             <>
                                 <text x={x + BAR_W / 2} y={n.y + n.h + 14} textAnchor="middle" fontSize={10} fill={CHART_INK}>{n.label}</text>
-                                <text x={x + BAR_W / 2} y={n.y + n.h + 26} textAnchor="middle" fontSize={9} fill={CHART_MUTED}>{formatKwh(n.value)} kWh</text>
+                                <text x={x + BAR_W / 2} y={n.y + n.h + 26} textAnchor="middle" fontSize={9} fill={CHART_MUTED}>{formatKwh(n.value, { withUnit: true })}</text>
                                 {n.pct && (
                                     <text x={x + BAR_W / 2} y={n.y + n.h + 38} textAnchor="middle" fontSize={10} fontWeight={600} fill={CHART_INK}>{n.pct}</text>
                                 )}

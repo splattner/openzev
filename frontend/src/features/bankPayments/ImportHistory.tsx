@@ -40,7 +40,7 @@ export function ImportHistory({ imports, page, count, loading, onPage }: {
                                 <td className="numeric">{item.reversed_count}</td>
                                 <td className="numeric">{item.duplicate_count}</td>
                                 <td className="numeric">{item.skipped_count}</td>
-                                <td>{item.created_by_name ?? <span className="muted">-</span>}</td>
+                                <td>{item.created_by_name ?? <span className="muted">—</span>}</td>
                             </tr>
                         ))}
                     </tbody>

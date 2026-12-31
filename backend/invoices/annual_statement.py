@@ -72,7 +72,7 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "period_col": "Periode",
         "status_col": "Status",
         "subtotal_col": "Subtotal",
-        "vat_col": "MwSt.",
+        "vat_col": "MWST",
         "total_col": "Total",
         "no_invoices": "Keine Rechnungen für dieses Jahr.",
         "credit_note": "Gutschrift",

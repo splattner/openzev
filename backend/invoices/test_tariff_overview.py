@@ -509,7 +509,7 @@ class TariffOverviewContentTests(TariffOverviewTestCase):
         row = next(t for group in ctx["groups"] for t in group["tariffs"] if t["name"] == "Local pct")
 
         self.assertEqual(len(row["price_rows"]), 1)
-        self.assertEqual(row["price_rows"][0]["label"], "65.00 % × 20.00 Rp./kWh")
+        self.assertEqual(row["price_rows"][0]["label"], "65.00\u00a0% × 20.00 Rp./kWh")
 
 
 class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
@@ -772,7 +772,8 @@ class TariffOverviewVatTests(TariffOverviewTestCase):
 
         tr = TARIFF_OVERVIEW_TRANSLATIONS["de"]
         self.assertEqual(ctx["vat_note"], tr["vat_note_registered"])
-        self.assertIn("CHE-123.456.789 MWST", ctx["vat_display"])
+        self.assertEqual(ctx["tr"]["vat_label"], "MWST")
+        self.assertEqual(ctx["vat_display"], "MWST-pflichtig (CHE-123.456.789 MWST)")
 
     def test_not_registered_has_no_vat_footnote(self):
         ctx = _build_template_context(self.zev, date(2026, 6, 1), "valid")

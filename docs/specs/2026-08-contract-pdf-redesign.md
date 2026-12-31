@@ -151,7 +151,7 @@ Built by `_build_contract_context(participant)` in `invoices/contract_pdf.py`.
 | `contract_date` | `str` | `format_date_value(timezone.localdate(), date_pattern)` — the contract is generated on demand, so "today" doubles as the issue date |
 | `participation_start` | `str` | `format_date_value(earliest assignment.valid_from or participant.valid_from, date_pattern)` |
 | `document_id` | `str` | Stable per-ZEV document number `CTR-YYYY-NNNN` for issued contracts (see §13); the pure render path falls back to `"CTR-" + str(participant.pk).replace("-", "")[:8].upper()` — a truncated uppercase UUID string (`Participant.id` is a UUID), not a digest or cryptographic identifier |
-| `vat_rate_display` | `str` | `""` unless `zev.vat_number`; then `f"{float(rate) * 100:.2f} %"` of `VatRate.active_for_day(as_of)` (`timezone.localdate()`), or `""` if no active rate |
+| `vat_rate_display` | `str` | With `zev.vat_number` and an active `VatRate.active_for_day(as_of)`, display the rate times 100 with two decimal places and a nonbreaking space before `%`. Otherwise `""` |
 | `tr` | `dict` | Copy of `CONTRACT_TRANSLATIONS[zev.invoice_language or "de"]` with `payment_terms_unit` resolved to the singular/plural form based on `zev.payment_term_days == 1`. Copied (not the shared constant) so per-ZEV resolution never leaks into other contracts |
 | `lang` | `str` | `zev.invoice_language or "de"` |
 | `local_tariff_notes` | `str` | `zev.local_tariff_notes or ""` |
@@ -186,8 +186,8 @@ below, with no band-label prefix:
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | `str` | Tariff name |
-| `rate_rp` | `str` | Effective price in Rp/kWh (`f"{rp:.2f}"`), `f"{pct:.2f}%"` when no static grid base exists, or `tr["tariff_none"]` when a dynamic base is unavailable |
-| `rate_description` | `str` | `tariff_flat`, `tariff_ht`, `tariff_nt`, or a percentage formula like `80.00% × 22.50 Rp./kWh (% des Netzpreises)`; a named or timed band, or any band beyond a lone flat one, is prefixed with its own band label (`"{label}: {formula}"`) so several rows can be told apart |
+| `rate_rp` | `str` | Effective price in Rp/kWh (`f"{rp:.2f}"`), `f"{pct:.2f}\u00a0%"` when no static grid base exists, or `tr["tariff_none"]` when a dynamic base is unavailable |
+| `rate_description` | `str` | `tariff_flat`, `tariff_ht`, `tariff_nt`, or a percentage formula like `80.00 % × 22.50 Rp./kWh (des Netzpreises)`; a named or timed band, or any band beyond a lone flat one, is prefixed with its own band label (`"{label}: {formula}"`) so several rows can be told apart |
 | `pct` | `str \| None` | Rendered percentage (`f"{pct:.2f}"`) for percentage tariffs, else `None` — drives the green-box rule line and the clause-5 rule |
 | `unit` | `str` | `tr["tariff_rp_unit"]`; empty when a percentage tariff has no active grid base price, so the green box renders the bare percentage without a unit |
 | `valid_from` / `valid_to` | `str \| None` | Validity dates formatted with `date_pattern`; `valid_to` is `None` when the tariff is open-ended |
@@ -471,7 +471,9 @@ Rules and in-place updates:
   grid-operator-area join condition in `membership_text`; percentage-tariff
   model reworked `clause_tariff_adjustment` into a notification/termination
   clause; `local_tariff_label` now reads "Ihr Tarif für lokalen Solarstrom"
-  etc.; the document-header VAT label uses `vat_label`; the German
+  etc. The document header and summary use `vat_label` (`MWST` in German).
+  German `vat_required` reads `MWST-pflichtig`. Tariff clauses and formulas
+  use a nonbreaking space before the percent sign in all languages. The German
   `owner_label` reads "vZEV-Verantwortlicher" (typed variants in the other
   three locales).
 - The Italian appendix refers to clause 7 for joint liability and the universal-service guarantee.
@@ -505,7 +507,7 @@ the admin template-editor preview and the `PdfTemplateView` render endpoint)
 gained the new context keys so previews render the new template sections:
 
 `participation_start` (`"01.01.2026"`), `document_id` (`"CTR-3B7A9C21"`),
-`vat_rate_display` (`"8.10 %"`), and `zev.payment_term_days` (`30`) so the
+`vat_rate_display` (`"8.10 %"`), and `zev.payment_term_days` (`30`) so the
 payment-terms agreement row renders a value in previews. The sample's single
 `local_tariff_rows` entry is a percentage tariff (80%, rate 18.00 Rp./kWh
 from a 22.50 Rp./kWh grid base, validity 01.01.–31.12.2026, notes "EKZ
@@ -558,7 +560,7 @@ contracts never do. The existing sample keys already include
 | `test_contract_date_defaults_to_dd_mm_yyyy` | Default pattern renders `15.04.2026` |
 | `test_participation_start_uses_earliest_assignment` | Earliest `MeteringPointAssignment.valid_from` wins |
 | `test_participation_start_falls_back_to_participant_valid_from` | No assignments → `participant.valid_from` |
-| `test_vat_rate_display_shows_active_rate_when_liable` | `VatRate.active_for_day` shown as `8.10 %` when `vat_number` set |
+| `test_vat_rate_display_shows_active_rate_when_liable` | `VatRate.active_for_day` shown as `8.10 %` when `vat_number` set |
 | `test_vat_rate_display_empty_when_not_liable` | No `vat_number` → `""` |
 | `test_vat_rate_display_empty_when_liable_without_active_rate` | `vat_number` without an active rate → `""` |
 | `test_document_id_is_short_and_stable` | `CTR-` prefix, 12 chars total |
@@ -571,7 +573,7 @@ contracts never do. The existing sample keys already include
 | `test_a_two_band_percentage_tariff_prints_one_row_per_band` | A percentage tariff with an HT/NT-shaped pair of bands (90%/60%) yields two rows, one per band, each at that band's own effective rate (SPEC-2026-percentage-tariff-bands §5.4) |
 | `test_percentage_tariff_prints_formula_rule_reference_and_green_box_line` | `tariff_rule` contains the rendered percentage and the reference product; markup shows the rule paragraph, `tariff_pct_line`, the reference-product line and the validity column |
 | `test_flat_tariff_falls_back_to_fixed_rate_clause_without_pct_line` | Flat tariff → `tariff_rule` is `clause_tariff_rule_flat`, no `pct`, no `tariff_pct_line`, no reference-product line in markup |
-| `test_percentage_tariff_without_grid_base_shows_bare_percentage_without_unit` | No active grid tariff → `rate_rp` `"80.00%"` with empty `unit`; markup renders the bare percentage in the green box |
+| `test_percentage_tariff_without_grid_base_shows_bare_percentage_without_unit` | No active grid tariff → `rate_rp` `"80.00 %"` with empty `unit`; markup renders the bare percentage in the green box |
 | `test_open_ended_percentage_tariff_renders_open_validity` | Open-ended tariff (`valid_to` null) → `validity` `"ab 01.01.2026"` via `tariff_valid_open` |
 | `test_no_local_tariff_prints_no_rule_and_placeholder_amount` | No local tariffs → no `tariff_rule`, green box renders the `—` placeholder and `tariff-empty` |
 | `test_empty_notes_render_blank_box_not_placeholder_prose` | Empty notes print a blank freetext box on real contracts — never the German example prose (`freetext-placeholder` absent) |
@@ -601,7 +603,7 @@ real PDFs (WeasyPrint) and asserting markup with the `<style>` blocks stripped
 |---|---|
 | `test_renders_pdf_in_all_four_languages_with_running_page_machinery` | `generate_contract_pdf` yields a PDF (`%PDF-1.7`) of 3–7 pages (pypdf) in de/fr/it/en; markup contains the translated title, `running(footer-meta)`, `page-meta--footer`, `counter(page)`, `counter(pages)`, and asserts `running(header-meta)` is absent (footer-only furniture) |
 | `test_page_1_uses_the_invoice_document_header_anatomy` | `document-header`, `document-label`, `document-number`, `document-status`, `Ausstellungsdatum`, `parties-grid` present |
-| `test_known_values_are_prefilled_and_vat_rate_is_rendered` | Participant/owner names, assigned meter ids, `8.10 %`, VAT number, and participation start all render |
+| `test_known_values_are_prefilled_and_vat_rate_is_rendered` | Participant/owner names, assigned meter ids, `8.10 %`, VAT number, and participation start all render |
 | `test_sample_contract_context_renders` | `build_sample_contract_context()` renders without error and contains the sample `document_id` |
 | `test_appendix_b_renders_the_structured_privacy_notice` | Appendix B shows controller identity (owner name), purposes, retention table (incl. `10 Jahre (gesetzliche Aufbewahrungspflicht)`) and rights (incl. `EDÖB`); the controller address renders on one line (`Solarweg 1, 8000 Zürich`) — pre-line would turn any source newline into a line break |
 | `test_summary_sheet_is_not_part_of_the_signed_document` | No `summary-sheet` markup, no "Auf einen Blick"/"Günstiger Lokalstrom"/"Tarifstabilität"; Appendix A renders its general/non-binding heading and `precedence_note` hierarchy statement; no `info-note` box (the removed disclaimer) |

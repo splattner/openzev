@@ -2,3 +2,8 @@
 .metering-dq-complete {
   position: relative;
 }
+
+/* Reserve room for 100 % beside the bar, even in a wide table cell. */
+.metering-dq-percent {
+  min-width: 5.25ch;
+}

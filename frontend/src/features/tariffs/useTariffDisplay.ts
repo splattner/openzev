@@ -2,7 +2,7 @@ import { formatDynamicFetchError } from './errors'
 import { useTariffSources } from './useTariffSources'
 import { useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../lib/appSettings'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { finiteDecimal, formatChf, formatChfAmount, PERCENT_SUFFIX } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
 import { validityState } from './validity'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
@@ -13,13 +13,12 @@ export type { RateLine }
 /** The band percentages of a percentage-of-energy version, as numbers. */
 export function percentageValues(version: TariffVersion): number[] {
     return (version.periods ?? [])
-        .map((period) => period.percentage)
-        .filter((value): value is string => value != null)
-        .map(Number)
+        .map((period) => finiteDecimal(period.percentage))
+        .filter((value) => value != null)
 }
 
 /**
- * `"60%"` when every band shares one percentage, else `"60–90%"`. `null`
+ * `"60 %"` when every band shares one percentage, else `"60–90 %"`. `null`
  * without any bands (§5.7): the series summary and its effective-price
  * tooltip use the same range, computed once here for both.
  */
@@ -27,7 +26,8 @@ export function percentageRangeLabel(values: number[]): string | null {
     if (!values.length) return null
     const min = Math.min(...values)
     const max = Math.max(...values)
-    return min === max ? `${min}%` : `${min}–${max}%`
+    const range = min === max ? String(min) : `${min}–${max}`
+    return `${range}${PERCENT_SUFFIX}`
 }
 
 /**

@@ -72,7 +72,7 @@ describe('VAT settings', () => {
             row.textContent?.includes('adminVatSettings.validToday'),
         )
         expect(marked).toHaveLength(1)
-        expect(marked[0].cells[0].textContent).toContain('8.10%')
+        expect(marked[0].cells[0].textContent).toContain('8.10\u00a0%')
         expect(marked[0].cells[2].textContent).toBe('07.12.2026')
         expect(container.textContent).not.toContain('adminVatSettings.noRateToday')
     })

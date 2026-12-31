@@ -242,8 +242,10 @@ a gap in another.
 ## 7. Forms, saving and errors
 
 [Fixed producer share](2026-12-fixed-share-local.md) appears under Energy.
-The creation form sets local automatically and suggests 50%. Correction,
+The creation form sets local automatically and suggests 50 %. Correction,
 scheduling and duplication use the same share, add-on and floor controls.
+Clearing the share in the scheduling preview shows `—` for the percentage
+and keeps the selected floor, cap and add-ons visible.
 The add-on checkbox defaults to off and covers all active feed-in supplements.
 Forms submit only changed pricing fields so omitted settings follow
 the locked source. Native range and precision errors use the same translated
@@ -390,7 +392,7 @@ checked with forced colours emulated. Changes the audit made:
 | 2 Field order | **Energy type** came before **Dynamic source**, which sets it (`impliedEnergyType`) | Source and **Create dynamic source** first, then energy type, then the minimum price and double-counting warning that depend on both |
 | 3 Visible information | **Source details** folded four short lines | Shown under the status; the `sourceDetails` key is gone |
 | 4 Consistent typography | Each section had the same text-style count at both widths; no one-off size, weight or casing was seen | No change |
-| 5 Icon names | Matching band names can identify different records | `bandDisplayRows` gives saved and draft Edit and Delete buttons the band name, adding the effective schedule, rate and finally display position only as needed to resolve ties. `IconActionButton` shows the same text on hover and focus. For multiple versions the pane appends the validity window, also in hidden text on both add-band actions. Confirmation repeats the delete target. Narrow cards wrap both icons together and break long names in coverage warnings. |
+| 5 Icon names | Matching band names can identify different records | `bandDisplayRows` gives saved and draft Edit and Delete buttons the band name, adding the effective schedule, rate and finally display position only as needed to resolve ties. Comparisons collapse whitespace, but displayed percentage rates retain their nonbreaking space. `IconActionButton` shows the same text on hover and focus. For multiple versions the pane appends the validity window, also in hidden text on both add-band actions. Confirmation repeats the delete target. Narrow cards wrap both icons together and break long names in coverage warnings. |
 | 7 Icon usage | The grid, local and feed-in icons replace the energy type's name | `TariffTypeLegend` below the lists names the types of the rows in view. The same key includes the warning triangle when the visible rows contain an issue. Folded history is excluded. |
 | 10 Keyboard operation | The name and next-price buttons open different versions of one series | `TariffsPage` reacts to a new location key even when the series remains the same. Closing or going Back returns to the original name or scheduled change, even after switching versions. A direct link uses its initial selection. Fall back to the series name, folded history summary or labelled list when needed. |
 | 11 Forced colours | Selection relied on two colour effects lost together | Inset system-colour outline in forced colours (§11) |

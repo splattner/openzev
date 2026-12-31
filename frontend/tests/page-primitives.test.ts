@@ -314,8 +314,8 @@ describe('StatCard', () => {
         expect(heading.querySelector('.stat-figure--text')).toBeNull()
     })
 
-    it('shows a dash without its unit when there is no figure', () => {
-        const page = render(createElement(StatCard, { label: 'Rate', value: null, unit: '%' }))
+    it.each([null, '—'])('shows a dash without its unit for a missing figure (%j)', (value) => {
+        const page = render(createElement(StatCard, { label: 'Rate', value, unit: '%' }))
         const heading = page.container.querySelector('section.stat-card h3')!
         expect(heading.textContent).toBe('—')
         expect(heading.querySelector('.stat-unit')).toBeNull()

@@ -9,7 +9,7 @@ import { useCommunityAccess } from '../../lib/communityAccess'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatMonthName } from '../../lib/dates'
-import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
+import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure, PERCENT_SUFFIX } from '../../lib/numbers'
 import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
 import { IconActionButton } from '../../components/IconActionButton'
@@ -22,9 +22,8 @@ import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import type { AnnualReport, AnnualReportBalance } from '../../types/api'
 import { downloadMonthlyEnergy, downloadParticipantSavings, downloadProducerUplift, participantSelfSufficiency } from './annualReport'
 
-const percentOrDash = (value: number | null | undefined) => (value == null ? '—' : formatPercent(value))
 // A year's energy reads in whole kWh; decimals are noise at this scale.
-const yearKwh = (value: number) => `${formatKwh(value, { maxDecimals: 0 })} kWh`
+const yearKwh = (value: number | string) => formatKwh(value, { maxDecimals: 0, withUnit: true })
 const chfOrDash = (value: string | null | undefined) => (value == null ? '—' : formatChfAmount(Number(value)))
 
 type AnnualReportSectionProps = {
@@ -172,7 +171,7 @@ function AnnualTrendCard({ report, canDownload }: ReportCardProps) {
                 <LineChart data={data} margin={{ top: 4, right: 16, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="label" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} />
-                    <YAxis tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit="%" width={44} domain={[0, 100]} />
+                    <YAxis tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit={PERCENT_SUFFIX} width={44} domain={[0, 100]} />
                     <Tooltip
                         contentStyle={CHART_TOOLTIP_STYLE}
                         formatter={(value) => (typeof value === 'number' ? formatPercent(value) : '—')}
@@ -266,7 +265,7 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
                             {savingsSort.rows.map((row) => (
                                 <tr key={row.participant_id}>
                                     <td>
-                                        {row.participant_name || '-'}
+                                        {row.participant_name || '—'}
                                         {row.has_behind_meter_generation && (
                                             <BehindMeterBadge hintKey={behindMeterHintKey('participant', row.gross_energy)} />
                                         )}
@@ -277,7 +276,7 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
                                         {row.has_behind_meter_generation ? (
                                             <NetMeteredRate gross={row.gross_energy} />
                                         ) : (
-                                            percentOrDash(row.self_sufficiency_rate)
+                                            formatPercent(row.self_sufficiency_rate)
                                         )}
                                     </td>
                                     <td className="numeric">{chfOrDash(row.savings?.local_chf)}</td>
@@ -343,8 +342,8 @@ function ProducerUpliftCard({ report, canDownload }: ReportCardProps) {
                     <tbody>
                         {upliftSort.rows.map((row) => (
                             <tr key={row.participant_id}>
-                                <td>{row.participant_name || '-'}</td>
-                                <td className="numeric">{row.uplift ? yearKwh(Number(row.uplift.local_sold_kwh)) : '—'}</td>
+                                <td>{row.participant_name || '—'}</td>
+                                <td className="numeric">{row.uplift ? yearKwh(row.uplift.local_sold_kwh) : '—'}</td>
                                 <td className="numeric">{chfOrDash(row.uplift?.local_chf)}</td>
                                 <td className="numeric">{chfOrDash(row.uplift?.feed_in_chf)}</td>
                                 <td className="numeric">{chfOrDash(row.uplift?.uplift_chf)}</td>

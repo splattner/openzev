@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import i18n from 'i18next'
+import { en } from '../src/i18n/locales/en'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { deltaSummary } from '../src/features/tariffs/priceDelta'
-import { averagePrice, bandDisplayRows, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, nextChange, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
+import { averagePrice, bandDisplayRows, buildRateLines, dynamicPriceLabel, fixedShareText, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, nextChange, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -13,6 +15,11 @@ vi.mock('react-i18next', () => ({
 vi.mock('../src/lib/api/tariffs', () => ({
     fetchDynamicTariffSources: vi.fn().mockResolvedValue([]),
 }))
+
+const translations = i18n.createInstance()
+beforeAll(async () => {
+    await translations.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } })
+})
 
 function mockT(key: string, opts?: Record<string, unknown>): string {
     if (key === 'pages.tariffs.rateCard.perKwh') return 'per kWh'
@@ -36,13 +43,13 @@ function mockT(key: string, opts?: Record<string, unknown>): string {
     if (key === 'pages.tariffs.dynamicMinimum') return `min. ${String(opts?.price)}/kWh`
     if (key === 'pages.tariffs.premiumFormula') return `market price + max(0, ${String(opts?.minimum)}/kWh − reference market price of the quarter)`
     if (key === 'pages.tariffs.rateCard.incompleteBaseAverage') return 'incomplete base average'
-    if (key === 'pages.tariffs.approxPriceTooltip') return `${String(opts?.percentage)}% of ${String(opts?.basePrice)}/kWh = ${String(opts?.effectivePrice)}/kWh`
     if (key === 'pages.tariffs.dynamicAveragePartialTooltip') return 'The average uses only the intervals available in the reference period.'
     if (key === 'pages.tariffs.dynamicPriced') return 'Dynamic price'
     if (key === 'pages.tariffs.noPeriods') return 'No price bands yet.'
     if (key === 'pages.tariffs.pricePerKwh') return `${String(opts?.price)}/kWh`
-    if (key === 'pages.tariffs.rateCard.percentOf') return `${String(opts?.percentage)}% of the grid tariff`
-    if (key === 'pages.tariffs.rateCard.percentOfBase') return `${String(opts?.percentage)}% of the grid tariff (${String(opts?.base)})`
+    if (key.startsWith('pages.tariffs.rateCard.percentOf') || key === 'pages.tariffs.approxPriceTooltip') {
+        return translations.t(key, opts)
+    }
     if (key.startsWith('pages.tariffs.periodTypes.')) {
         const fallback = opts?.defaultValue
         if (typeof fallback === 'string') {
@@ -122,14 +129,14 @@ describe('band action labels', () => {
         const wholeYear = energyVersion([period('flat', stale)])
         for (const billing_mode of ['energy', 'percentage_of_energy'] as const) {
             const [line] = buildRateLines(energySeries({ billing_mode }), wholeYear, t, DAY_NAMES, MONTH_NAMES, formatDate)
-            expect(line.applies).toBe(billing_mode === 'energy' ? 'All hours' : 'All hours · 60% of the grid tariff')
+            expect(line.applies).toBe(billing_mode === 'energy' ? 'All hours' : 'All hours · 60\u00a0% of the grid tariff')
         }
     })
 
     it('checks final names against literal labels and separates equal schedules by rate and position', () => {
         const peak = { period_type: 'band', label: 'Peak', time_from: '07:00', time_to: '12:00' }
         const { periods } = energyVersion([
-            period('a', { ...peak, price_chf_per_kwh: '0.25' }),
+            period('a', { ...peak, price_chf_per_kwh: '0.25', percentage: '' }),
             period('b', { ...peak, label: 'Peak  ', price_chf_per_kwh: '0.29' }),
             period('c', { ...peak, label: 'Peak 07:00–12:00', price_chf_per_kwh: '0.29' }),
         ])
@@ -140,12 +147,45 @@ describe('band action labels', () => {
         ])
         const shares = periods.slice(0, 2).map((band, index) => ({ ...band, price_chf_per_kwh: null, percentage: String(index * 50) }))
         expect(bandDisplayRows(shares, t, DAY_NAMES, MONTH_NAMES).map(row => row.actionLabel)).toEqual([
-            'Peak 07:00–12:00 · 0 %', 'Peak 07:00–12:00 · 50 %',
+            'Peak 07:00–12:00 · 0\u00a0%', 'Peak 07:00–12:00 · 50\u00a0%',
+        ])
+    })
+
+    it('preserves the rate spacing when a literal label matches a numbered percentage', () => {
+        const peak = { period_type: 'band', label: 'Peak', time_from: '07:00', time_to: '12:00', percentage: '0.00' }
+        const { periods } = energyVersion([
+            period('a', peak), period('b', peak),
+            period('c', { ...peak, label: 'Peak 07:00–12:00 · 0 % (1)' }),
+        ])
+        expect(bandDisplayRows(periods, t, DAY_NAMES, MONTH_NAMES).map(row => row.actionLabel)).toEqual([
+            '1. Peak 07:00–12:00 · 0\u00a0%', '2. Peak 07:00–12:00 · 0\u00a0%', '3. Peak 07:00–12:00 · 0 % (1)',
         ])
     })
 })
 
+it('keeps the floor, cap and add-ons in a preview with a cleared producer share', () => {
+    const translate = translations.getFixedT('en')
+    expect(fixedShareText(translate, '', true, true, 80))
+        .toBe('— producer share, minimum 0 · at most 80\u00a0% of the grid price · Including feed-in add-ons')
+    expect(fixedShareText(translate, null, false, false, 0)).toBe('— producer share')
+    expect(fixedShareText(translate, '0.00', false, false, 0)).toBe('0\u00a0% producer share')
+})
+
 describe('buildRateLines', () => {
+    it.each([null, '', '  ', 'bad', '0.00'])('only estimates a price for a valid share (%j)', (percentage) => {
+        const series = energySeries({ billing_mode: 'percentage_of_energy' })
+        const version = energyVersion([period('p1', { percentage })], {
+            percentage_base_summary: { price_chf_per_kwh: '0.295', dynamic_status: null, reference_date: '2026-06-15' },
+        })
+        const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        if (percentage === '0.00') {
+            expect(line.applies).toContain('0\u00a0% of the grid tariff')
+            expect(line).toMatchObject({ price: '0.000', approximate: true })
+        } else {
+            expect(line).toMatchObject({ applies: 'All hours · —', price: '—', approximate: false })
+        }
+    })
+
     it('keeps prices and changes together by season', () => {
         const summer = '4,5,6,7,8,9'
         const winter = '1,2,3,10,11,12'
@@ -169,7 +209,7 @@ describe('buildRateLines', () => {
         expect(nextChange(previousLines, lines).kind).toBe('prices')
         expect.soft(lines.map(line => line.price)).toEqual(['0.080', '0.220', '0.100', '0.360', '0.180'])
         expect.soft(formatBandPrices(next.periods, t)).toBe('CHF 0.080 / 0.220 / 0.100 / 0.360 / 0.180/kWh')
-        expect.soft(deltaSummary(grid, previous, next, String)).toBe('±0 / +10 % / ±0 / +20 % / −10 %')
+        expect.soft(deltaSummary(grid, previous, next, String)).toBe('±0 / +10\u00a0% / ±0 / +20\u00a0% / −10\u00a0%')
         expect(next.periods).toEqual([night, winterHigh, summerHigh, summerLow, winterLow])
     })
 
@@ -254,7 +294,7 @@ describe('buildRateLines', () => {
         expect(line.applies).toContain('High (HT)')
         expect(line.applies).toContain('Mon–Fri')
         expect(line.applies).toContain('07:00–21:00')
-        expect(line.applies).toContain('60% of the grid tariff (CHF 0.295)')
+        expect(line.applies).toContain('60\u00a0% of the grid tariff (CHF 0.295)')
         expect(line).toMatchObject({ price: '0.177', approximate: true })
         expect(line.unit).toBe('per kWh')
     })
@@ -266,7 +306,7 @@ describe('buildRateLines', () => {
             { percentage_base_summary: { price_chf_per_kwh: '0.295', dynamic_status: null, reference_date: '2026-06-15' } },
         )
         const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
-        expect(line.applies).toBe('All hours · 60% of the grid tariff (CHF 0.295)')
+        expect(line.applies).toBe('All hours · 60\u00a0% of the grid tariff (CHF 0.295)')
     })
 
     it('keeps season restrictions on a single percentage band', () => {
@@ -278,7 +318,7 @@ describe('buildRateLines', () => {
         const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
         expect(line.applies).toContain('Winter')
         expect(line.applies).toContain('Oct–Mar')
-        expect(line.applies).toContain('90% of the grid tariff')
+        expect(line.applies).toContain('90\u00a0% of the grid tariff')
     })
 
     it('keeps hours, prices and units paired and ordered across energy bands', () => {
@@ -362,7 +402,7 @@ describe('buildRateLines', () => {
         )
         const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
         expect(line.price).toBe('—')
-        expect(line.applies).toContain('60% of the grid tariff')
+        expect(line.applies).toContain('60\u00a0% of the grid tariff')
         expect(line.applies).not.toContain('≈')
     })
 
@@ -503,7 +543,7 @@ describe('tariff list narrow markup', () => {
         const band = container.querySelector('.tariff-table-band')!
         expect(band.textContent).toContain('incomplete base average')
         expect(band.textContent).toContain('≈ CHF 0.177')
-        expect(band.getAttribute('title')).toContain('60% of CHF 0.295/kWh = CHF 0.177/kWh')
+        expect(band.getAttribute('title')).toContain('60\u00a0% of the active grid tariff (CHF 0.295/kWh) = CHF 0.177/kWh')
         expect(band.getAttribute('title')).toContain('only the intervals available')
         const cell = band.closest('td')!
         expect(container.querySelector(`#${cell.getAttribute('headers')}`)?.textContent).toContain('pages.tariffs.rateCard.price')

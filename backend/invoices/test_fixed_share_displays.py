@@ -21,6 +21,7 @@ from invoices.models import InvoiceStatus
 from invoices.pdf import _build_template_context as invoice_context
 from invoices.pdf_stats import _build_savings_data
 from invoices.tariff_overview import _build_template_context
+from invoices.tariff_pricing import fixed_share_label
 from invoices.tariff_progression import build_progression
 from tariffs.display_pricing import build_tariff_display_summaries
 from tariffs.models import EnergyType, Tariff, TariffCategory
@@ -162,6 +163,7 @@ def test_inclusive_contract_and_overview_state_the_vat_basis(zev, language):
     context = _build_contract_context(factories.ParticipantFactory(zev=zev), as_of=JAN)
     terms = CONTRACT_TRANSLATIONS[language]
     assert terms["fixed_share_vat"]["inclusive"] in context["tariff_rule"]
+    assert "50.00\u00a0%" in context["tariff_rule"]
     assert context["tr"]["info_tariff_text"] == terms["fixed_share_info"]
     overview = _build_template_context(zev, JAN, "valid")
     assert overview["vat_note"] == overview["tr"]["fixed_share_vat"]
@@ -187,6 +189,9 @@ def test_only_an_uncapped_contract_drops_the_grid_limit(zev, language, promise, 
     local.local_zero_floor = True
     local.save()
     capped = _render_contract_html(person, as_of=JAN)
+    assert "50.00\u00a0%" in capped and "80.00\u00a0%" in capped
+    stored = fixed_share_label(local, language, invoice=True)
+    assert "50.00%" in stored and "80.00%" in stored
     assert all(text in capped for text in [*promises, *others])
     assert escape(terms["fixed_share_info_capped"].format(cap="80.00")) in capped
     assert f"({precedence})" in capped

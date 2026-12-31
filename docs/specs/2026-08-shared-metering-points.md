@@ -513,8 +513,8 @@ edit.
   weight — the input is **never** a percentage, per-mille or "/1000" — with a
   hint; default empty → backend default `1`.
 - The participant list (`ParticipantCardsSection.tsx`) shows today's allocation-weight
-  share in its Allocation weight column (`form.allocationWeight`), e.g. `25 %`
-  over `1 / 4`, with the tooltip `"25 % — 1 of 4 weights"`, for current weights
+  share in its Allocation weight column (`form.allocationWeight`), e.g. `25 %`
+  over `1 / 4`, with the tooltip `"25 % — 1 of 4 weights"`, for current weights
   `1`, `1`, `2`; the column header's tooltip is `weightShareHint`, which calls
   it today's share among current participants and warns that invoice shares
   may differ.
@@ -523,8 +523,10 @@ edit.
   The total includes all current memberships in the selected community;
   search and readiness filters do not affect it.
 - Current rows show weight / current total × 100; ended/upcoming memberships
-  show `–` over their weight, with `weightShareUnavailableHint` as tooltip. `formatNumber` uses up to
-  two decimals for percentages and four for weights/totals, without trailing zeros.
+  show `—` over their weight, with `weightShareUnavailableHint` as tooltip.
+  `formatPercent` uses up to two decimals and a nonbreaking space before `%`
+  in both the cell and its tooltip. `formatNumber` uses up to four decimals
+  for weights and totals, without trailing zeros.
 - This is a current-membership preview. Energy uses eligibility on each
   reading's date (§7.4); shared fixed fees use each billed month's eligibility (§7.2, §7.5).
 - i18n under `pages.participants`: `form.allocationWeight`,

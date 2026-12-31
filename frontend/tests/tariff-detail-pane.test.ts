@@ -115,10 +115,10 @@ describe('TariffDetailPane', () => {
         const cards = container.querySelectorAll('.tariff-version-card')
         expect(cards[0].querySelector('.tariff-change')).toBeNull()
         // Folded, the scheduled version says it in a line; opened, with the amount.
-        expect(cards[1].querySelector('.tariff-change')?.textContent).toBe('(+20 %)')
+        expect(cards[1].querySelector('.tariff-change')?.textContent).toBe('(+20\u00a0%)')
         const toggle = cards[1].querySelector<HTMLButtonElement>('.tariff-version-toggle')!
         await act(async () => { toggle.click() })
-        expect(cards[1].querySelector('.tariff-change')?.textContent).toContain('+2.00 (+20 %)')
+        expect(cards[1].querySelector('.tariff-change')?.textContent).toContain('+2.00 (+20\u00a0%)')
     })
 
     it('folds the scheduled version to a line and opens it on request, or when it is the one shown', async () => {

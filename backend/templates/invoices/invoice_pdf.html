@@ -82,37 +82,27 @@
             border-top: 0.5pt solid rgba(255,255,255,0.15);
         }
 
-        .savings-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            gap: 1.5mm;
-            margin-bottom: 1mm;
+        .savings-row td {
+            vertical-align: baseline;
+            padding-bottom: 1mm;
         }
 
-        /* Reserve space for the CHF amount. */
         .savings-label {
-            min-width: 0;
             overflow-wrap: anywhere;
-            font-size: 7.5pt;
             color: var(--brand-light);
             font-weight: 600;
             line-height: 1.2;
         }
 
-        .savings-value {
-            flex: none;
-            font-size: 8pt;
-            font-weight: 500;
-            color: var(--white);
-            font-variant-numeric: tabular-nums;
-            text-align: right;
-            white-space: nowrap;
+        .savings-row .currency {
+            padding-left: 1.5mm;
+            padding-right: 1.5mm;
+            color: var(--brand-light);
         }
 
-        .savings-row.highlight {
-            margin-top: 1mm;
-            margin-bottom: 0;
+        .savings-row.highlight td {
+            padding-top: 1mm;
+            padding-bottom: 0;
         }
 
         .savings-row.highlight .savings-label {
@@ -120,9 +110,8 @@
             font-weight: 700;
         }
 
-        .savings-row.highlight .savings-value {
+        .savings-row.highlight .numeric {
             color: var(--gold);
-            font-size: 9pt;
             font-weight: 900;
         }
 
@@ -146,7 +135,7 @@
             background: var(--gold);
         }
 
-        .savings-value--muted {
+        .savings-row.muted .numeric {
             color: var(--brand-muted);
         }
 
@@ -272,47 +261,13 @@
         }
 
         .totals {
-            flex: 0 0 45mm;
-            background: var(--brand-pale);
-            border-radius: 2mm;
-            padding: 1.5mm 2.5mm 2.5mm 2.5mm;
+            flex: 0 0 52mm;
+            padding: 1.5mm 2mm 2mm;
         }
 
-        .totals table {
-            border-collapse: collapse;
-            width: 100%;
-        }
-
-        .totals td {
-            border-bottom: 0.5pt solid var(--line-subtle);
-            font-size: 8.5pt;
-            padding: 1mm 0.5mm;
-            text-align: right;
-            color: var(--ink-soft);
-            white-space: nowrap;
-        }
-
-        .totals td:first-child {
-            text-align: left;
-            color: var(--ink);
+        .totals tr:not(.grand-total) td:first-child {
             font-weight: 500;
-        }
-
-        .totals .numeric {
-            font-variant-numeric: tabular-nums;
-            font-weight: 600;
-            color: var(--ink);
-        }
-
-        .totals .grand-total td {
-            background: var(--brand-glow);
-            border-bottom: 0;
-            border-top: 1.5pt solid var(--brand-mid);
-            color: var(--brand-deep);
-            font-size: 11pt;
-            font-weight: 700;
-            padding: 2.4mm 1.2mm;
-            letter-spacing: -0.015em;
+            white-space: nowrap;
         }
 
         .notes .thank-you {
@@ -552,19 +507,31 @@
                         <strong>{{ savings_data.local_kwh }} kWh</strong>
                     </div>
                     <div class="savings-breakdown">
-                        <div class="savings-row">
-                            <span class="savings-label">{{ tr.savings_local_label }}</span>
-                            <span class="savings-value">CHF {{ savings_data.local_chf }}</span>
-                        </div>
-                        <div class="savings-row">
-                            <span class="savings-label">{{ tr.savings_grid_label }}</span>
-                            <span class="savings-value savings-value--muted">CHF {{ savings_data.hypothetical_chf }}</span>
-                        </div>
-                        <div class="savings-bar-track"><span class="savings-bar-fill" style="width:{{ savings_data.bar_pct }}%"></span><span class="savings-bar-fill savings-bar-fill--gold" style="width:{{ savings_data.savings_bar_pct }}%"></span></div>
-                        <div class="savings-row highlight">
-                            <span class="savings-label">{{ tr.savings_saved_label }}</span>
-                            <span class="savings-value">CHF {{ savings_data.saved_chf }}</span>
-                        </div>
+                        <table class="chf-breakdown">
+                            <tr class="savings-row">
+                                <td class="savings-label">{{ tr.savings_local_label }}</td>
+                                <td class="currency">CHF</td>
+                                <td class="numeric">{{ savings_data.local_chf }}</td>
+                            </tr>
+                            <tr class="savings-row muted">
+                                <td class="savings-label">{{ tr.savings_grid_label }}</td>
+                                <td class="currency">CHF</td>
+                                <td class="numeric">{{ savings_data.hypothetical_chf }}</td>
+                            </tr>
+                            <tr>
+                                <td colspan="3">
+                                    <div class="savings-bar-track">
+                                        <span class="savings-bar-fill" style="width:{{ savings_data.bar_pct }}%"></span>
+                                        <span class="savings-bar-fill savings-bar-fill--gold" style="width:{{ savings_data.savings_bar_pct }}%"></span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="savings-row highlight">
+                                <td class="savings-label">{{ tr.savings_saved_label }}</td>
+                                <td class="currency">CHF</td>
+                                <td class="numeric">{{ savings_data.saved_chf }}</td>
+                            </tr>
+                        </table>
                     </div>
                 </aside>
                 {% else %}
@@ -630,61 +597,71 @@
                     {% if invoice.notes %}{{ invoice.notes }}{% else %}{{ tr.notes_default }}<br>{{ tr.notes_question }}{% endif %}
                     <div class="thank-you">{{ tr.thank_you }}</div>
                 </div>
-                <div class="totals">
-                    <table>
+                <div class="totals summary-box">
+                    <table class="chf-breakdown">
                         <tr>
                             {% if producer_credit_chf or pass_through_chf %}
                             <td>{{ tr.supplies_subtotal }}</td>
-                            <td class="numeric">CHF {{ invoice.vat_base_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.vat_base_chf|floatformat:2 }}</td>
                             {% else %}
                             <td>{{ tr.subtotal }}</td>
-                            <td class="numeric">CHF {{ invoice.subtotal_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.subtotal_chf|floatformat:2 }}</td>
                             {% endif %}
                         </tr>
                         {% if invoice.vat_rate > 0 %}
                         <tr>
-                            <td>{{ tr.vat }} ({{ vat_rate_percent|floatformat:1 }}%)</td>
-                            <td class="numeric">CHF {{ invoice.vat_chf|floatformat:2 }}</td>
+                            <td>{{ tr.vat }} ({{ vat_rate_percent|floatformat:1 }}&nbsp;%)</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.vat_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                         {% if pass_through_chf %}
                         <tr>
                             <td>{{ tr.pass_through }}</td>
-                            <td class="numeric">CHF {{ pass_through_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ pass_through_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                         {% if producer_credit_chf %}
                         <tr>
                             <td>{{ tr.producer_credit }}</td>
-                            <td class="numeric">CHF {{ producer_credit_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ producer_credit_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                         {% if invoice.rounding_chf %}
                         <tr>
                             <td>{{ tr.rounding }}</td>
-                            <td class="numeric">CHF {{ invoice.rounding_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.rounding_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                         <tr class="grand-total">
                             <td>{{ tr.total }}</td>
-                            <td class="numeric">CHF {{ invoice.total_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.total_chf|floatformat:2 }}</td>
                         </tr>
                         {% for row in credit_application_rows %}
                         <tr>
                             <td>{{ row.label }}</td>
-                            <td class="numeric">CHF {{ row.amount_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ row.amount_chf|floatformat:2 }}</td>
                         </tr>
                         {% endfor %}
                         {% if credit_application_rows %}
                         {% if invoice.due_rounding_chf %}
                         <tr>
                             <td>{{ tr.rounding }}</td>
-                            <td class="numeric">CHF {{ invoice.due_rounding_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.due_rounding_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                         <tr class="grand-total">
                             <td>{{ tr.amount_due }}</td>
-                            <td class="numeric">CHF {{ invoice.amount_due_chf|floatformat:2 }}</td>
+                            <td class="currency">CHF</td>
+                            <td class="numeric">{{ invoice.amount_due_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
                     </table>
@@ -723,7 +700,7 @@
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">{{ tr.kpi_share }}</div>
-                <div class="kpi-value">{{ energy_summary.local_share_pct }}<span class="kpi-unit">%</span></div>
+                <div class="kpi-value">{{ energy_summary.local_share_pct }}&nbsp;<span class="kpi-unit kpi-unit--percent">%</span></div>
                 <div class="kpi-hint">{{ tr.kpi_share_hint }}</div>
             </div>
             {% if savings_data %}

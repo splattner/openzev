@@ -106,7 +106,7 @@ export function InvoicePaymentsCard({
                                     <td>{formatShortDate(payment.paid_on, settings)}</td>
                                     <td className="numeric">{formatChfAmount(Number(payment.amount_chf))}</td>
                                     <td>{payment.note || <span className="muted">{t(`pages.invoiceDetail.payments.source.${payment.source}`)}</span>}</td>
-                                    <td>{payment.created_by_name ?? <span className="muted">-</span>}</td>
+                                    <td>{payment.created_by_name ?? <span className="muted">—</span>}</td>
                                     {canManage ? (
                                         <td className="numeric">
                                             {invoice.status !== 'cancelled' && !hasCredits ? (

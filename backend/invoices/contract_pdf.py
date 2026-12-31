@@ -104,14 +104,14 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
                     effective_rp = band["effective_chf"] * Decimal("100")
                     grid_rp = grid_sum_chf * Decimal("100")
                     description = (
-                        f"{prefix}{float(pct):.2f}% × {float(grid_rp):.2f} {rp_unit}"
+                        f"{prefix}{float(pct):.2f}\u00a0% × {float(grid_rp):.2f} {rp_unit}"
                         f" ({tr['tariff_pct_prefix'].strip('% ')})"
                     )
                     rate_rp = f"{float(effective_rp):.2f}"
                     unit = tr["tariff_rp_unit"]
                 else:
-                    description = f"{prefix}{float(pct):.2f}{tr['tariff_pct_prefix']}"
-                    rate_rp = tr["tariff_none"] if grid_sum_chf is None else f"{float(pct):.2f}%"
+                    description = f"{prefix}{float(pct):.2f}\u00a0{tr['tariff_pct_prefix']}"
+                    rate_rp = tr["tariff_none"] if grid_sum_chf is None else f"{float(pct):.2f}\u00a0%"
                     unit = ""
 
                 rows.append({
@@ -268,7 +268,7 @@ def _build_contract_context(participant, document_id: str | None = None,
     if zev.vat_number:
         active_rate = VatRate.active_for_day(as_of)
         if active_rate is not None:
-            vat_rate_display = f"{float(active_rate.rate) * 100:.2f} %"
+            vat_rate_display = f"{float(active_rate.rate) * 100:.2f}\u00a0%"
 
     return {
         "participant": participant,

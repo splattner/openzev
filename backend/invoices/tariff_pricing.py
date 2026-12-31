@@ -45,40 +45,40 @@ def grid_base_is_multiband(grid_tariffs) -> bool:
 
 _FIXED_SHARE = {
     "de": {
-        "formula": "Produzentenanteil · Einspeisung + {share}% × (Netz − Einspeisung)",
+        "formula": "Produzentenanteil · Einspeisung + {share} × (Netz − Einspeisung)",
         "add_ons": "Einspeisung inkl. Zuschlägen",
         "floor": "mindestens 0",
-        "cap": "höchstens {cap}% des Netzpreises",
+        "cap": "höchstens {cap} des Netzpreises",
         "cap_first": "(geht vor)",
         "invoice_average": "mengengewichtetes Mittel",
         "daily_mean": "Tagesmittel am {date}",
         "unavailable": "Tagesmittel nicht verfügbar",
     },
     "fr": {
-        "formula": "Part du producteur · injection + {share}% × (réseau − injection)",
+        "formula": "Part du producteur · injection + {share} × (réseau − injection)",
         "add_ons": "injection avec suppléments",
         "floor": "minimum 0",
-        "cap": "au plus {cap}% du prix du réseau",
+        "cap": "au plus {cap} du prix du réseau",
         "cap_first": "(prioritaire)",
         "invoice_average": "moyenne pondérée par les kWh",
         "daily_mean": "Moyenne du {date}",
         "unavailable": "Moyenne journalière indisponible",
     },
     "it": {
-        "formula": "Quota del produttore · immissione + {share}% × (rete − immissione)",
+        "formula": "Quota del produttore · immissione + {share} × (rete − immissione)",
         "add_ons": "immissione con supplementi",
         "floor": "minimo 0",
-        "cap": "al massimo {cap}% del prezzo di rete",
+        "cap": "al massimo {cap} del prezzo di rete",
         "cap_first": "(prevale)",
         "invoice_average": "media ponderata per kWh",
         "daily_mean": "Media del {date}",
         "unavailable": "Media giornaliera non disponibile",
     },
     "en": {
-        "formula": "Producer share · feed-in + {share}% × (grid − feed-in)",
+        "formula": "Producer share · feed-in + {share} × (grid − feed-in)",
         "add_ons": "feed-in includes add-ons",
         "floor": "minimum 0",
-        "cap": "at most {cap}% of the grid price",
+        "cap": "at most {cap} of the grid price",
         "cap_first": "(takes precedence)",
         "invoice_average": "kWh-weighted average",
         "daily_mean": "Daily mean on {date}",
@@ -89,13 +89,15 @@ _FIXED_SHARE = {
 
 def fixed_share_label(tariff, lang: str, *, invoice: bool = False) -> str:
     text = _FIXED_SHARE.get(lang, _FIXED_SHARE["de"])
-    parts = [text["formula"].format(share=f"{tariff.producer_share_percent:.2f}")]
+    # The annual financial summary groups stored invoice lines by exact description.
+    unit = "%" if invoice else "\u00a0%"
+    parts = [text["formula"].format(share=f"{tariff.producer_share_percent:.2f}{unit}")]
     if tariff.include_feed_in_add_ons:
         parts.append(text["add_ons"])
     if tariff.local_zero_floor:
         parts.append(text["floor"])
     if tariff.grid_price_cap_percent is not None:
-        cap = text["cap"].format(cap=f"{tariff.grid_price_cap_percent:.2f}")
+        cap = text["cap"].format(cap=f"{tariff.grid_price_cap_percent:.2f}{unit}")
         parts.append(f'{cap} {text["cap_first"]}' if tariff.local_zero_floor else cap)
     if invoice:
         parts.append(text["invoice_average"])

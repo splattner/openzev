@@ -76,6 +76,23 @@ describe('locale parity and integrity', () => {
     expect(locale.pages.meteringPoints.title).toBe(locale.nav.meteringPoints)
   })
 
+  it('uses the Swiss VAT abbreviation throughout German copy', () => {
+    const inconsistent = getLeafPaths(de)
+      .filter(({ value }) => typeof value === 'string' && /MwSt|MWST\./.test(value))
+      .map(({ path }) => path)
+    expect(inconsistent).toEqual([])
+  })
+
+  it('keeps displayed percentages attached with a nonbreaking space in every translation', () => {
+    for (const [name, locale] of Object.entries({ en, de, fr, it: itLocale })) {
+      const missingSpace = getLeafPaths(locale)
+        .filter(({ path, value }) => !path.endsWith('Placeholder') && typeof value === 'string'
+          && /(?:\d|\}\})[^\S\u00a0]*%/u.test(value))
+        .map(({ path }) => path)
+      expect(missingSpace, name).toEqual([])
+    }
+  })
+
   it('uses Swiss Italian community and metering terms consistently', () => {
     expect(itLocale.pages.backups.restore.sections.import_logs).toBe(itLocale.nav.meteringImportsTab)
     expect(itLocale.pages.feasibility.title).toContain('RCPv')

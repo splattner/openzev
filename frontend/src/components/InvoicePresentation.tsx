@@ -58,7 +58,7 @@ export function InvoicePaymentState({ invoice }: {
     if (state === null) {
         return invoice.status === 'cancelled'
             ? <span className="error-text">{t('invoice.status.cancelled')}</span>
-            : <span className="muted">-</span>
+            : <span className="muted">—</span>
     }
     if (state === 'overdue') return <IssueText>{t('invoice.payment.overdue')}</IssueText>
     return <span>{t(`invoice.payment.${state}`)}</span>
@@ -105,7 +105,7 @@ export function InvoicePdfCell({ invoice, pending = false, keepExistingDuringPen
     ariaLabel?: string
 }) {
     const { t } = useTranslation()
-    if (!invoice) return <span className="muted">-</span>
+    if (!invoice) return <span className="muted">—</span>
     const regenerating = pending || invoice.pdf_status === 'pending'
     if (regenerating && (!keepExistingDuringPending || !invoice.pdf_url)) {
         return (

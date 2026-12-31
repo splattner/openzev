@@ -136,7 +136,7 @@ test('VAT create and edit use the same compact form and guard the draft', async 
     const rate = { id: 1, rate: '0.0770', valid_from: '2026-01-01', valid_to: null }
     await page.route('**/api/v1/auth/vat-rates/', route => route.fulfill({ json: pageOf([rate]) }))
     await page.goto('/admin/system-settings?tab=vat')
-    await expect(page.getByRole('cell', { name: "7.70% En vigueur aujourd'hui", exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: "7.70\u00a0% En vigueur aujourd'hui", exact: true })).toBeVisible()
 
     const add = page.getByRole('button', { name: 'Ajouter un taux TVA' })
     await expect(page.getByRole('spinbutton')).toHaveCount(0)
@@ -176,7 +176,7 @@ test('VAT create and edit use the same compact form and guard the draft', async 
     await discard.getByRole('button', { name: 'Abandonner' }).click()
     await expect(add).toBeFocused()
 
-    await page.getByRole('button', { name: /^Modifier.*7\.70%/ }).click()
+    await page.getByRole('button', { name: /^Modifier.*7\.70\s%/ }).click()
     await expect(modal).toHaveAccessibleName('Modifier le taux TVA')
     await expect(rateField).toHaveValue('7.7')
     await modal.getByRole('button', { name: 'Annuler', exact: true }).click()

@@ -285,7 +285,7 @@ describe('ZevListPage creation wizard — bank fields', () => {
             )
             if (!review) throw new Error('review card not found')
             expect(review.textContent).toContain('pages.zevs.wizard.reviewIban')
-            expect(review.textContent).toContain('–')
+            expect(review.textContent).toContain('—')
 
             await act(async () => {
                 clickButton(container, 'pages.zevs.wizard.createZev').click()

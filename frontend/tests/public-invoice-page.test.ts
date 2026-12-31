@@ -194,6 +194,17 @@ describe('PublicInvoicePage language', () => {
 })
 
 describe('PublicInvoicePage rendering', () => {
+    it('keeps a zero share with its sign and leaves the invoice description as written', async () => {
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({
+            energy_summary: { local_kwh: '0.00', grid_kwh: '320.50', total_kwh: '320.50', local_share_pct: '0' },
+            items: [{ ...invoice().items[0], description: 'Grid 50% - A' }],
+        })))
+        const { container, unmount } = await renderPage()
+        expect(container.querySelector('.public-invoice-kpi:last-child .kpi-value')?.textContent).toBe('0\u00a0%')
+        expect(container.textContent).toContain('Grid 50% - A')
+        unmount()
+    })
+
     it('keeps the invoice visible without a download when has_pdf is false', async () => {
         detailRequest.mockResolvedValueOnce(Response.json(invoice({ has_pdf: false })))
         const { container, unmount } = await renderPage()

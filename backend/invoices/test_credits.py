@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from html import unescape
 from unittest import mock
 
 from django.core.files.base import ContentFile
@@ -17,7 +18,7 @@ from invoices.engine import generate_invoice
 from invoices.models import Charge, ChargeVatTreatment, Credit, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus
 from invoices.pdf import TEMPLATE_NAME, _build_template_context, _render_template
 from invoices.tasks import generate_credit_pdf_task
-from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
+from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev, pdf_text
 from invoices.workflow import (
     InvoiceWorkflowError,
     approve_invoice,
@@ -383,11 +384,11 @@ class CreditApiTests(TestCase):
         self.assertEqual(credit.vat_chf, Decimal("1.31"))
         context = build_credit_context(credit)
         html = _render_template(CREDIT_NOTE_TEMPLATE, context)
-        self.assertIn("CHF 1.31", html)
-        self.assertIn(context["tr"]["vat_included"], html)
-        self.assertIn(context["tr"]["source_vat_rate"], html)
-        self.assertIn("8.10%", html)
-        self.assertNotIn("(8.1%)", html)
+        self.assertIn("CHF 1.31", pdf_text(html))
+        self.assertIn("MWST: CHE-123.456.789", html)
+        self.assertIn("Darin enthaltene MWST", html)
+        self.assertIn('<td colspan="3">MWST-Satz der Originalrechnung (8.10\u00a0%)</td>', unescape(html))
+        self.assertNotIn("(8.1\u00a0%)", unescape(html))
         self.assertNotIn(context["tr"]["net"], html)
 
     def test_correct_returns_the_invoice_and_the_credit(self):
@@ -636,7 +637,7 @@ class CreditPdfTests(TestCase):
         self.assertEqual(preview.status_code, 200, preview.data)
         self.assertIn("CN-", preview.data["html"])
         self.assertIn("VAT included", preview.data["html"])
-        self.assertIn("CHF 1.31", preview.data["html"])
+        self.assertIn("CHF 1.31", pdf_text(preview.data["html"]))
         self.assertIn("Original invoice VAT rate", preview.data["html"])
         patched = client.patch(url, {"content": response.data["content"]}, format="json")
         self.assertEqual(patched.status_code, 200, patched.data)

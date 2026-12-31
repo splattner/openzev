@@ -651,7 +651,7 @@ missing selection as all communities. Covered by
 ### 8.6 Participant allocation-weight display
 
 The participant list (`ParticipantCardsSection.tsx`) shows today's allocation-weight
-share among current members. Ended and upcoming memberships show `–` over
+share among current members. Ended and upcoming memberships show `—` over
 their configured weight. See
 [shared metering points §8.2](2026-08-shared-metering-points.md#82-participants)
 for eligibility, filtering, formatting and billing rules.
