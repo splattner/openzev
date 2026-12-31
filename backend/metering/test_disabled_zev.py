@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from metering.models import ImportLog, MeterReading
+from metering.testing import bulk_delete_imports
 from testing.factories import MeteringPointFactory, UserFactory, ZevFactory, assignment_for
 from testing.helpers import authenticate
 from zev.models import ZevAccessGrant, ZevAccessRole
@@ -31,7 +32,7 @@ def test_disabled_import_log_deletion(zev, owner_user, admin_user, bulk, role):
     url = "/api/v1/metering/import-logs/"
 
     if bulk:
-        response = client.post(f"{url}bulk-delete/", {"zev_id": str(zev.pk)}, format="json")
+        response = bulk_delete_imports(client, log, zev_id=str(zev.pk))
     else:
         response = client.delete(f"{url}{log.pk}/")
 
@@ -49,7 +50,7 @@ def test_bulk_delete_with_a_disabled_zev_preserves_the_entire_selection(zev, own
         energy_kwh="1.0", import_batch=log.batch_id,
     ) for log in logs]
 
-    response = owner_client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+    response = bulk_delete_imports(owner_client, *logs)
 
     assert response.status_code == 400, response.content
     assert ImportLog.objects.filter(pk__in=[log.pk for log in logs]).count() == 2

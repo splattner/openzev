@@ -37,8 +37,7 @@ file size is 50 MB.
 - Choose **kW averaged over the interval** only when the provider confirms
   these are averages. Select the actual interval. For example, an average of 4 kW
   gives 1 kWh over 15 minutes or 2 kWh over 30 minutes. Gaps add no energy.
-- For standard files, check that timestamps mark the **start** of each interval.
-  Ask for an interval export if the file contains instantaneous power or
+- Ask for an interval export if the file contains instantaneous power or
   cumulative meter readings. A kW label alone cannot confirm an average.
 - Import separate value columns or intervals separately. Each daily block
   must use one unit. Both signs of a signed series share a unit.
@@ -187,6 +186,9 @@ Overwrite only corrects matching timestamps. For standard files, an unmatched
 reading at another interval on the same Swiss day, meter and direction blocks
 the import. For example, an hourly file cannot remove a stored 00:15 reading.
 Check the original batch and resolve those readings separately.
+
+For the same meter and direction, an hourly reading at 10:30 overlaps one
+at 10:00, even if the two files use different row formats.
 
 Check the full billing period for mixed intervals before billing again.
 The import flags affected invoices for [review](09-invoice-management.md#metering-corrections-on-issued-invoices).

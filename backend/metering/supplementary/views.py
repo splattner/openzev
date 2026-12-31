@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
+from contextlib import nullcontext
 
 from django.core.cache import cache
 from django.db import transaction
@@ -24,7 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.conf import settings
-from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
 
 from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on, period_end_exclusive_dt, period_start_dt
@@ -496,61 +497,129 @@ class SupplementarySourceViewSet(
             )
         return Response(self.get_serializer(source).data)
 
-    @action(detail=True, methods=["post"], url_path="import-csv", parser_classes=[MultiPartParser, FormParser])
-    def import_csv(self, request, pk=None):
-        """Upload readings as CSV. All-or-nothing; ``?dry_run=true`` validates only."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
+    @staticmethod
+    def _require_csv_source(source):
         if not source.provides_history:
             raise PermissionDenied(HISTORY_REFUSED)
         if not source.enabled:
             raise PermissionDenied("Source is disabled.")
+
+    @extend_schema(
+        parameters=[OpenApiParameter("dry_run", OpenApiTypes.BOOL, default=False)],
+        request={"multipart/form-data": CsvUploadSerializer},
+        responses={
+            200: IngestResultSerializer,
+            400: OpenApiResponse(OpenApiTypes.OBJECT, description="File errors, coded CSV errors or rejected readings."),
+        },
+    )
+    @action(detail=True, methods=["post"], url_path="import-csv", parser_classes=[MultiPartParser, FormParser])
+    def import_csv(self, request, pk=None):
+        """Upload readings as CSV. All-or-nothing. Use ``?dry_run=true`` to validate only."""
+        source = self.get_object()
+        self._refuse_if_zev_disabled(source)
+        self._require_csv_source(source)
         upload = CsvUploadSerializer(data=request.data)
         upload.is_valid(raise_exception=True)
         dry_run = request.query_params.get("dry_run", "").lower() in ("1", "true", "yes")
-        rows = parse_csv(upload.validated_data["file"])
+        rows, lines = parse_csv(upload.validated_data["file"])
 
-        result = ingest_service.ingest(source, rows, dry_run=True)
+        with nullcontext() if dry_run else transaction.atomic():
+            if not dry_run:
+                source = self._locked_connection()
+                self._require_csv_source(source)
+            result = ingest_service.ingest(source, rows, dry_run=dry_run, all_or_nothing=True)
+            if not dry_run and not result.rejected:
+                _audit(
+                    request, "import_csv", source,
+                    f"Imported {result.accepted} reading(s) from CSV for {source.display_name}.",
+                    metadata={"accepted": result.accepted, "updated": result.updated,
+                              "dropped_outside_assignment": result.dropped_outside_assignment},
+                )
         if result.rejected:
+            for item in result.rejected:
+                item["line"] = lines[item["index"]]
             return Response(
-                {"detail": "The file has invalid rows; nothing was imported.", **result.as_dict(), "accepted": 0},
+                {"detail": "The file has invalid rows; nothing was imported.", **result.as_dict()},
                 status=status.HTTP_400_BAD_REQUEST,
-            )
-        if not dry_run:
-            result = ingest_service.ingest(source, rows)
-            _audit(
-                request, "import_csv", source,
-                f"Imported {result.accepted} reading(s) from CSV for {source.display_name}.",
-                metadata={"accepted": result.accepted, "updated": result.updated,
-                          "dropped_outside_assignment": result.dropped_outside_assignment},
             )
         return Response(result.as_dict())
 
 
-def parse_csv(upload) -> list[dict]:
-    """Rows of a ``timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh`` CSV file."""
+def _csv_error(reason, line, detail, **params):
+    return ValidationError({
+        "code": f"supplementary_csv_{reason}", "detail": f"Line {line}: {detail}", "params": {"line": line, **params},
+    })
+
+
+def _csv_header(stream):
+    """Only the parsed headings identify the separator. Quoted fields may contain either punctuation."""
+    required = {"timestamp", *ingest_service.VALUE_FIELDS}
+    missing = required
+    candidates = []
+    malformed = False
+    for delimiter in (",", ";"):
+        stream.seek(0)
+        reader = csv.reader(stream, delimiter=delimiter, strict=True)
+        try:
+            header = [name.strip().lower() for name in next(reader, [])]
+        except csv.Error:
+            malformed = True
+            continue
+        absent = required.difference(header)
+        if not absent:
+            candidates.append((delimiter, header))
+        elif len(absent) < len(missing):
+            missing = absent
+    if not candidates:
+        if malformed and missing == required:
+            raise _csv_error("syntax", 1, "Cannot read the header. Check the quoting and field lengths.")
+        columns = ", ".join(sorted(missing))
+        raise _csv_error("header", 1, f"Missing column(s): {columns}.", columns=columns)
+    delimiter, header = candidates[0]
+    if len(candidates) > 1 or "" in header[:-1] or len(set(header)) != len(header):
+        raise _csv_error("header", 1, "Use unique column names and one separator.")
+    stream.seek(0)
+    reader = csv.reader(stream, delimiter=delimiter, strict=True)
+    next(reader)  # Consume the whole logical header, including quoted newlines.
+    return reader, header, 1 + max(header.index(field) for field in required)
+
+
+def parse_csv(upload) -> tuple[list[dict], list[int]]:
+    """Validate record boundaries before mapping fields. Keep physical start lines for the UI."""
     if upload.size > CSV_MAX_BYTES:
         raise ValidationError({"file": [f"The file is larger than {CSV_MAX_BYTES // (1024 * 1024)} MB."]})
     try:
         text = upload.read().decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ValidationError({"file": ["The file must be UTF-8 text."]}) from None
-    sample = text[:4096]
-    delimiter = ";" if sample.count(";") > sample.count(",") else ","
-    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
-    required = {"timestamp", *ingest_service.VALUE_FIELDS}
-    header = {(name or "").strip().lower() for name in (reader.fieldnames or [])}
-    missing = sorted(required - header)
-    if missing:
-        raise ValidationError({"file": [f"Missing column(s): {', '.join(missing)}."]})
-    rows = []
-    for row in reader:
-        rows.append({(key or "").strip().lower(): value for key, value in row.items()})
-        if len(rows) > settings.SUPPLEMENTARY_CSV_MAX_ROWS:
-            raise ValidationError({"file": [f"The file has more than {settings.SUPPLEMENTARY_CSV_MAX_ROWS} rows."]})
+    reader, header, required_width = _csv_header(io.StringIO(text, newline=""))
+    rows, lines = [], []
+    try:
+        while True:
+            line = reader.line_num + 1
+            row = next(reader, None)
+            if row is None:
+                break
+            if not row or (len(row) == 1 and not row[0].strip()):
+                continue
+            # A spreadsheet may omit trailing optional cells or leave a final spare column empty.
+            if len(row) > len(header) or len(row) < required_width:
+                raise _csv_error(
+                    "width", line,
+                    f"Expected {len(header)} fields, found {len(row)}. Quote decimal commas or use semicolons.",
+                    expected=len(header), actual=len(row),
+                )
+            if not header[-1] and len(row) == len(header) and row[-1].strip():
+                raise _csv_error("header", line, "A column with data has no name.")
+            if len(rows) >= settings.SUPPLEMENTARY_CSV_MAX_ROWS:
+                raise ValidationError({"file": [f"The file has more than {settings.SUPPLEMENTARY_CSV_MAX_ROWS} rows."]})
+            rows.append(dict(zip(header, row, strict=False)))
+            lines.append(line)
+    except csv.Error:
+        raise _csv_error("syntax", line, "Cannot read this CSV record. Check the quoting and field lengths.") from None
     if not rows:
         raise ValidationError({"file": ["The file has no rows."]})
-    return rows
+    return rows, lines
 
 
 class SupplementaryIngestView(FeatureGatedMixin, APIView):

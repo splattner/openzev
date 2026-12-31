@@ -15,6 +15,7 @@ import type {
   MeteringDashboardSummary,
   RawMeteringDailyRow,
   RawMeteringReading,
+  ReviewedImport,
   SavingsEstimate,
   SavingsOptions,
   SavingsParams,
@@ -43,16 +44,19 @@ export async function deleteImportLog(id: string): Promise<ImportDeletionResult>
 
 export async function bulkDeleteImportLogs(payload: {
   mode: 'all' | 'period'
+  reviewedImports: ReviewedImport[]
   dateFrom?: string
   dateTo?: string
   zevId?: string
 }): Promise<ImportDeletionResult> {
   const { data } = await api.post<ImportDeletionResult>('/metering/import-logs/bulk-delete/', {
-    mode: payload.mode,
+    // Legacy servers ignore reviewed_imports but refuse these modes before deleting.
+    mode: `reviewed_${payload.mode}`,
+    reviewed_imports: payload.reviewedImports,
     date_from: payload.dateFrom,
     date_to: payload.dateTo,
     zev_id: payload.zevId,
-  })
+  }, { timeout: 60_000, skipAuthReplay: true })
   return data
 }
 
@@ -106,9 +110,9 @@ function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteri
   if (payload.columnMap) {
     if (payload.columnMap.meter_id) formData.append('col_meter_id', payload.columnMap.meter_id)
     if (payload.columnMap.timestamp) formData.append('col_timestamp', payload.columnMap.timestamp)
-    if (payload.columnMap.energy_kwh) formData.append('col_energy_kwh', payload.columnMap.energy_kwh)
+    if (profile === 'standard' && payload.columnMap.energy_kwh) formData.append('col_energy_kwh', payload.columnMap.energy_kwh)
     if (payload.columnMap.direction) formData.append('col_direction', payload.columnMap.direction)
-    if (payload.columnMap.energy_start) formData.append('col_energy_start', payload.columnMap.energy_start)
+    if (profile === 'daily_15min' && payload.columnMap.energy_start) formData.append('col_energy_start', payload.columnMap.energy_start)
   }
   formData.append('has_header', String(payload.hasHeader ?? true))
   formData.append('delimiter', payload.delimiter ?? ',')
@@ -119,7 +123,7 @@ function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteri
   if (payload.intervalMinutes != null) {
     formData.append(profile === 'standard' ? 'standard_interval_minutes' : 'interval_minutes', String(payload.intervalMinutes))
   }
-  if (payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
+  if (profile === 'daily_15min' && payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
   return formData
 }
 

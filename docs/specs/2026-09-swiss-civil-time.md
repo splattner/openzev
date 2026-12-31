@@ -195,11 +195,11 @@ read the string's date part as a date.
 
 ### 5.2 Import-log bulk delete — `POST /api/v1/metering/import-logs/bulk-delete/`
 
-`mode=period` selects `created_at` in `period_window(date_from, date_to)` —
+`mode=reviewed_period` selects `created_at` in `period_window(date_from, date_to)` —
 Zurich days — instead of UTC days. The response field `timezone` and the audit
 metadata's `timezone` change from `"UTC"` to `str(business_tz())`
-(`"Europe/Zurich"`). Permission (`IsAdmin`) and all other behaviour are
-unchanged.
+(`"Europe/Zurich"`). The [import log contract](2026-03-metering-import-and-quality.md#57-import-logs)
+defines write access and the required `reviewed_imports` pairs for both modes.
 
 ### 5.3 `POST /api/v1/metering-points/{id}/delete-readings/`
 

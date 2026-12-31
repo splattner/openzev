@@ -1174,7 +1174,7 @@ export interface ZevEligibleSources {
 export interface SupplementaryIngestResult {
     accepted: number
     updated: number
-    rejected: Array<{ index: number; reason: string }>
+    rejected: Array<{ index: number; reason: string; line?: number }>
     dropped_outside_assignment: number
 }
 
@@ -2407,6 +2407,11 @@ export interface SdatDelivery {
     sender_role?: string
     receiver_id?: string
     receiver_role?: string
+}
+
+export interface ReviewedImport {
+    id: string
+    batch_id: string
 }
 
 export interface ImportDeletionResult {

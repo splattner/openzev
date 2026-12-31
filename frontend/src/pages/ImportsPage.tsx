@@ -20,7 +20,7 @@ import {
     type BatchFileOutcome,
 } from '../lib/api/metering'
 import { queryKeys } from '../lib/api/queryKeys'
-import { translateApiError } from '../lib/api/errors'
+import { isAccessLost, requestFailureMessage, translateApiError } from '../lib/api/errors'
 import { invalidateReadingQueries } from '../lib/api/invalidateReadingQueries'
 import { formatDateTime, useAppSettings } from '../lib/appSettings'
 import { businessDayStartMs, nextIsoDate } from '../lib/dates'
@@ -34,7 +34,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 import { allowNavigation } from '../components/useDraftGuard'
 import { useToast } from '../lib/toast'
-import type { ImportLog, ImportTimestampPosition, ImportTimestampTimezone } from '../types/api'
+import type { ImportLog, ImportTimestampPosition, ImportTimestampTimezone, ReviewedImport } from '../types/api'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { BulkDeleteModal } from '../features/imports/BulkDeleteModal'
 import { ImportHistoryTable } from '../features/imports/ImportHistoryTable'
@@ -120,7 +120,9 @@ export function ImportsContent() {
     const wizardGeneration = useRef(0)
     const cancelConfirmation = useEffectEvent(handleCancel)
 
-    const { data, isLoading, isError, isFetching, error: logsError, refetch: refetchLogs } = useQuery({ queryKey: queryKeys.metering.importLogs(), queryFn: fetchImportLogs })
+    const { data, isLoading, isError, isFetching, isPaused, error: logsError, refetch: refetchLogs } = useQuery({
+        queryKey: queryKeys.metering.importLogs(), queryFn: fetchImportLogs,
+    })
     const logsErrorDetail = (logsError as { response?: { data?: { error?: string; detail?: string } } } | null)?.response?.data
     const logsErrorMessage = logsErrorDetail?.error || logsErrorDetail?.detail || null
 
@@ -157,7 +159,8 @@ export function ImportsContent() {
     const [bulkDeleteMode, setBulkDeleteMode] = useState<'period' | 'all'>('period')
     const [bulkDeleteFrom, setBulkDeleteFrom] = useState('')
     const [bulkDeleteTo, setBulkDeleteTo] = useState('')
-    const [bulkDeleteArmed, setBulkDeleteArmed] = useState(false)
+    const [bulkReview, setBulkReview] = useState<{ scope: typeof scope; imports: ReviewedImport[] } | null>(null)
+    const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null)
 
     const canSubmitSdat = canWriteSelectedCommunity && !selectedZev?.disabled_at
     const scopedZevId = selectedZevId
@@ -234,12 +237,12 @@ export function ImportsContent() {
     const hasFileError = fileErrors.some((entry) => entry !== null)
 
     const parsedIntervalMinutes = formatProfile === 'standard' && !intervalMinutes ? undefined : parsePositiveInt(intervalMinutes)
-    const parsedValuesCount = parsePositiveInt(valuesCount)
+    const parsedValuesCount = formatProfile === 'daily_15min' ? parsePositiveInt(valuesCount) : undefined
     // Bounds mirror the backend coercion in csv_importer.py.
     const intervalMinutesError = parsedIntervalMinutes !== undefined && !intervalsFor(formatProfile).some(({ minutes }) => minutes === parsedIntervalMinutes)
         ? t('pages.imports.wizard.intervalMinutesInvalid')
         : null
-    const valuesCountError = parsedValuesCount === null || parsedValuesCount < 1 || parsedValuesCount > 1440
+    const valuesCountError = parsedValuesCount !== undefined && (parsedValuesCount === null || parsedValuesCount < 1 || parsedValuesCount > 1440)
         ? t('pages.imports.wizard.valuesCountInvalid')
         : null
     const delimiterError = !isValidDelimiter(delimiter)
@@ -409,10 +412,10 @@ export function ImportsContent() {
     })
 
     function describeDeletionError(error: unknown): string {
-        const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code
-        if (code === 'overwrite_import_protected') return t('pages.imports.delete.overwriteProtected')
-        if (code === 'quarantine_replace_protected') return t('pages.imports.delete.quarantineProtected')
-        return t('pages.imports.messages.deleteFailed')
+        const data = (error as { response?: { data?: { code?: string } } })?.response?.data
+        if (data?.code === 'overwrite_import_protected') return t('pages.imports.delete.overwriteProtected')
+        if (data?.code === 'quarantine_replace_protected') return t('pages.imports.delete.quarantineProtected')
+        return requestFailureMessage(error, t) ?? t('pages.imports.messages.deleteFailed')
     }
 
     function deletionSuccessMessage(result: { deleted_logs: number; deleted_readings: number; deleted_quarantined_readings?: number }): string {
@@ -444,24 +447,27 @@ export function ImportsContent() {
     })
 
     const bulkDeleteMutation = useMutation({
+        // A destructive confirmation must never queue for reconnect.
+        networkMode: 'always',
+        retry: false,
         mutationFn: (variables: Parameters<typeof bulkDeleteImportLogs>[0] & { scope: typeof scope }) => {
-            assertWritable(variables.scope, false)
+            assertWritable(variables.scope)
             return bulkDeleteImportLogs(variables)
         },
         onSuccess: (result, variables) => {
             invalidateReadingQueries(queryClient)
             if (!isCurrent(variables.scope)) return
-            setShowBulkDeleteModal(false)
-            setBulkDeleteMode('period')
-            setBulkDeleteFrom('')
-            setBulkDeleteTo('')
-            setBulkDeleteArmed(false)
+            closeBulkDeleteModal()
             closeProtocol()
             pushToast(deletionSuccessMessage(result), 'success')
         },
         onError: (error, variables) => {
+            const uncertain = mayHaveCommitted(error)
+            if (uncertain) invalidateReadingQueries(queryClient)
             if (!isCurrent(variables.scope)) return
-            pushToast(describeDeletionError(error), 'error')
+            setBulkReview(null)
+            setBulkDeleteError(describeDeletionError(error))
+            if (!uncertain) void refetchLogs()
         },
     })
 
@@ -670,7 +676,8 @@ export function ImportsContent() {
         setBulkDeleteMode('period')
         setBulkDeleteFrom('')
         setBulkDeleteTo('')
-        setBulkDeleteArmed(false)
+        setBulkReview(null)
+        setBulkDeleteError(null)
     }
 
     const resetWriteDialogs = useEffectEvent(() => {
@@ -938,13 +945,33 @@ export function ImportsContent() {
         })
     }, [bulkDeleteMode, bulkDeleteFrom, bulkDeleteTo, importLogs])
 
-    const bulkDeleteVisibleCount = bulkDeleteScopeLogs.length
+    const historyUnavailable = isError || isPaused
+    const bulkPending = bulkDeleteMutation.isPending && bulkReview?.scope === scope
+    const bulkBatches = useMemo(() => {
+        const batches = new Map<string, string>()
+        for (const { id, batch_id } of bulkDeleteScopeLogs) {
+            // Offset pagination can repeat a log when a new import arrives between pages.
+            if (!id || !batch_id || batches.has(id)) return null
+            batches.set(id, batch_id)
+        }
+        return batches
+    }, [bulkDeleteScopeLogs])
 
-    // A protected log in scope rejects the entire bulk operation
-    // server-side with zero deletions. Identify blockers up front (the
-    // loaded logs are the exact backend scope) and prevent a predictably
-    // rejected submission; the server stays authoritative. Both protection
-    // codes gate: billable replacements and held (quarantine) replacements.
+    // A background history refresh must never silently change an armed selection.
+    const reviewChanged = useMemo(() => {
+        if (!bulkReview) return false
+        return bulkReview.scope !== scope || !bulkBatches || bulkBatches.size !== bulkReview.imports.length ||
+            bulkReview.imports.some(({ id, batch_id }) => bulkBatches.get(id) !== batch_id)
+    }, [bulkReview, bulkBatches, scope])
+    useEffect(() => {
+        // Scope changes already close the dialog. Never carry a warning into another community.
+        if (reviewChanged && bulkReview?.scope === scope && !bulkPending) {
+            setBulkReview(null)
+            setBulkDeleteError(t('pages.imports.delete.selectionChanged'))
+        }
+    }, [reviewChanged, bulkReview, scope, bulkPending, t])
+
+    // A billable or held replacement blocks the entire reviewed selection.
     const bulkDeleteProtectedLogs = useMemo(
         () => bulkDeleteScopeLogs.filter((log) => !isImportLogDeletable(log)),
         [bulkDeleteScopeLogs],
@@ -958,27 +985,24 @@ export function ImportsContent() {
     )
 
     function submitBulkDelete() {
-        if (bulkDeleteMode === 'period') {
-            if (!bulkDeleteFrom || !bulkDeleteTo) {
-                pushToast(t('pages.imports.messages.deleteDatesRequired'), 'error')
-                return
-            }
-            if (bulkDeleteTo < bulkDeleteFrom) {
-                pushToast(t('pages.imports.messages.deleteDateOrder'), 'error')
-                return
-            }
+        if (bulkDeleteMode === 'period' && (!bulkDeleteFrom || !bulkDeleteTo)) {
+            pushToast(t('pages.imports.messages.deleteDatesRequired'), 'error')
+            return
         }
-
-        setBulkDeleteArmed(true)
+        if (!bulkBatches) {
+            setBulkDeleteError(t('pages.imports.delete.reviewRequired'))
+            void refetchLogs()
+            return
+        }
+        setBulkDeleteError(null)
+        setBulkReview({ scope, imports: Array.from(bulkBatches, ([id, batch_id]) => ({ id, batch_id })) })
     }
 
     function confirmBulkDelete() {
-        if (!canWriteSelectedCommunity || !selectedZevId) {
-            pushToast(t('common.error'), 'error')
-            return
-        }
+        if (!bulkReview || reviewChanged || bulkPending || historyUnavailable || isFetching || bulkDeleteProtectedLogs.length) return
         bulkDeleteMutation.mutate({
-            scope,
+            scope: bulkReview.scope,
+            reviewedImports: bulkReview.imports,
             mode: bulkDeleteMode,
             dateFrom: bulkDeleteMode === 'period' ? bulkDeleteFrom : undefined,
             dateTo: bulkDeleteMode === 'period' ? bulkDeleteTo : undefined,
@@ -988,7 +1012,7 @@ export function ImportsContent() {
 
     if (isLoading)
         return <PageSkeleton variant="table" />
-    if (isError)
+    if (isError && (!showBulkDeleteModal || !data || isAccessLost(logsError)))
         return (
             <div className="page-stack plain-feedback">
                 <Notice tone="error" onRetry={() => void refetchLogs()} isRetrying={isFetching}>
@@ -1087,7 +1111,7 @@ export function ImportsContent() {
                 filters={historyFilters}
                 onFiltersChange={setHistoryFilters}
                 onNewImport={canWriteSelectedCommunity ? () => setWizardOpen(true) : undefined}
-                onDeleteImports={canWriteSelectedCommunity ? () => setShowBulkDeleteModal(true) : undefined}
+                onDeleteImports={canWriteSelectedCommunity && selectedZevId && !scopeLoading ? () => setShowBulkDeleteModal(true) : undefined}
             />
 
             <BulkDeleteModal
@@ -1096,18 +1120,23 @@ export function ImportsContent() {
                 mode={bulkDeleteMode}
                 dateFrom={bulkDeleteFrom}
                 dateTo={bulkDeleteTo}
-                armed={bulkDeleteArmed}
-                visibleCount={bulkDeleteVisibleCount}
-                protectedCount={bulkDeleteProtectedLogs.length}
+                armed={!!bulkReview && (!reviewChanged || bulkPending)}
+                error={bulkDeleteError}
+                matchingLogs={bulkDeleteScopeLogs}
+                refreshing={isFetching}
+                refreshFailed={historyUnavailable}
+                onRetry={() => void refetchLogs()}
+                visibleCount={bulkPending && bulkReview ? bulkReview.imports.length : bulkDeleteScopeLogs.length}
+                protectedCount={bulkPending ? 0 : bulkDeleteProtectedLogs.length}
                 protectedExamples={bulkDeleteProtectedExamples}
-                pending={bulkDeleteMutation.isPending}
-                zevName={selectedZev?.name ?? null}
+                pending={bulkPending}
+                zevName={selectedZev?.name ?? selectedZevId}
                 onClose={closeBulkDeleteModal}
-                onModeChange={setBulkDeleteMode}
-                onDateFromChange={setBulkDeleteFrom}
-                onDateToChange={setBulkDeleteTo}
+                onModeChange={(value) => { setBulkDeleteError(null); setBulkDeleteMode(value) }}
+                onDateFromChange={(value) => { setBulkDeleteError(null); setBulkDeleteFrom(value) }}
+                onDateToChange={(value) => { setBulkDeleteError(null); setBulkDeleteTo(value) }}
                 onReview={submitBulkDelete}
-                onBack={() => setBulkDeleteArmed(false)}
+                onBack={() => setBulkReview(null)}
                 onConfirm={confirmBulkDelete}
             />
 

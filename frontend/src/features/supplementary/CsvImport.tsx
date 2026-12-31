@@ -94,7 +94,7 @@ export function CsvImport({ sourceId }: { sourceId: string }) {
                     {error.rejected.length > 0 && (
                         <ul role="list" className="response-list mt-05">
                             {error.rejected.slice(0, MAX_ERRORS_SHOWN).map((row) => (
-                                <li key={row.index}>{t('supplementary.csv.rowError', { row: row.index + 2, reason: row.reason })}</li>
+                                <li key={row.index}>{t('supplementary.csv.rowError', { row: row.line ?? row.index + 2, reason: row.reason })}</li>
                             ))}
                             {error.rejected.length > MAX_ERRORS_SHOWN && (
                                 <li>{t('supplementary.csv.moreErrors', { count: error.rejected.length - MAX_ERRORS_SHOWN })}</li>

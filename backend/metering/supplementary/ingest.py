@@ -23,7 +23,8 @@ from .stats import INTERVAL, personal_windows
 
 VALUE_FIELDS = ("consumption_kwh", "production_kwh", "import_kwh", "export_kwh")
 QUANTUM = Decimal("0.0001")
-MAX_VALUE = Decimal("100000000")  # the column holds 12 digits: 10**8 kWh in one quarter hour is nonsense anyway
+MAX_VALUE = Decimal("99999999.9999")  # DecimalField(max_digits=12, decimal_places=4)
+OVERFLOW_AT = MAX_VALUE + QUANTUM / 2
 BATCH_SIZE = 500
 
 
@@ -74,7 +75,8 @@ def _parse_value(raw, name: str) -> Decimal:
         raise ValueError(f"{name} is not a number")
     if value < 0:
         raise ValueError(f"{name} is negative")
-    if value > MAX_VALUE:
+    # Reject overflow before quantizing, including values that round up past the column limit.
+    if value >= OVERFLOW_AT:
         raise ValueError(f"{name} is too large")
     return value.quantize(QUANTUM, rounding=ROUND_HALF_UP)
 
@@ -122,6 +124,10 @@ def store_rows(source: SupplementarySource, valid: dict[datetime, dict]) -> tupl
     """Upsert ``valid`` readings and advance the source's coverage. Returns ``(accepted, updated)``."""
     if not valid:
         return 0, 0
+    # CSV, pushes and sync can share a source. Advance coverage from the last committed bounds.
+    source.refresh_from_db(
+        from_queryset=SupplementarySource.objects.select_for_update(), fields=["covers_from", "synced_through"],
+    )
     timestamps = sorted(valid)
     existing = set(
         SupplementaryReading.objects.filter(
@@ -151,10 +157,15 @@ def store_rows(source: SupplementarySource, valid: dict[datetime, dict]) -> tupl
     return len(timestamps), len(existing)
 
 
-def ingest(source: SupplementarySource, rows, *, dry_run: bool = False, now: datetime | None = None) -> IngestResult:
-    """Validate ``rows`` and, unless ``dry_run``, store the valid ones."""
+def ingest(
+    source: SupplementarySource, rows, *, dry_run: bool = False, all_or_nothing: bool = False,
+    now: datetime | None = None,
+) -> IngestResult:
+    """CSV requires the whole batch to pass. Push and sync keep individually valid rows."""
     valid, rejected, dropped = validate_rows(source, rows, now=now)
     result = IngestResult(rejected=rejected, dropped_outside_assignment=dropped)
+    if all_or_nothing and rejected:
+        return result
     if dry_run:
         result.accepted = len(valid)
         return result

@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
+from drf_spectacular.utils import OpenApiTypes, extend_schema_field
 from rest_framework import serializers
 from rest_framework.exceptions import APIException, PermissionDenied
 
@@ -486,8 +487,13 @@ class PurgeSerializer(serializers.Serializer):
         return attrs
 
 
+@extend_schema_field(OpenApiTypes.BINARY)
+class CsvUploadField(serializers.FileField):
+    """Request-only file contents. A URL would describe a response field."""
+
+
 class CsvUploadSerializer(serializers.Serializer):
-    file = serializers.FileField()
+    file = CsvUploadField()
 
 
 class IngestSerializer(serializers.Serializer):

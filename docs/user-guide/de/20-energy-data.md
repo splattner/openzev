@@ -202,9 +202,11 @@ timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh
 2026-07-01T10:00:00+02:00,0.42,1.31,0.05,0.94
 ```
 
-Semikolons und Dezimalkommas (wie in einem Schweizer Excel-Export) werden akzeptiert. Wählen Sie
-zuerst **Datei prüfen**: Damit sehen Sie die Probleme Zeile für Zeile, und es wird nichts
-importiert. Wählen Sie anschliessend **Importieren**. openZEV speichert die Messwerte nur, wenn
+Benennen Sie jede Spalte eindeutig und geben Sie in jeder Zeile alle fünf Werte an.
+Trennen Sie bei Dezimalkommas die Spalten mit Semikolons oder setzen Sie den Wert in einer
+kommagetrennten Datei in Anführungszeichen (`"0,25"`). Mit **Datei prüfen** sehen Sie, welche
+Zeilen Sie korrigieren müssen, ohne Daten zu importieren. Wählen Sie anschliessend
+**Importieren**. openZEV speichert die Messwerte nur, wenn
 **alle** Zeilen gültig sind.
 
 ## Live-Leistung senden (Push)

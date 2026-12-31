@@ -9,10 +9,12 @@ from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
+from drf_spectacular.generators import SchemaGenerator
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
 from metering.models import SupplementaryReading, SupplementarySource
+from metering.supplementary import ingest, views
 from metering.supplementary.authentication import SupplementaryPushThrottle
 from metering.supplementary.testing import (
     INGEST_URL,
@@ -248,13 +250,15 @@ def csv_upload(rows, header="timestamp,consumption_kwh,production_kwh,import_kwh
     return SimpleUploadedFile("energy.csv", "\n".join(lines).encode("utf-8"), content_type="text/csv")
 
 
-class CsvImportTests(IngestTestCase):
+class CsvTestCase(IngestTestCase):
     def url(self, dry_run=False):
         return f"{SOURCES_URL}{self.source.pk}/import-csv/" + ("?dry_run=true" if dry_run else "")
 
     def rows(self, count=4):
         return [(ts.isoformat(), "0.4", "1.2", "0.1", "0.9") for ts in quarter_hours(count)]
 
+
+class CsvImportTests(CsvTestCase):
     def test_a_valid_file_is_imported_and_audited(self):
         response = client_for(self.holder_user).post(self.url(), {"file": csv_upload(self.rows())}, format="multipart")
         self.assertEqual(response.status_code, 200, response.content)
@@ -282,17 +286,16 @@ class CsvImportTests(IngestTestCase):
     def test_one_bad_row_rejects_the_whole_file(self):
         rows = self.rows()
         rows[2] = (rows[2][0], "-1", "1", "1", "1")
+        rows.insert(1, ())
         response = client_for(self.holder_user).post(self.url(), {"file": csv_upload(rows)}, format="multipart")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["rejected"][0]["index"], 2)
+        self.assertEqual(response.json()["rejected"][0]["line"], 5)
         self.assertEqual(response.json()["accepted"], 0)
         self.assertEqual(SupplementaryReading.objects.count(), 0)
 
-    def test_missing_columns_empty_and_oversized_files(self):
+    def test_empty_and_oversized_files(self):
         client = client_for(self.holder_user)
-        missing = client.post(self.url(), {"file": csv_upload([("a", "b")], header="timestamp,consumption_kwh")}, format="multipart")
-        self.assertEqual(missing.status_code, 400)
-        self.assertIn("production_kwh", str(missing.json()))
         self.assertEqual(client.post(self.url(), {"file": csv_upload([])}, format="multipart").status_code, 400)
         with override_settings(SUPPLEMENTARY_CSV_MAX_ROWS=2):
             too_many = client.post(self.url(), {"file": csv_upload(self.rows(3))}, format="multipart")
@@ -316,3 +319,158 @@ class CsvImportTests(IngestTestCase):
         client_for(self.manager).patch(f"{SOURCES_URL}{self.source.pk}/", {"enabled": False}, format="json")
         response = client_for(self.holder_user).post(self.url(), {"file": csv_upload(self.rows())}, format="multipart")
         self.assertEqual(response.status_code, 403)
+
+
+class CsvIntegrityTests(CsvTestCase):
+    def test_quoted_commas_and_normalized_reordered_headers_keep_their_values(self):
+        header = " Production_KWH ,timestamp,consumption_kwh,export_kwh,import_kwh,comment"
+        rows = [('"0,10"', self.rows(1)[0][0], '"0,25"', "0.00", "0.05", '"first, second"')]
+        for dry_run in (True, False):
+            response = client_for(self.holder_user).post(
+                self.url(dry_run), {"file": csv_upload(rows, header)}, format="multipart",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["accepted"], 1)
+        reading = SupplementaryReading.objects.get()
+        self.assertEqual(
+            (reading.consumption_kwh, reading.production_kwh, reading.import_kwh, reading.export_kwh),
+            (Decimal("0.25"), Decimal("0.10"), Decimal("0.05"), Decimal("0.00")),
+        )
+
+    def test_quoted_multiline_heading_does_not_change_the_semicolon_separator(self):
+        header = 'timestamp;consumption_kwh;production_kwh;import_kwh;export_kwh;"Notes, A, B, C, D, E\ncontinued"'
+        stamp = self.rows(1)[0][0]
+        for dry_run in (True, False):
+            for suffix in (";0,00;note", ";0,00", ""):
+                content = f"{header}\r\n{stamp};0,25;0,10;0,05{suffix}"
+                response = client_for(self.holder_user).post(self.url(dry_run), {
+                    "file": SimpleUploadedFile("energy.csv", content.encode()),
+                }, format="multipart")
+                if suffix:
+                    self.assertEqual(response.status_code, 200, response.content)
+                else:
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json()["params"]["line"], "3")
+        self.assertEqual(SupplementaryReading.objects.get().consumption_kwh, Decimal("0.25"))
+
+    def test_malformed_records_cannot_overwrite_a_reading_or_store_a_valid_prefix(self):
+        client = client_for(self.holder_user)
+        first, last = self.rows(2)
+        seeded = client.post(self.url(), {"file": csv_upload([last])}, format="multipart")
+        self.assertEqual(seeded.status_code, 200)
+        for cells, reason in (
+            (("0,25", "0.10", "0.05", "0.00"), "width"),
+            (("0.25", "0.10", "0.05"), "width"),
+            (("0.25", "0.10", "0.05", "0.00", ""), "width"),
+            (('"0,25', "0.10", "0.05", "0.00"), "syntax"),
+        ):
+            for dry_run in (True, False):
+                with self.subTest(cells=cells, dry_run=dry_run):
+                    upload = csv_upload([first, ("   ",), (last[0], *cells)])
+                    response = client.post(self.url(dry_run), {"file": upload}, format="multipart")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json()["code"], f"supplementary_csv_{reason}")
+                    params = response.json()["params"]
+                    self.assertEqual(params["line"], "4")
+                    if reason == "width":
+                        self.assertEqual(params["expected"], "5")
+                        self.assertEqual(params["actual"], "4" if len(cells) == 3 else "6")
+                    self.assertEqual(SupplementaryReading.objects.get().consumption_kwh, Decimal("0.4"))
+        self.assertEqual(AuditEvent.objects.filter(action_type="supplementary_source.import_csv").count(), 1)
+
+    def test_ambiguous_headers_are_rejected_before_mapping(self):
+        base = "timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh"
+        both_separators = "comment;" + base.replace(",", ";")
+        for extra in ("timestamp", " CONSUMPTION_KWH ", ",comment", "comment,Comment", both_separators):
+            for dry_run in (True, False):
+                with self.subTest(extra=extra, dry_run=dry_run):
+                    upload = csv_upload(self.rows(), header=f"{base},{extra}")
+                    response = client_for(self.holder_user).post(self.url(dry_run), {"file": upload}, format="multipart")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json()["code"], "supplementary_csv_header")
+                    self.assertEqual(response.json()["params"]["line"], "1")
+        self.assertFalse(SupplementaryReading.objects.exists())
+
+    def test_only_empty_spreadsheet_spares_are_ignored(self):
+        header = "timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh,"
+        first, last = self.rows(2)
+        for dry_run in (True, False):
+            for value, status in (("", 200), ("unexpected", 400)):
+                upload = csv_upload([first, (*last, value)], header)
+                response = client_for(self.holder_user).post(self.url(dry_run), {"file": upload}, format="multipart")
+                self.assertEqual(response.status_code, status, response.content)
+                if status == 400:
+                    self.assertEqual(response.json()["code"], "supplementary_csv_header")
+                    self.assertEqual(response.json()["params"]["line"], "3")
+
+    def test_header_diagnostics_distinguish_bad_quotes_and_missing_columns(self):
+        for dry_run in (True, False):
+            for header, reason in (
+                ('timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh,"note', "syntax"),
+                ('"timestamp","consumption_kwh"', "header"),
+            ):
+                response = client_for(self.holder_user).post(
+                    self.url(dry_run), {"file": csv_upload(self.rows(), header)}, format="multipart",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["code"], f"supplementary_csv_{reason}")
+                self.assertEqual(response.json()["params"]["line"], "1")
+                if reason == "header":
+                    self.assertEqual(response.json()["params"]["columns"], "export_kwh, import_kwh, production_kwh")
+
+    def test_rounded_values_must_fit_the_storage_column_even_on_dry_run(self):
+        timestamp = self.rows(1)[0][0]
+        for dry_run in (True, False):
+            for value in ("99999999.99995", "100000000", "99999999.99994"):
+                upload = csv_upload([(timestamp, value, "0", "0", "0")])
+                response = client_for(self.holder_user).post(self.url(dry_run), {"file": upload}, format="multipart")
+                if value == "99999999.99994":
+                    self.assertEqual(response.status_code, 200, response.content)
+                else:
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json()["rejected"][0]["line"], 2)
+                    self.assertFalse(SupplementaryReading.objects.exists())
+        self.assertEqual(SupplementaryReading.objects.get().consumption_kwh, Decimal("99999999.9999"))
+
+    def test_a_source_disabled_during_parsing_cannot_receive_data(self):
+        parse = views.parse_csv
+
+        def disable(upload):
+            SupplementarySource.objects.filter(pk=self.source.pk).update(enabled=False)
+            return parse(upload)
+
+        with mock.patch.object(views, "parse_csv", side_effect=disable):
+            response = client_for(self.holder_user).post(self.url(), {"file": csv_upload(self.rows())}, format="multipart")
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(SupplementaryReading.objects.exists())
+
+    def test_a_stale_writer_cannot_shrink_csv_coverage(self):
+        rows = self.rows()
+        response = client_for(self.holder_user).post(self.url(), {"file": csv_upload(rows)}, format="multipart")
+        self.assertEqual(response.status_code, 200)
+        bounds = SupplementarySource.objects.values_list("covers_from", "synced_through").get(pk=self.source.pk)
+        ingest.ingest(self.source, [reading_payload(datetime.fromisoformat(rows[1][0]))])
+        self.assertEqual((self.source.covers_from, self.source.synced_through), bounds)
+
+    def test_csv_schema_requires_a_binary_file_and_documents_dry_run(self):
+        schema = SchemaGenerator().get_schema(public=True)
+        action = next(item["post"] for path, item in schema["paths"].items()
+                      if path.startswith(SOURCES_URL) and path.endswith("/import-csv/"))
+        self.assertTrue(action["requestBody"]["required"])
+        ref = action["requestBody"]["content"]["multipart/form-data"]["schema"]["$ref"]
+        body = schema["components"]["schemas"][ref.split("/")[-1]]
+        self.assertEqual(body["required"], ["file"])
+        self.assertEqual(body["properties"]["file"], {"type": "string", "format": "binary"})
+        dry_run = next(param for param in action["parameters"] if param["name"] == "dry_run")
+        self.assertEqual(dry_run["in"], "query")
+        self.assertIs(dry_run["schema"]["default"], False)
+
+    def test_audit_failure_rolls_back_csv_readings_and_coverage(self):
+        client = client_for(self.holder_user)
+        with mock.patch("metering.supplementary.views._audit", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesRegex(RuntimeError, "audit failed"):
+                client.post(self.url(), {"file": csv_upload(self.rows())}, format="multipart")
+        self.assertFalse(SupplementaryReading.objects.exists())
+        self.source.refresh_from_db()
+        self.assertIsNone(self.source.covers_from)
+        self.assertIsNone(self.source.synced_through)

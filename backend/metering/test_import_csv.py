@@ -219,6 +219,138 @@ class CsvImportTests(TestCase):
         self.assertNotIn("interval_warning", preview)
         self.assertEqual(upload["rows_imported"], 2)
 
+    def test_shifted_hourly_readings_cannot_increase_a_days_invoice(self):
+        from invoices.engine import generate_invoice
+        from tariffs.models import EnergyType
+        from testing.factories import flat_tariff
+
+        flat_tariff(self.zev, energy_type=EnergyType.GRID)
+        flat_tariff(self.zev, energy_type=EnergyType.LOCAL)
+        meter = self.metering_point.meter_id
+        day = date(2026, 2, 1)
+        original = [(meter, f"{day} {hour:02}:00", "in") for hour in range(24)]
+        shifted = [(meter, f"{day} {hour}:30", "in") for hour in (10, 11)]
+        _, uploaded = self._preview_and_upload_standard(original)
+        self.assertEqual(uploaded["rows_imported"], 24)
+        for options in ({}, {"overwrite_existing": True, "standard_interval_minutes": 60}):
+            with self.subTest(options=options):
+                preview, rejected = self._preview_and_upload_standard(shifted, **options)
+                self.assertNotIn("confirmation", preview)
+                self.assertEqual(preview["errors"][0]["code"], "standard_interval_collision")
+                self.assertEqual(preview["errors"][0]["day"], str(day))
+                self.assertEqual(rejected["rows_imported"], 0)
+                self.assertEqual(rejected["reading_changes"], [])
+        self.assertEqual(generate_invoice(self.participant, day, day, preview=True).total_grid_kwh, Decimal(24))
+
+    def test_daily_profile_cannot_cover_a_shifted_standard_hour_even_after_confirmation(self):
+        header = "meter_id,date," + ",".join(f"v{i}" for i in range(24))
+        data = (header + "\nCH-IMPORT-1,2026-02-01" + ",1" * 24 + "\n").encode()
+        options = dict(zev_id=self.zev_id, format_profile="daily_15min", col_timestamp="date",
+                       col_energy_start="2", values_count="24", interval_minutes="60")
+        preview = preview_csv(self.client, "daily.csv", data, **options)
+        self._preview_and_upload_standard([("CH-IMPORT-1", "2026-02-01 10:30", "in")], standard_interval_minutes=60)
+        stale = upload_csv(self.client, "daily.csv", data, confirmation=preview.data["confirmation"], **options)
+        self.assertEqual(stale.status_code, 409)
+        for overwrite in ("false", "true"):
+            result = preview_csv(self.client, "daily.csv", data, overwrite_existing=overwrite, **options)
+            self.assertNotIn("confirmation", result.data)
+            self.assertEqual(result.data["errors"][0]["code"], "standard_interval_collision")
+        self.assertEqual(MeterReading.objects.count(), 1)
+
+    def test_daily_quarters_must_replace_an_hour_before_filling_its_next_slot(self):
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 2, 1, tzinfo=ZURICH),
+            energy_kwh=2, resolution=ReadingResolution.HOURLY,
+        )
+        data = b"meter_id,date,v1,v2\nCH-IMPORT-1,2026-02-01,1,1\n"
+        options = dict(zev_id=self.zev_id, format_profile="daily_15min", col_timestamp="date",
+                       col_energy_start="2", values_count="2", interval_minutes="15")
+        preview = preview_csv(self.client, "daily.csv", data, **options)
+        self.assertEqual(preview.data["errors"][0]["code"], "standard_interval_collision")
+        result = upload_csv(self.client, "daily.csv", data, overwrite_existing="true", **options)
+        self.assertEqual(result.data["rows_overwritten"], 1)
+        self.assertEqual(MeterReading.objects.filter(resolution=ReadingResolution.FIFTEEN_MIN).count(), 2)
+
+    def test_daily_slots_respect_midnight_and_the_end_of_a_short_swiss_day(self):
+        data = b"meter_id,date,v1\nCH-IMPORT-1,2026-03-30,1\n"
+        options = dict(zev_id=self.zev_id, format_profile="daily_15min", col_timestamp="date",
+                       col_energy_start="2", values_count="1", interval_minutes="60")
+        reading = MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 3, 29, 23, 30, tzinfo=ZURICH),
+            energy_kwh=2, resolution=ReadingResolution.HOURLY,
+        )
+        result = preview_csv(self.client, "daily.csv", data, **options)
+        self.assertEqual(result.data["errors"][0]["code"], "standard_interval_collision")
+        reading.timestamp = datetime(2026, 3, 29, tzinfo=ZURICH)
+        reading.resolution = ReadingResolution.DAILY
+        reading.save()
+        self.assertEqual(upload_csv(self.client, "daily.csv", data, **options).data["rows_imported"], 1)
+
+    def test_standard_rechecks_shifted_neighbour_after_confirmation(self):
+        data = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-02-01 10:30,1\n"
+        options = dict(zev_id=self.zev_id, standard_interval_minutes=60)
+        preview = preview_csv(self.client, "shift.csv", data, **options)
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 2, 1, 11, tzinfo=ZURICH),
+            energy_kwh=2, resolution=ReadingResolution.HOURLY,
+        )
+        response = upload_csv(self.client, "shift.csv", data, confirmation=preview.data["confirmation"], **options)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal(2))
+        self.assertFalse(ImportLog.objects.exists())
+
+    def test_standard_overlap_across_swiss_midnight_in_either_order(self):
+        meter = self.metering_point.meter_id
+        before = (meter, "2026-03-29 23:30", "in")
+        after = (meter, "2026-03-30 00:00", "in")
+        for first, second in ((before, after), (after, before)):
+            MeterReading.objects.all().delete()
+            self._preview_and_upload_standard([first], standard_interval_minutes=60)
+            preview, _ = self._preview_and_upload_standard([second], standard_interval_minutes=60)
+            self.assertEqual(preview["errors"][0]["code"], "standard_interval_collision")
+            self.assertEqual(MeterReading.objects.count(), 1)
+
+    def test_standard_handles_adjacent_autumn_folds_and_opposite_directions(self):
+        self._use_bidirectional_meter()
+        meter = self.metering_point.meter_id
+        for ts, direction in (("02:00+02:00", "in"), ("02:00+01:00", "in"), ("02:30+02:00", "out")):
+            _, uploaded = self._preview_and_upload_standard(
+                [(meter, f"2026-10-25T{ts}", direction)], standard_interval_minutes=60,
+            )
+            self.assertEqual(uploaded["rows_imported"], 1)
+        preview, _ = self._preview_and_upload_standard(
+            [(meter, "2026-10-25T02:30+02:00", "in")], standard_interval_minutes=60,
+        )
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_collision")
+
+    def test_utc_daily_total_overlaps_only_the_start_of_the_next_swiss_day(self):
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 3, 29, tzinfo=timezone.utc),
+            energy_kwh=24, resolution=ReadingResolution.DAILY,
+        )
+        for hour, expected in ((1, 0), (2, 1)):
+            _, result = self._preview_and_upload_standard(
+                [("CH-IMPORT-1", f"2026-03-30 0{hour}:00", "in")], standard_interval_minutes=60,
+            )
+            self.assertEqual(result["rows_imported"], expected)
+
+    def test_standard_overlap_batches_sparse_days(self):
+        start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+        days = {start + timedelta(days=2 * i) for i in range(205)}
+        slots = {(self.metering_point, ReadingDirection.IN): days}
+        with CaptureQueriesContext(connection) as queries:
+            self.assertIsNone(csv_importer._standard_overlap(slots, ReadingResolution.HOURLY, allow_repair=False, existing={}))
+        scans = [query for query in queries if "metering_meterreading" in query["sql"].lower()]
+        self.assertEqual(len(scans), 3)
+
+    def test_signed_and_explicit_series_cannot_overlap_the_same_destination(self):
+        self._use_bidirectional_meter()
+        rows = [("CH-IMPORT-1", f"2026-01-15 {hour}:{minute}", direction)
+                for hour in (10, 11) for minute, direction in (("00", ""), ("30", "in"))]
+        preview, uploaded = self._preview_and_upload_standard(rows)
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_collision")
+        self.assertEqual(uploaded["rows_imported"], 0)
+
     def test_standard_rejects_an_unrepresentable_swiss_day(self):
         rows = [("CH-IMPORT-1", f"9999-12-31 {hour:02}:00", "in") for hour in (8, 9)]
         preview, upload = self._preview_and_upload_standard(rows, standard_interval_minutes=60)
@@ -318,7 +450,7 @@ class CsvImportTests(TestCase):
 
         with (
             mock.patch.object(csv_importer, "_CREATE_BATCH", 1),
-            mock.patch.object(csv_importer, "_prefetch_standard_existing", side_effect=lambda *args: {}),
+            mock.patch.object(csv_importer, "_standard_overlap", return_value=None),
         ):
             resp = upload_csv(self.client, "race.csv", csv_bytes, zev_id=self.zev_id)
 
@@ -481,10 +613,13 @@ class CsvImportTests(TestCase):
                 MeterReading.objects.create(metering_point=mp, timestamp=ts, energy_kwh=Decimal("1"))
         series = {(self.metering_point, "in"): timestamps[:2], (other, "in"): timestamps[2:]}
 
-        self.assertEqual(
-            set(csv_importer._prefetch_standard_existing(series)),
-            {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own},
-        )
+        existing = {}
+        with CaptureQueriesContext(connection) as queries:
+            error = csv_importer._standard_overlap(series, ReadingResolution.FIFTEEN_MIN, False, existing)
+        self.assertIsNone(error)
+        self.assertEqual(len(queries), 1)
+        self.assertEqual(set(existing), {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own})
+        self.assertEqual(existing[self.metering_point.pk, start, "in"], (Decimal(1), ReadingResolution.FIFTEEN_MIN, None))
 
     def _reading_inserts(self, *args, **fields):
         with CaptureQueriesContext(connection) as ctx:

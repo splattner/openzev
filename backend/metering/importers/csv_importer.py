@@ -14,6 +14,7 @@ import hashlib
 import io
 import re
 import zipfile
+from bisect import bisect_left
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -27,7 +28,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Q, Subquery
 
 from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
-from allocation.validity import civil_date, merge_intervals, period_window
+from allocation.validity import civil_date, merge_intervals, period_end_exclusive_dt, period_window
 from metering.importers import csv_confirmation, csv_units
 from metering.importers.csv_confirmation import PreviewChanged
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
@@ -1092,6 +1093,42 @@ def _reading_state(rows):
     }
 
 
+def _overlap_bounds(start, end):
+    """Include intervals that can spill into the first day, even from a different time zone."""
+    try:
+        fixed = start - max(READING_DURATIONS.values())
+        daily = start - timedelta(hours=25)  # longest Swiss day
+    except OverflowError:
+        return Q(timestamp__lt=end)
+    return Q(timestamp__gt=daily, timestamp__lt=end) & (Q(timestamp__gt=fixed) | Q(resolution=ReadingResolution.DAILY))
+
+
+def _duration(start, resolution):
+    if resolution != ReadingResolution.DAILY:
+        return READING_DURATIONS[resolution]
+    if start.astimezone(timezone.utc).time() == time.min:
+        return _NORMAL_DAY
+    return period_end_exclusive_dt(civil_date(start)) - start
+
+
+def _collision(mp, direction, ts):
+    return _interval_error(
+        "standard_interval_collision",
+        "Intervals overlap. Check start times and the time zone. Overwrite requires matching start times.",
+        mp.meter_id, direction, civil_date(ts),
+    )
+
+
+def _overlapping_start(starts, resolution, ts, stored):
+    """Compare a retained reading with its two neighbours in a sorted, non-overlapping series."""
+    pos = bisect_left(starts, ts)
+    if pos and ts - starts[pos - 1] < _duration(starts[pos - 1], resolution):
+        return starts[pos - 1]
+    if pos < len(starts) and starts[pos] - ts < _duration(ts, stored):
+        return starts[pos]
+    return None
+
+
 def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
     """Fetch existing daily readings in one query per contiguous file-day block.
 
@@ -1115,11 +1152,7 @@ def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
 
     existing = {}
     for start, end in merge_intervals(windows):
-        rows = MeterReading.objects.filter(
-            metering_point_id__in=list(mp_ids),
-            timestamp__gte=start,
-            timestamp__lt=end,
-        )
+        rows = MeterReading.objects.filter(_overlap_bounds(start, end), metering_point_id__in=mp_ids)
         existing.update(_reading_state(rows))
     return existing
 
@@ -1173,39 +1206,61 @@ def _standard_interval(streams, selected):
     return minutes if streams else None, None
 
 
-def _standard_overlap(slots, resolution, allow_repair):
-    """Only exact-key overwrites can repair a different interval on an affected Swiss day."""
+def _standard_overlap(slots, resolution, allow_repair, existing):
+    """Check half-open destination intervals, including across Swiss midnight."""
+    duration = READING_DURATIONS[resolution]
+    ordered = {}
+    affected_days = {}
     ranges = []
+
     for (mp, direction), timestamps in slots.items():
         try:
             days = {civil_date(ts) for ts in timestamps}
             windows = merge_intervals(period_window(day, day) for day in days)
+            for start, end in windows:
+                bounds = _overlap_bounds(start, end + duration)
+                ranges.append(Q(bounds, metering_point=mp, direction=direction))
         except OverflowError:
             return _interval_error(
                 "standard_interval_date", "A timestamp is outside the supported Swiss date range.", mp.meter_id, direction,
             )
-        for start, end in windows:
-            ranges.append(Q(metering_point=mp, direction=direction, timestamp__gte=start, timestamp__lt=end))
+        # Signed and explicit source streams may converge on the same destination.
+        starts = sorted(timestamps)
+        for a, b in pairwise(starts):
+            if b - a < duration:
+                return _collision(mp, direction, b)
+        ordered[mp, direction] = starts
+        affected_days[mp, direction] = days
 
     # Limit SQL parameters and expression depth even for many isolated dates.
     points = {mp.id: mp for mp, _ in slots}
     repair = None
     for batch in batched(ranges, 100):
-        rows = MeterReading.objects.filter(Q(*batch, _connector=Q.OR)).exclude(resolution=resolution)
-        for pk, direction, ts in rows.order_by("timestamp").values_list("metering_point_id", "direction", "timestamp").iterator():
+        rows = MeterReading.objects.filter(Q(*batch, _connector=Q.OR)).order_by("timestamp").values_list(
+            "metering_point_id", "direction", "timestamp", "resolution", "energy_kwh", "import_batch",
+        )
+        for pk, direction, ts, stored, energy, import_batch in rows.iterator():
             mp = points[pk]
-            if ts not in slots[mp, direction]:
-                return _interval_error(
-                    "standard_interval_unmatched",
-                    "Existing readings at another interval are missing from this file. Overwrite cannot remove them.",
-                    mp.meter_id, direction, civil_date(ts),
-                )
-            if not allow_repair and repair is None:
-                repair = _interval_error(
-                    "standard_interval_overlap",
-                    "To correct the stored interval, select the source interval and enable overwrite.",
-                    mp.meter_id, direction, civil_date(ts),
-                )
+            exact = ts in slots[mp, direction]
+            if stored != resolution and civil_date(ts) in affected_days[mp, direction]:
+                if not exact:
+                    return _interval_error(
+                        "standard_interval_unmatched",
+                        "Existing readings at another interval are missing from this file. Overwrite cannot remove them.",
+                        mp.meter_id, direction, civil_date(ts),
+                    )
+                if not allow_repair and repair is None:
+                    repair = _interval_error(
+                        "standard_interval_overlap",
+                        "To correct the stored interval, select the source interval and enable overwrite.",
+                        mp.meter_id, direction, civil_date(ts),
+                    )
+            if exact:
+                existing[pk, ts, direction] = energy, stored, import_batch
+                continue
+            overlap = _overlapping_start(ordered[mp, direction], resolution, ts, stored)
+            if overlap is not None:
+                return _collision(mp, direction, overlap)
     return repair
 
 
@@ -1231,6 +1286,7 @@ class StandardRows:
     slots: dict
     minutes: int | None
     error: dict | None
+    existing: dict
     suggested_position: str | None = None
 
 
@@ -1269,9 +1325,13 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
             if reading.timestamp is not None:
                 slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
 
+    existing = {}
     if minutes:
-        error = _standard_overlap(slots, INTERVAL_RESOLUTIONS[minutes], selected is not None and overwrite)
-    result = StandardRows(interpreted_rows, slots, None if error else minutes, error)
+        error = _standard_overlap(slots, INTERVAL_RESOLUTIONS[minutes], selected is not None and overwrite, existing)
+    if error:
+        # Rejected files still report duplicate counts even if the overlap scan stopped early.
+        existing = _prefetch_standard_existing(slots)
+    result = StandardRows(interpreted_rows, slots, None if error else minutes, error, existing)
     if preview and result.minutes:
         result.suggested_position = _suggested_position(streams, timedelta(minutes=minutes), reader)
     return result
@@ -1491,12 +1551,13 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
             errors.append(standard.error)
         elif resolved_minutes and options.standard_interval_minutes is None:
             interval_warning = _standard_interval_warning(standard.slots, INTERVAL_RESOLUTIONS[resolved_minutes])
-        known = _prefetch_standard_existing(standard.slots)
+        known = standard.existing
     # Day-level index for the existing_data flag: any reading that day with an
     # overlapping direction warns, even when no exact slot collides (e.g. an
     # hourly 06:00 reading vs a midnight daily slot).
     preexisting_by_mp_dir: dict = {}
-    if is_daily and max_rows:
+    daily_changes = {}
+    if is_daily:
         for mp_id, ts, direction in known:
             preexisting_by_mp_dir.setdefault((mp_id, direction), []).append(ts)
     units = csv_units.UnitSelection(default, overrides, headers, resolved_minutes, explicit_minutes)
@@ -1604,6 +1665,10 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                 if len(slots) * timedelta(minutes=interval_minutes) != window.end - window.start:
                     check_profile_width = True
             changes, duplicates = impact.add_row(mp, slots, unit, row_number, errors)
+            if is_daily:
+                for ts, direction, _ in changes:
+                    if (mp.id, direction) in preexisting_by_mp_dir:
+                        daily_changes.setdefault((mp, direction), set()).add(ts)
             if changes and commit:
                 plan.writes.append((mp, changes))
             if duplicates:
@@ -1631,6 +1696,19 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                 raw_energy = row[resolved_cols["energy_kwh"]]
                 item["energy"] = None if _is_missing(raw_energy) else str(raw_energy)
             preview_rows.append(item)
+
+    # Daily slots are aligned to each other, but a Standard upload can already occupy part of one.
+    # Only retained readings can conflict: the plan has replaced all changed exact starts.
+    for (mp, direction), changed in daily_changes.items():
+        starts = sorted(changed)
+        for ts in preexisting_by_mp_dir[mp.id, direction]:
+            if ts in changed:
+                continue
+            stored = known[mp.id, ts, direction][1]
+            overlap = _overlapping_start(starts, impact.resolution, ts, stored)
+            if overlap is not None:
+                add_error(errors, _collision(mp, direction, overlap))
+                break
 
     if not table.rows:
         add_error(errors, csv_units.refusal("unit_empty"))

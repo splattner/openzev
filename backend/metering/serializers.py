@@ -72,3 +72,41 @@ class ImportLogSerializer(ImportLogListSerializer):
     class Meta(ImportLogListSerializer.Meta):
         exclude = None
         fields = "__all__"
+
+
+class ImportUUIDField(serializers.UUIDField):
+    def to_internal_value(self, data):
+        # DRF also accepts JSON integers as UUIDs. The review contract uses strings.
+        if not isinstance(data, str):
+            self.fail("invalid", value=data)
+        return super().to_internal_value(data)
+
+
+class ReviewedImportSerializer(serializers.Serializer):
+    id = ImportUUIDField()
+    batch_id = ImportUUIDField()
+
+
+class BulkDeleteImportsSerializer(serializers.Serializer):
+    # Older servers ignore extra fields, but reject both of these modes before deleting.
+    mode = serializers.ChoiceField(choices=["reviewed_all", "reviewed_period"])
+    zev_id = ImportUUIDField(required=False, allow_null=True)
+    date_from = serializers.DateField(required=False, allow_null=True)
+    date_to = serializers.DateField(required=False, allow_null=True)
+    reviewed_imports = ReviewedImportSerializer(many=True)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            data = data.copy()
+            if data.get("zev_id") == "":
+                data.pop("zev_id")
+            if data.get("mode") == "reviewed_all":
+                data.pop("date_from", None)
+                data.pop("date_to", None)
+        return super().to_internal_value(data)
+
+    def validate_reviewed_imports(self, value):
+        reviewed = {entry["id"]: entry["batch_id"] for entry in value}
+        if len(reviewed) != len(value):
+            raise serializers.ValidationError("Each import may only appear once.")
+        return reviewed
