@@ -65,11 +65,14 @@ re-implement the engine from scratch.
 | `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference only for `fixed_share` |
 | `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` only |
 | `grid_price_cap_percent` | nullable decimal(5,2) | Highest local price in percent of the grid price, 0.01–100. Null for no cap, and always null outside `fixed_share` |
+| `price_chf_per_kw` | `Decimal(10,5)` (nullable) | Positive monthly grid rate only for `demand` |
+| `published_power` | JSON list, default `[]` | Original imported power entries, internal |
+| `demand_months` | JSON object, default `{}` | Month-start dates mapped to statement terms and allocation digest, internal. The API lists `confirmed_months` instead |
 | `fixed_price_chf` | `Decimal(10,2)` (nullable) | Unit price for fixed-fee modes; may be negative for credits |
 | `valid_from` | `DateField` | First day this tariff is active (inclusive) |
 | `valid_to` | `DateField` (nullable) | Last day this tariff is active (inclusive); `NULL` = open-ended |
 | `notes` | `TextField` | Free text |
-| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). Inert on the other seven billing modes |
+| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). All other modes ignore it. Demand requires the default |
 
 A tariff is **active on day `d`** iff `valid_from ≤ d` and (`valid_to IS NULL` or `valid_to ≥ d`).
 
@@ -94,8 +97,8 @@ example switching a shared fee from headcount to weight).  `new_version` and
 weight-split shared fee silently reverts to the model default `equal` on the
 new row, and every subsequent invoice under that version splits by headcount.
 
-**Prices are not on the tariff.**  For `energy` mode they live on
-`TariffPeriod`; for fixed-fee modes on `fixed_price_chf`; a
+**Version prices.** Energy prices live on
+`TariffPeriod`. Fixed fees use `fixed_price_chf` and connection demand uses `price_chf_per_kw`. A
 `percentage_of_energy` tariff has no own price at all.  Any operation that
 copies a version must therefore copy its price bands too, or the copy prices
 nothing.
@@ -623,7 +626,8 @@ Two consequences are worth knowing here, because they follow from the shape of
 
 - One published tariff carrying both a base fee and a per-kWh price becomes
   **two** tariffs, because `Tariff` has a single `billing_mode`, named
-  `"… (Grundpreis)"` and `"… (Arbeitspreis)"`.
+  `"… (Grundpreis)"` and `"… (Arbeitspreis)"`. An eligible `power` component adds
+  an optional `"… (Leistungspreis)"` proposal. It is never preselected.
 - Seasonal bands (`months[]`) are imported: bands are grouped by their month
   set and the band shape is decided per season. Groups whose months
   merely *overlap* are refused, because which one prices the shared months
@@ -665,6 +669,7 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
 | `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), then the optional zero floor and price cap | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
+| `demand` | One allocated share per confirmed month with external consumption | Share of the verified CHF amount (§4.6a) | `flat` |
 | `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
 | `yearly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf / 12` | `month` |
 | `per_metering_point_monthly_fee` | Sum of metering-point-months | `fixed_price_chf` | `month` |
@@ -702,14 +707,15 @@ produced by the engine:
 | `total_chf` | `subtotal_chf + vat_chf + rounding_chf` |
 | `credit_applied_chf` | Open credit notes of the participant set against the total after VAT (default 0), see §4.9. For positive totals, `amount_due_chf` is `max(total_chf − credit_applied_chf, 0) + due_rounding_chf`. Payouts keep `total_chf` |
 
-**InvoiceItem** (one per tariff and bucket, optionally split by band, plus one per charge):
+**InvoiceItem** (one per tariff and bucket, optionally split by band, plus one per charge and per monthly demand share):
 
 | Field | Description |
 |---|---|
-| `item_type` | `local_energy`, `grid_energy`, `feed_in`, `fee`, or `credit` |
+| `item_type` | `local_energy`, `grid_energy`, `feed_in`, `demand`, `fee`, or `credit` |
 | `tariff_category` | Tariff category or `other` for a one-off charge |
 | `description` | Tariff description (§7.2) or charge description with a marker for shared costs |
-| `quantity_kwh` | Accumulated kWh or months, or 1 for a charge |
+| `quantity_kwh` | Accumulated kWh or months, or 1 for a charge or demand share |
+| `demand_evidence` | Nullable private JSON snapshot of the monthly statement, distribution digest, VAT and participant grid kWh |
 | `unit` | `kWh`, `month` or `flat` |
 | `unit_price_chf` | Effective price per unit |
 | `total_chf` | Tariff line after group rounding (§5) or apportioned charge amount |
@@ -1097,7 +1103,7 @@ its fetched series price — including negative values, which pay the exporter
 
 ### 4.6 Fixed-fee tariffs
 
-Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share}`.
+Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share, demand}`.
 
 #### 4.6.1 Billable months and membership
 
@@ -1320,6 +1326,21 @@ that can disagree, with no rule for which wins.
 on the metering-point list, and the Django admin filter. #406 removed it from
 the energy pool for the same reason; this closes the equivalent gap in fee
 counting, leaving it with no behavioural consumer in the engine.
+
+### 4.6a Verified monthly connection demand
+
+Use [the monthly demand rules](2026-12-demand.md) for `grid_fees` with
+`billing_mode=demand`. This tariff has no energy type, bands, dynamic source
+or fixed amount. It requires non-overlapping whole Swiss months. Preflight,
+generation, readiness and approval check the same operator statement and
+external kWh distribution. Invoice pricing consumes a separate `ChargeAmount`
+with the allocated amount and any embedded VAT. It never enters a kWh base.
+Demand is independent of one-off `Charge` records.
+
+Batch generation holds the reading and tariff locks across participants
+only when a demand tariff overlaps the period. A savepoint isolates each
+participant’s failure. A worker interruption rolls back that batch,
+including its finished drafts. Other periods keep per-invoice commits.
 
 ### 4.7 Item accumulation
 
@@ -1780,6 +1801,7 @@ are left untouched.
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = feed_in` | `feed_in` |
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = grid` | `grid_energy` |
 | `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` and `energy_type = local` | `local_energy` |
+| `billing_mode = demand` | `demand`, grid fee with the stored month, peak, minimum, rate and fraction (§4.6a) |
 | Fixed-fee mode with `fixed_price_chf < 0` | `credit` |
 | Fixed-fee mode with `fixed_price_chf ≥ 0` | `fee` |
 | A `Charge` share (no tariff) | `fee`, `tariff_category = other`, `unit = flat` |
@@ -1800,6 +1822,7 @@ Descriptions are **localized** using the ZEV's `invoice_language` (de/fr/it/en).
 |---|---|
 | `energy` | `"{tariff.name}"`, or `"{tariff.name} – {band}"` when the line is band-itemised (§4.7a); a dynamic line appends a localized consumption-weighted effective-rate explanation |
 | `percentage_of_energy` | Band-itemised: `"{tariff.name} – {band} ({pct}%)"` using that band's own percentage. Not itemised, every non-zero band sharing one percentage (a 0 % band bills nothing and is ignored): `"{tariff.name} ({pct}%)"`, unchanged. Not itemised, non-zero bands differing: `"{tariff.name} (Ø {pct}%)"` using the blended `effective_percentage`, or just `"{tariff.name}"` when no blend is defined (zero or mixed-sign grid base). Each form with a percentage adds `" of CHF {base_rate}/kWh"` inside the parens when the base rate is known (see SPEC-2026-percentage-tariff-bands §5.2) |
+| `demand` | Tariff, month, source, 15-minute peak with local time and offset if known, minimum, billed kW × CHF/kW, inclusive tax if applicable and grid kWh fraction |
 | `monthly_fee` | `"{tariff.name} ({n} Monat/Monate)"` |
 | `yearly_fee` | `"{tariff.name} ({n} monatliche Rate(n) der Jahresgebühr)"` |
 | `per_metering_point_monthly_fee` | `"{tariff.name} ({n} Messpunkt-Monat(e))"` |
@@ -2344,7 +2367,7 @@ Tariff overview rows sort within categories by name, actual unit (`kWh`, `month`
 
 - [x] Timestamp-level allocation matches the formulas in §4.3
 - [x] Mid-period assignment transfers attribute every reading to the holder active at its timestamp (§4.1), and gap readings appear on no bill
-- [x] All nine billing modes produce correct quantities and totals per §4.4–4.6
+- [x] All ten billing modes produce correct quantities and totals per §4.4–4.6a
 - [x] Producer credits are symmetric with consumer charges for local energy
 - [x] Plain monthly and yearly fees count only months with at least one billed day of membership, without proration (§4.6.1)
 - [x] Shared fees divide by the participant count of each billed month, and charge only the months the participant was a member (§4.6.3)

@@ -276,6 +276,10 @@ def _build_contract_context(participant, document_id: str | None = None,
         "consumption_mps": consumption_mps,
         "production_mps": production_mps,
         "local_tariff_rows": local_tariff_rows,
+        "demand_tariffs": [
+            {"name": t.name, "rate": format(t.price_chf_per_kw.normalize(), "f")}
+            for t in zev.tariffs.filter(billing_mode=BillingMode.DEMAND) if is_active(t, as_of)
+        ],
         "tariff_rule": tariff_rule,
         "tariff_pct_line": tariff_pct_line,
         "tariff_reference_product": tariff_reference_product,

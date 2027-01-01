@@ -29,7 +29,7 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceItem
-        exclude = ["charge_revision", "is_local_sale"]
+        exclude = ["charge_revision", "is_local_sale", "demand_evidence"]
         read_only_fields = ["id"]
 
 

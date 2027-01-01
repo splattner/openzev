@@ -275,7 +275,8 @@ export function TariffForm({
             <label>
               <span>{t('pages.tariffs.form.category')}</span>
               <select {...form.register('category', { onChange: event => {
-                if (billingMode === 'fixed_share' && event.target.value !== 'energy') {
+                if ((billingMode === 'fixed_share' && event.target.value !== 'energy')
+                  || (billingMode === 'demand' && event.target.value !== 'grid_fees')) {
                   form.setValue('billing_mode', 'energy', { shouldDirty: true })
                 }
               } })}>
@@ -287,10 +288,15 @@ export function TariffForm({
             </label>
             <label className={billingMode === 'fixed_share' ? 'grid-span-full' : undefined}>
               <span>{t('pages.tariffs.form.billingMode')}</span>
-              <select {...form.register('billing_mode')}>
+              <select {...form.register('billing_mode', { onChange: event => {
+                if (event.target.value === 'demand' && validFrom && !form.getFieldState('valid_from').isDirty) {
+                  form.setValue('valid_from', validFrom.slice(0, 7) + '-01', { shouldDirty: true })
+                }
+              } })}>
                 <option value="energy">{t('pages.tariffs.billingModes.energy')}</option>
                 <option value="percentage_of_energy">{t('pages.tariffs.billingModes.percentage_of_energy')}</option>
                 {category === 'energy' && <option value="fixed_share">{t('pages.tariffs.billingModes.fixed_share')}</option>}
+                {category === 'grid_fees' && <option value="demand">{t('pages.tariffs.billingModes.demand')}</option>}
                 <option value="monthly_fee">{t('pages.tariffs.billingModes.monthly_fee')}</option>
                 <option value="yearly_fee">{t('pages.tariffs.billingModes.yearly_fee')}</option>
                 <option value="per_metering_point_monthly_fee">{t('pages.tariffs.billingModes.per_metering_point_monthly_fee')}</option>
@@ -391,7 +397,15 @@ export function TariffForm({
           </div>
         )}
 
-        {billingMode === 'fixed_share' ? (
+        {billingMode === 'demand' ? (
+          <label className="grid-span-full">
+            <span>{t('pages.tariffs.demand.rate')}</span>
+            <input type="number" step="0.00001" min="0.00001" required {...form.register('price_chf_per_kw')}
+              readOnly={initialTariff?.demand_rate_locked ?? Boolean(initialTariff?.source_component || initialTariff?.confirmed_months?.length)} />
+            <small>{t('pages.tariffs.demand.scope')}</small>
+            {fieldError('price_chf_per_kw')}
+          </label>
+        ) : billingMode === 'fixed_share' ? (
           <FixedShareFields
             share={{ ...form.register('producer_share_percent'), ...inlineValidation('producer_share_percent') }}
             addOns={form.register('include_feed_in_add_ons')}

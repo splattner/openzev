@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
-import type { InvoiceApprovalError } from '../../types/api'
+import { demandIssues, type InvoiceApprovalError } from '../../types/api'
 
 export function groupedReference(reference: string): string {
     if (reference.startsWith('RF')) return reference.replace(/(.{4})(?=.)/g, '$1 ')
@@ -9,6 +9,11 @@ export function groupedReference(reference: string): string {
 
 export function paymentErrorText(t: TFunction, error?: Partial<InvoiceApprovalError> | null): string | undefined {
     const key = 'pages.invoices.paymentError'
+    const demand = demandIssues.find(issue => issue === error?.code)
+    if (demand && error) {
+        return ['tariff_name' in error && error.tariff_name, 'month' in error && error.month,
+            t(`pages.tariffs.apiErrors.${demand}`)].filter(Boolean).join(' · ')
+    }
     switch (error?.code) {
         case 'bfe_market_billing_unavailable': return t('pages.invoices.messages.bfeMarketBillingUnavailable')
         case 'payment_address': {

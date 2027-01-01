@@ -9,6 +9,7 @@ https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml
 """
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -142,6 +143,8 @@ class Candidate:
     valid_to: date | None
     notes: str
     periods: list[ProposedPeriod] = field(default_factory=list)
+    price_chf_per_kw: Decimal | None = None
+    published_power: list = field(default_factory=list)
 
     # Provenance, shown in the preview so the user can tell two similarly
     # named customer groups apart.
@@ -193,6 +196,8 @@ class Candidate:
         candidate "free". It is never free: whatever the series prices, it is
         real money, checked only once it is fetched.
         """
+        if self.billing_mode == BillingMode.DEMAND:
+            return False
         if self.dynamic_url:
             return False
         if self.billing_mode == BillingMode.ENERGY:
@@ -203,7 +208,7 @@ class Candidate:
     def recommended(self) -> bool:
         """Pre-selected in the wizard: the operator's own default product,
         priced above zero, and representable."""
-        return self.standard_basegroup and self.is_importable and not self.is_free
+        return self.billing_mode != BillingMode.DEMAND and self.standard_basegroup and self.is_importable and not self.is_free
 
 
 @dataclass
@@ -673,7 +678,11 @@ def _dropped_component_warnings(prices: dict) -> list[str]:
     warnings = []
 
     def _has_money(entries) -> bool:
+        if entries and not isinstance(entries, list):
+            return True
         for entry in entries or []:
+            if not isinstance(entry, dict):
+                return True
             try:
                 if _decimal((entry or {}).get("price"), "price") > 0:
                     return True
@@ -681,14 +690,6 @@ def _dropped_component_warnings(prices: dict) -> list[str]:
                 return True  # unreadable is not the same as zero
         return False
 
-    if _has_money(prices.get("power")):
-        warnings.append(
-            UiNotice(
-                "A power/demand charge (CHF/kW) was published but is not imported: openZEV "
-                "does not bill demand, and no demand data is metered.",
-                "demand_omitted",
-            )
-        )
     if _has_money(prices.get("reactivePower")):
         warnings.append(
             UiNotice(
@@ -836,6 +837,58 @@ def _dynamic_candidate(prices: dict, header: dict, category: str) -> Candidate:
     )
 
 
+def _power_candidate(raw, header, form):
+    """Preserve the operator window. A constant price says nothing about peak eligibility."""
+    entries = raw if isinstance(raw, list) else [raw]
+    try:
+        prices = [_decimal(row.get("price"), "power") for row in entries if isinstance(row, dict)]
+    except ValueError:
+        prices = []
+    if len(prices) == len(entries) and not any(prices):
+        return None
+    row = entries[0] if len(entries) == 1 and isinstance(entries[0], dict) else {}
+
+    def full_mask(key, values):
+        mask = row.get(key)
+        # VSE TimeBasedPrice makes both masks optional and nullable.
+        if mask is None:
+            return True
+        return isinstance(mask, list) and (
+            not mask or len(mask) == len(values) and all(isinstance(v, str) for v in mask) and set(mask) == set(values)
+        )
+
+    end = header["end_date"]
+    supported = (
+        form in {"constant", "multilevel"} and header["tariff_type"] == "grid"
+        and isinstance(raw, list) and row.get("priceUnit") == "CHF/kW/M"
+        and len(prices) == 1 and 0 < prices[0] < 100000
+        and prices[0] == prices[0].quantize(Decimal(".00001"))
+        and header["start_date"].day == 1 and end.day == calendar.monthrange(end.year, end.month)[1]
+        and row.get("from") == "00:00" and row.get("to") in ("00:00", "23:59")
+        and full_mask("months", "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())
+        and full_mask("weekdays", "Mo Tu We Th Fr Sa Su".split())
+    )
+    warnings = []
+    name = _tariff_name(header["tariff_name"], "Leistungspreis", warnings)
+    if supported:
+        warnings.append(UiNotice(
+            "Confirm the operator's monthly quarter-hour maximum, minimum and bill before generation.",
+            "demand_pending",
+        ))
+    candidate = _candidate(
+        name=name, category=header["category"], header=header, warnings=warnings,
+        billing_mode=BillingMode.DEMAND, source_component=SourceComponent.POWER,
+        source_series_name=header["tariff_name"],
+        blocked_reason=None if supported else UiNotice(
+            "Only a single all-hours CHF/kW/M grid price for whole months with up to five decimals is supported.",
+            "demand_unsupported",
+        ),
+    )
+    candidate.price_chf_per_kw = prices[0] if supported else None
+    candidate.published_power = entries
+    return candidate
+
+
 def _candidates_for_entry(entry: dict, dso_name: str, dso_number: int | None) -> list[Candidate]:
     header = _read_header(entry, dso_name, dso_number)
     category = header["category"]
@@ -845,8 +898,13 @@ def _candidates_for_entry(entry: dict, dso_name: str, dso_number: int | None) ->
 
     candidates: list[Candidate] = []
 
-    if str(entry.get("tariffForm") or "").strip().casefold() == "dynamic":
-        return [_dynamic_candidate(prices, header, category)]
+    form = str(entry.get("tariffForm") or "").strip().casefold()
+    if prices.get("power") is not None and (power := _power_candidate(prices["power"], header, form)):
+        candidates.append(power)
+    if form == "dynamic":
+        dynamic = _dynamic_candidate(prices, header, category)
+        dynamic.warnings.extend(_dropped_component_warnings(prices))
+        return [dynamic, *candidates]
 
     if prices.get("base") is not None:
         candidates.append(

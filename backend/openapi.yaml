@@ -1336,6 +1336,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/TariffErrorResponse'
           description: ''
+  /api/v1/tariffs/tariffs/{id}/demand/:
+    post:
+      operationId: tariffs_tariffs_demand_create
+      description: Review or settle a single operator statement. Never accept a client
+        allocation.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff.
+        required: true
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemandRequestRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemandResult'
+          description: ''
+        '204':
+          description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
   /api/v1/tariffs/tariffs/series/:
     get:
       operationId: tariffs_tariffs_series_retrieve
@@ -1513,6 +1570,7 @@ components:
       - energy
       - percentage_of_energy
       - fixed_share
+      - demand
       - monthly_fee
       - yearly_fee
       - per_metering_point_monthly_fee
@@ -1524,6 +1582,7 @@ components:
         * `energy` - By energy
         * `percentage_of_energy` - Percentage of energy tariffs
         * `fixed_share` - Fixed producer share
+        * `demand` - Monthly connection demand
         * `monthly_fee` - Monthly fee
         * `yearly_fee` - Yearly fee
         * `per_metering_point_monthly_fee` - Per metering point monthly fee
@@ -1789,6 +1848,156 @@ components:
       - emailed
       - without_account
       - without_email
+    DemandConflict:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoice_number:
+          type: string
+        status:
+          type: string
+      required:
+      - id
+      - invoice_number
+      - status
+    DemandRequestRequest:
+      type: object
+      properties:
+        month:
+          type: string
+          format: date
+        operation:
+          $ref: '#/components/schemas/OperationEnum'
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 80
+        connection:
+          type: string
+          minLength: 1
+          maxLength: 200
+        minimum_kw:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,5})?$
+        peak_kw:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,5})?$
+        peak_at:
+          type: string
+          minLength: 1
+          maxLength: 40
+        intervals:
+          type: string
+          minLength: 1
+          maxLength: 750000
+        net_chf:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        digest:
+          type: string
+          minLength: 1
+          pattern: ^[a-f0-9]{64}$
+        previous_digest:
+          type: string
+          minLength: 1
+          pattern: ^[a-f0-9]{64}$
+        verified:
+          type: boolean
+      required:
+      - month
+      - operation
+    DemandResult:
+      type: object
+      properties:
+        previous_digest:
+          type: string
+        conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemandConflict'
+        digest:
+          type: string
+        confirmed:
+          type: boolean
+        month:
+          type: string
+          format: date
+        reference:
+          type: string
+        connection:
+          type: string
+        source:
+          type: string
+        peak_at:
+          type: string
+        substitutes:
+          type: integer
+        peak_kw:
+          type: string
+        minimum_kw:
+          type: string
+        billable_kw:
+          type: string
+        price_chf_per_kw:
+          type: string
+        net_chf:
+          type: string
+        total_chf:
+          type: string
+        vat_mode:
+          type: string
+        vat_rate:
+          type: string
+        grid_kwh:
+          type: string
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/DemandShare'
+      required:
+      - billable_kw
+      - confirmed
+      - connection
+      - digest
+      - grid_kwh
+      - minimum_kw
+      - month
+      - net_chf
+      - peak_at
+      - peak_kw
+      - price_chf_per_kw
+      - reference
+      - shares
+      - source
+      - substitutes
+      - total_chf
+      - vat_mode
+      - vat_rate
+    DemandShare:
+      type: object
+      properties:
+        participant:
+          type: string
+          format: uuid
+        name:
+          type: string
+        grid_kwh:
+          type: string
+        amount_chf:
+          type: string
+        embedded_vat:
+          type: string
+      required:
+      - amount_chf
+      - embedded_vat
+      - grid_kwh
+      - name
+      - participant
     DocumentKind:
       enum:
       - invoice
@@ -2278,6 +2487,18 @@ components:
       - updated
     NullEnum:
       type: 'null'
+    OperationEnum:
+      enum:
+      - inspect
+      - preview
+      - confirm
+      - clear
+      type: string
+      description: |-
+        * `inspect` - inspect
+        * `preview` - preview
+        * `confirm` - confirm
+        * `clear` - clear
     PaginatedDeliveredDocumentList:
       type: object
       required:
@@ -2459,6 +2680,12 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        price_chf_per_kw:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,5})?$
         producer_share_percent:
           type:
           - string
@@ -2571,10 +2798,12 @@ components:
         * `variable` - Above the variable price only
     SourceComponentEnum:
       enum:
+      - power
       - base
       - energy
       type: string
       description: |-
+        * `power` - Demand (Leistungspreis)
         * `base` - Base price (Grundpreis)
         * `energy` - Energy price (Arbeitspreis)
     SplitKeyEnum:
@@ -2619,6 +2848,14 @@ components:
           - $ref: '#/components/schemas/FixedShareSummary'
           - type: 'null'
           readOnly: true
+        confirmed_months:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        demand_rate_locked:
+          type: boolean
+          readOnly: true
         name:
           type: string
           maxLength: 200
@@ -2637,6 +2874,12 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        price_chf_per_kw:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,5})?$
         producer_share_percent:
           type:
           - string
@@ -2725,11 +2968,14 @@ components:
       - dynamic_price_summary
       - percentage_base_summary
       - fixed_share_summary
+      - confirmed_months
+      - demand_rate_locked
       - name
       - category
       - billing_mode
       - energy_type
       - fixed_price_chf
+      - price_chf_per_kw
       - producer_share_percent
       - include_feed_in_add_ons
       - local_zero_floor
@@ -2962,6 +3208,12 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        price_chf_per_kw:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,5})?$
         producer_share_percent:
           type:
           - string
@@ -3096,6 +3348,12 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        price_chf_per_kw:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,5})?$
         producer_share_percent:
           type:
           - string
@@ -3309,6 +3567,13 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        price_chf_per_kw:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,5})?$
+        published_power: {}
         valid_from:
           type: string
           format: date

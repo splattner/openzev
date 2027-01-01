@@ -136,7 +136,7 @@ def _invoice_amounts(invoice):
             if item.is_local_sale is None and "legacy" not in warnings:
                 warnings.append("legacy")
             key = "sales" if item.sold else "local"
-        elif kind == InvoiceItem.ItemType.GRID_ENERGY:
+        elif kind in (InvoiceItem.ItemType.GRID_ENERGY, InvoiceItem.ItemType.DEMAND):
             key = "grid"
         elif kind == InvoiceItem.ItemType.FEED_IN:
             key = "feed_in"

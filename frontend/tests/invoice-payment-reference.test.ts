@@ -6,6 +6,13 @@ const t = ((key: string, params?: Record<string, string>) => params
     ? [key, ...Object.values(params)].join(' ') : key) as TFunction
 
 describe('invoice payment references', () => {
+    it('keeps the month, rate name and actual cause on demand refusals', () => {
+        const data = { code: 'demand_regenerate', tariff_name: 'Grid', month: '2026-01-01' } as const
+        const message = invoiceErrorText(t, { isAxiosError: true, response: { data } }, 'fallback')
+        expect(message).toBe('Grid · 2026-01-01 · pages.tariffs.apiErrors.demand_regenerate')
+        expect(paymentErrorText(t, data)).toBe(message)
+    })
+
     it('explains a blocked BFE draft on single and batch approval', () => {
         const data = { code: 'bfe_market_billing_unavailable' } as const
         const message = invoiceErrorText(t, { isAxiosError: true, response: { data } }, 'fallback')

@@ -120,6 +120,7 @@ when the capability changes; do not treat them as baselines.
 | Tariff overview PDF | `2026-09-tariff-overview-pdf.md` |
 | Passwordless participant invoice access (QR + magic link) | `2026-09-participant-invoice-access.md` |
 | Participant onboarding link | `2026-09-participant-onboarding-link.md` |
+| Verified monthly connection demand | [Demand billing](2026-12-demand.md) |
 | Dynamic tariffs (price series, remote import) | `2026-09-dynamic-tariffs.md` |
 | BFE reference market price and minimum feed-in price | `2026-09-bfe-reference-market-price.md` |
 | Time-of-use bands for percentage-of-energy tariffs | `2026-09-percentage-tariff-bands.md` |

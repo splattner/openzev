@@ -1,4 +1,6 @@
 import type {
+  DemandInput,
+  DemandResult,
   ElcomAdvisory,
   DynamicPriceHistory,
   DynamicSourceFetchResult,
@@ -223,4 +225,9 @@ export async function previewVseTariffImport(payload: VseTariffImportPreviewInpu
 export async function applyVseTariffImport(payload: VseTariffImportApplyInput): Promise<VseTariffImportResult> {
   const { data } = await api.post<VseTariffImportResult>('/tariffs/imports/vse/apply/', payload)
   return data
+}
+
+export async function reviewDemand(id: string, input: DemandInput): Promise<DemandResult | null> {
+  const response = await api.post<DemandResult>(`/tariffs/tariffs/${id}/demand/`, input)
+  return response.status === 204 ? null : response.data
 }

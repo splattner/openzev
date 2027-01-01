@@ -31,7 +31,7 @@ from tariffs.dynamic.storage import PriceSeriesConflict
 from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
 from tariffs.dynamic.services import initialise_source_from_probe
 from tariffs.dynamic.vse_v1 import DynamicTariffResponseError
-from tariffs.models import Tariff, TariffPeriod
+from tariffs.models import BillingMode, Tariff, TariffPeriod, lock_tariff_writes
 from tariffs.series import SERIES_FIELDS, plan_new_version
 from tariffs.tasks import fetch_dynamic_prices
 
@@ -119,6 +119,8 @@ def _resolve_series(candidate: Candidate, tariffs: list[Tariff]) -> tuple[list[T
 def _series_candidates(zev_id, candidates: list[Candidate]):
     """Every tariff that could be a version of one of these candidates."""
     lookup = Q(name__in={candidate.name for candidate in candidates})
+    if any(c.billing_mode == BillingMode.DEMAND for c in candidates):
+        lookup |= Q(billing_mode=BillingMode.DEMAND)
     sourced = [c for c in candidates if c.source_component and c.source_series_name]
     if sourced:
         lookup |= Q(
@@ -266,14 +268,34 @@ def _plan_one(
     )
 
 
+def _plan_against_zev(candidate, tariffs, *, billing_mode_was_chosen=False):
+    versions, name = _resolve_series(candidate, tariffs)
+    planned = _plan_one(candidate, versions, series_name=name, billing_mode_was_chosen=billing_mode_was_chosen)
+    if candidate.billing_mode == BillingMode.DEMAND and planned.is_applicable:
+        for tariff in tariffs:
+            if tariff.billing_mode != BillingMode.DEMAND:
+                continue
+            if tariff.name == name:
+                if not planned.closes_predecessor_on or tariff.valid_from >= candidate.valid_from:
+                    continue
+                if not any(key >= candidate.valid_from.isoformat() for key in tariff.demand_months):
+                    continue
+            elif tariff.valid_from > (planned.effective_valid_to or date.max) or (
+                tariff.valid_to and tariff.valid_to < candidate.valid_from
+            ):
+                continue
+            return PlannedCandidate(
+                candidate, CandidateStatus.CONFLICT,
+                UiNotice("Another demand rate or confirmation covers these dates.", "demand_overlap"),
+                series_name=name,
+            )
+    return planned
+
+
 def plan_import(zev_id, document: ParsedDocument) -> list[PlannedCandidate]:
     """Status every candidate against the tariffs this ZEV already has."""
     tariffs = _series_candidates(zev_id, document.candidates)
-    planned = []
-    for candidate in document.candidates:
-        versions, series_name = _resolve_series(candidate, tariffs)
-        planned.append(_plan_one(candidate, versions, series_name=series_name))
-    return planned
+    return [_plan_against_zev(candidate, tariffs) for candidate in document.candidates]
 
 
 def _notes_with_provenance(candidate: Candidate, source_url: str, imported_on: date) -> str:
@@ -415,7 +437,7 @@ def _create(
         )
         if predecessor is not None:
             predecessor.valid_to = planned.closes_predecessor_on
-            predecessor.save()
+            predecessor.save(update_fields=["valid_to", "updated_at"])
 
     tariff = Tariff(
         zev=zev,
@@ -424,6 +446,8 @@ def _create(
         billing_mode=candidate.billing_mode,
         energy_type=candidate.energy_type,
         fixed_price_chf=candidate.fixed_price_chf,
+        price_chf_per_kw=candidate.price_chf_per_kw,
+        published_power=candidate.published_power,
         valid_from=candidate.valid_from,
         valid_to=planned.effective_valid_to,
         notes=_notes_with_provenance(candidate, source_url, imported_on),
@@ -482,6 +506,11 @@ def apply_import(*, zev, document: ParsedDocument, selections: list[Selection], 
 
     by_key = {candidate.key: candidate for candidate in document.candidates}
 
+    chosen = {selection.key for selection in selections}
+    demands = [
+        c for key, c in by_key.items()
+        if key in chosen and c.billing_mode == BillingMode.DEMAND and c.is_importable
+    ]
     for selection in selections:
         if selection.key not in by_key:
             report.errors.append({
@@ -492,6 +521,8 @@ def apply_import(*, zev, document: ParsedDocument, selections: list[Selection], 
 
         try:
             candidate = _with_chosen_billing_mode(by_key[selection.key], selection.billing_mode)
+            if candidate.billing_mode == BillingMode.DEMAND and selection.dynamic_tariff_name is not None:
+                raise ValueError(UiNotice("Demand cannot use a dynamic product.", "demand_unsupported"))
         except ValueError as exc:
             report.errors.append({"name": by_key[selection.key].name, "error": _error_notice(exc)})
             continue
@@ -501,11 +532,16 @@ def apply_import(*, zev, document: ParsedDocument, selections: list[Selection], 
         # old, another session may have added a version since, and each
         # candidate this loop writes changes the timeline the next one plans
         # against.
-        versions, series_name = _resolve_series(
-            candidate, _series_candidates(zev.id, [candidate])
-        )
-        planned = _plan_one(
-            candidate, versions, series_name=series_name,
+        if candidate.billing_mode == BillingMode.DEMAND and any(
+            c.key != candidate.key and c.valid_from <= (candidate.valid_to or date.max)
+            and candidate.valid_from <= (c.valid_to or date.max) for c in demands
+        ):
+            report.errors.append({
+                "name": candidate.name, "error": UiNotice("Select just one demand rate per month.", "demand_overlap"),
+            })
+            continue
+        planned = _plan_against_zev(
+            candidate, _series_candidates(zev.id, [candidate]),
             billing_mode_was_chosen=selection.billing_mode is not None,
         )
         if not planned.is_applicable:
@@ -523,6 +559,12 @@ def apply_import(*, zev, document: ParsedDocument, selections: list[Selection], 
 
         try:
             with transaction.atomic():
+                if candidate.billing_mode == BillingMode.DEMAND:
+                    lock_tariff_writes(zev.id)
+                    planned = _plan_against_zev(candidate, _series_candidates(zev.id, [candidate]))
+                    if not planned.is_applicable:
+                        report.skipped.append({"name": candidate.name, "reason": planned.detail})
+                        continue
                 dynamic_source = None
                 dynamic_source_created = False
                 dynamic_source_warnings: list[str] = []

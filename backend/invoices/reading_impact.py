@@ -57,6 +57,16 @@ def affected_participant_days(*, zev, slots: list[tuple]) -> dict[date, set]:
         if holder_id is not None:
             day_targets.add(holder_id)
         day_targets.update(active_by_day.get(day, set()))
+    # Demand is apportioned over the entire month, including earlier leavers.
+    months = {day.replace(day=1).isoformat() for day in days}
+    lines = Invoice.objects.filter(
+        zev=zev, items__item_type="demand", items__demand_evidence__month__in=months,
+    ).exclude(status=InvoiceStatus.CANCELLED).values_list("participant_id", "items__demand_evidence")
+    recipients = {}
+    for pid, evidence in lines:
+        recipients.setdefault(evidence["month"], set()).add(pid)
+    for day, holders in targets.items():
+        holders.update(recipients.get(day.replace(day=1).isoformat(), ()))
     return targets
 
 

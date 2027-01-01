@@ -39,7 +39,9 @@ series refuses to bill rather than silently billing zero.
 
 ### Out of scope
 
-- Demand (`CHF_kW_*`) and reactive-energy (`CHF_kVarh`) charges — #529.
+- Demand (`CHF_kW_*`) and reactive-energy (`CHF_kVarh`) charges in fetched
+  series. The [verified monthly demand workflow](2026-12-demand.md) uses
+  a separate static rate and operator statement.
 - Per-customer authenticated endpoints (v2's `/customerTariffs`, OIDC, EMS link).
 - Forecasting or optimisation against future prices.
 

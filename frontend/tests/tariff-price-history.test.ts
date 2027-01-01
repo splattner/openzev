@@ -382,3 +382,12 @@ describe('buildPriceHistory — percentage of energy', () => {
     expect(history.points[0].values['band-2']).toBe(0.19)
   })
 })
+
+it('keeps five-place monthly demand rates out of the fixed-amount series', () => {
+  const row = version('2026-01-01', null, {
+    billing_mode: 'demand', category: 'grid_fees', price_chf_per_kw: '7.01234', fixed_price_chf: null,
+  })
+  const history = buildPriceHistory(series([row], { billing_mode: 'demand', category: 'grid_fees' }), [], TODAY)
+  expect(history.unit).toBe('chf_per_kw_month')
+  expect(history.points[0].values.amount).toBe(7.01234)
+})

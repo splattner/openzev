@@ -103,7 +103,8 @@ class BoundaryTransferTests(TestCase):
             meter=meter, timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc), import_kwh=4, export_kwh=0,
             batch_id=self.batch, filename="grid.csv", quality="W",
         )
-        summary = import_archive(io.BytesIO(export_and_clear(source)), owner=self.owner)
+        raw = as_format_version(export_and_clear(source), 20)
+        summary = import_archive(io.BytesIO(raw), owner=self.owner)
         restored = Zev.objects.get(pk=summary["zev_id"])
         self.assertEqual(restored.boundary_meters.get().readings.get().batch_id, self.batch)
         self.assertEqual(restored.bank_transactions.get().payments.get().source, Payment.Source.BANK_FILE)

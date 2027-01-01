@@ -11,6 +11,7 @@ export type RateLine = { applies: string, price: string, unit: string, approxima
 export type RateLineTranslate = Translate
 
 export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, version: Pick<TariffVersion, 'dynamic_source' | 'periods'>): 'kWh' | 'month' | 'year' | undefined {
+    if (series.billing_mode === 'demand') return undefined
     if (version.dynamic_source || series.billing_mode === 'fixed_share') return 'kWh'
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         return version.periods.length ? 'kWh' : undefined
@@ -171,6 +172,13 @@ export function buildRateLines(
     formatDate: (isoDate: string) => string,
 ): RateLine[] {
     const perKwh = t('pages.tariffs.rateCard.perKwh')
+    if (series.billing_mode === 'demand') {
+        return [{
+            applies: t('pages.tariffs.billingModes.demand'),
+            price: formatChfAmount(Number(version.price_chf_per_kw), { maxDecimals: 5 }),
+            unit: '/kW/M',
+        }]
+    }
     if (series.billing_mode === 'fixed_share') {
         const summary = version.fixed_share_summary
         const price = summary?.price_chf_per_kwh
@@ -278,7 +286,7 @@ export function nextChange(current: RateLine[], planned: RateLine[]): NextChange
 
 type RatePeriod = Pick<TariffPeriod, 'price_chf_per_kwh'> & Partial<Pick<TariffPeriod, 'percentage'>>
 type TariffRateInput = Pick<TariffVersion, 'fixed_price_chf'>
-    & Partial<Pick<TariffVersion, 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary' | 'fixed_share_summary'>>
+    & Partial<Pick<TariffVersion, 'price_chf_per_kw' | 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary' | 'fixed_share_summary'>>
     & { periods: readonly RatePeriod[] }
 
 /** A multi-band row sorts by its lowest CHF rate; unknown prices stay last. */
@@ -292,7 +300,7 @@ export function lowestTariffRate(tariff: TariffRateInput): number | null {
         return average == null ? null : Number(average)
     }
     const base = tariff.percentage_base_summary?.price_chf_per_kwh
-    const values = [tariff.fixed_price_chf, ...tariff.periods.map(period => period.percentage != null
+    const values = [tariff.price_chf_per_kw, tariff.fixed_price_chf, ...tariff.periods.map(period => period.percentage != null
         ? base != null ? Number(base) * Number(period.percentage) / 100 : null
         : period.price_chf_per_kwh)]
         .filter(value => value != null).map(Number).filter(Number.isFinite)

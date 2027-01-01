@@ -41,6 +41,8 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
                 }
                 const tariff = step.detail_data?.missing_feed_in_bands
                 if (tariff) problems.push(d('missingFeedInBands', { tariff }))
+                const demand = step.detail_data?.demand
+                if (demand?.month) problems.push([demand.tariff_name, demand.month].filter(Boolean).join(' · '))
                 const issues = step.detail_data?.price_issues ?? []
                 problems.push(...issues.map(issue => d(`priceIssues.${issue}`)))
                 if (step.total == null || (!issues.length && problems.length)) {
@@ -52,6 +54,7 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
             return null
         case 'generated':
             if (step.status !== 'todo') return null
+            if (step.detail_data?.demand_regenerate) return d('priceIssues.demand_regenerate')
             if (step.total == null) return t('pages.overview.cards.missingInvoices')
             return d('generatedTodo', {
                 missing: step.detail_data?.missing ?? Math.max(0, step.total - step.count),

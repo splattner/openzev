@@ -97,6 +97,7 @@ def market_approval_blocked(invoice: Invoice) -> bool:
 
 def _lock_and_transition(
     invoice, *, allowed_from, to_status, invalid_message, extra_fields=None, guard=None, on_transition=None,
+    demand_cache=None,
 ):
     """Validate and apply a status transition against the row's committed
     state, then mirror the result onto the caller's ``invoice`` instance.
@@ -121,7 +122,13 @@ def _lock_and_transition(
     with transaction.atomic():
         rows = Invoice.objects.select_for_update(of=("self",))
         if to_status == InvoiceStatus.APPROVED:
-            rows = rows.select_related("zev", "participant__party").annotate(has_market_evidence=market_evidence())
+            from .demand import lock_demand_inputs, with_demand_check
+
+            if demand_cache is None:
+                lock_demand_inputs(invoice.zev_id)
+            rows = with_demand_check(rows.select_related("zev", "participant__party")).annotate(
+                has_market_evidence=market_evidence(),
+            )
         locked = rows.get(pk=invoice.pk)
         allowed = {allowed_from} if isinstance(allowed_from, str) else set(allowed_from)
         if locked.status not in allowed:
@@ -129,6 +136,7 @@ def _lock_and_transition(
             raise InvoiceWorkflowError(invalid_message(locked.status))
         refusal = guard(locked) if guard else None
         if refusal:
+            invoice.status = locked.status
             raise InvoiceWorkflowError(refusal)
 
         if callable(extra_fields):
@@ -153,18 +161,26 @@ def _lock_and_transition(
     return {"status": before_status}
 
 
-def approve_invoice(invoice: Invoice) -> dict:
+def approve_invoice(invoice: Invoice, *, demand_cache=None) -> dict:
     """Transition draft → approved. Returns the ``before`` diff dict.
 
     Freeze a fresh party copy, set the invoice and due dates and clear the PDF reference
     in one transaction.
     """
+    from .demand import DemandError, validate_draft
     from .document_parties import build_copy
     from .pdf import delete_stored_pdf, validate_issued_payment
 
     def approval_fields(locked):
         if market_approval_blocked(locked):
             raise InvoiceApprovalError(protocol.BFE_BILLING_MESSAGE, protocol.BFE_BILLING_CODE)
+        if locked.needs_demand_check:
+            try:
+                validate_draft(locked, demand_cache)
+            except DemandError as exc:
+                raise InvoiceApprovalError(
+                    "Review the monthly demand allocation before approval.", exc.code, **exc.details(),
+                ) from exc
         fields = build_copy(locked)
         validate_issued_payment(locked, **fields)
         if locked.pdf_file:
@@ -187,6 +203,7 @@ def approve_invoice(invoice: Invoice) -> dict:
         to_status=InvoiceStatus.APPROVED,
         invalid_message=lambda _current: "Only draft invoices can be approved.",
         extra_fields=approval_fields,
+        demand_cache=demand_cache,
     )
 
 
@@ -422,18 +439,25 @@ def cancel_invoice(invoice: Invoice) -> dict:
         release_credit_applications(locked.pk)
         resolve_on_cancel(invoice=locked)
 
+    def refusal(locked):
+        if Payment.objects.filter(invoice_id=locked.pk).exists():
+            return "Invoices with recorded payments cannot be cancelled. Correct the invoice instead."
+        if locked.status == InvoiceStatus.PAID and (
+            locked.total_chf != 0 or not locked.items.filter(item_type="demand").exists()
+            or locked.participant.anonymized_at or _uses_credit(locked) or locked.credits.exists()
+        ):
+            return "Paid invoices cannot be cancelled. Correct the invoice instead."
+        return None
+
     return _lock_and_transition(
         invoice,
-        allowed_from={InvoiceStatus.DRAFT, InvoiceStatus.APPROVED, InvoiceStatus.SENT},
+        allowed_from={InvoiceStatus.DRAFT, InvoiceStatus.APPROVED, InvoiceStatus.SENT, InvoiceStatus.PAID},
         to_status=InvoiceStatus.CANCELLED,
         invalid_message=lambda current: (
             "Invoice is already cancelled." if current == InvoiceStatus.CANCELLED
             else "Paid invoices cannot be cancelled. Correct the invoice instead."
         ),
-        guard=lambda locked: (
-            "Invoices with recorded payments cannot be cancelled. Correct the invoice instead."
-            if Payment.objects.filter(invoice_id=locked.pk).exists() else None
-        ),
+        guard=refusal,
         on_transition=release_and_resolve,
     )
 

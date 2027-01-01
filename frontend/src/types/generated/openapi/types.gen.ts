@@ -69,6 +69,7 @@ export type ApiError = {
  * * `energy` - By energy
  * * `percentage_of_energy` - Percentage of energy tariffs
  * * `fixed_share` - Fixed producer share
+ * * `demand` - Monthly connection demand
  * * `monthly_fee` - Monthly fee
  * * `yearly_fee` - Yearly fee
  * * `per_metering_point_monthly_fee` - Per metering point monthly fee
@@ -76,7 +77,7 @@ export type ApiError = {
  * * `shared_monthly_fee` - Shared monthly fee (split across participants)
  * * `shared_yearly_fee` - Shared yearly fee (split across participants)
  */
-export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'fixed_share' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
+export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'fixed_share' | 'demand' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
 
 export type BlankEnum = '';
 
@@ -163,6 +164,58 @@ export type DeliveryResult = {
      */
     email_queue_skipped: Array<string>;
     documents: Array<DeliveredDocument>;
+};
+
+export type DemandConflict = {
+    id: string;
+    invoice_number: string;
+    status: string;
+};
+
+export type DemandRequestRequest = {
+    month: string;
+    operation: OperationEnum;
+    reference?: string;
+    connection?: string;
+    minimum_kw?: string;
+    peak_kw?: string;
+    peak_at?: string;
+    intervals?: string;
+    net_chf?: string;
+    digest?: string;
+    previous_digest?: string;
+    verified?: boolean;
+};
+
+export type DemandResult = {
+    previous_digest?: string;
+    conflicts?: Array<DemandConflict>;
+    digest: string;
+    confirmed: boolean;
+    month: string;
+    reference: string;
+    connection: string;
+    source: string;
+    peak_at: string;
+    substitutes: number;
+    peak_kw: string;
+    minimum_kw: string;
+    billable_kw: string;
+    price_chf_per_kw: string;
+    net_chf: string;
+    total_chf: string;
+    vat_mode: string;
+    vat_rate: string;
+    grid_kwh: string;
+    shares: Array<DemandShare>;
+};
+
+export type DemandShare = {
+    participant: string;
+    name: string;
+    grid_kwh: string;
+    amount_chf: string;
+    embedded_vat: string;
 };
 
 /**
@@ -410,6 +463,14 @@ export type NotificationsReadAll = {
 
 export type NullEnum = null;
 
+/**
+ * * `inspect` - inspect
+ * * `preview` - preview
+ * * `confirm` - confirm
+ * * `clear` - clear
+ */
+export type OperationEnum = 'inspect' | 'preview' | 'confirm' | 'clear';
+
 export type PaginatedDeliveredDocumentList = {
     count: number;
     next: string | null;
@@ -480,6 +541,7 @@ export type PatchedTariffUpdateRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    price_chf_per_kw?: string | null;
     /**
      * Producer share of the grid minus feed-in price gap, in percent.
      */
@@ -537,10 +599,11 @@ export type PeriodTypeEnum = 'flat' | 'high' | 'low' | 'band';
 export type ReviewEnum = 'total' | 'example' | 'variable';
 
 /**
+ * * `power` - Demand (Leistungspreis)
  * * `base` - Base price (Grundpreis)
  * * `energy` - Energy price (Arbeitspreis)
  */
-export type SourceComponentEnum = 'base' | 'energy';
+export type SourceComponentEnum = 'power' | 'base' | 'energy';
 
 /**
  * * `equal` - Equal (headcount)
@@ -558,11 +621,14 @@ export type Tariff = {
     readonly dynamic_price_summary: DynamicPriceSummary | null;
     readonly percentage_base_summary: PercentageBaseSummary | null;
     readonly fixed_share_summary: FixedShareSummary | null;
+    readonly confirmed_months: Array<string>;
+    readonly demand_rate_locked: boolean;
     name: string;
     category: TariffCategory;
     billing_mode: BillingModeEnum;
     energy_type: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf: string | null;
+    price_chf_per_kw: string | null;
     /**
      * Producer share of the grid minus feed-in price gap, in percent.
      */
@@ -720,6 +786,7 @@ export type TariffRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    price_chf_per_kw?: string | null;
     /**
      * Producer share of the grid minus feed-in price gap, in percent.
      */
@@ -779,6 +846,7 @@ export type TariffUpdateRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    price_chf_per_kw?: string | null;
     /**
      * Producer share of the grid minus feed-in price gap, in percent.
      */
@@ -873,6 +941,8 @@ export type VseTariffCandidate = {
     billing_mode_options: Array<string>;
     energy_type: string | null;
     fixed_price_chf: string | null;
+    price_chf_per_kw?: string | null;
+    published_power?: unknown;
     valid_from: string;
     valid_to: string | null;
     notes: string;
@@ -1761,6 +1831,37 @@ export type TariffsTariffsUpdateResponses = {
 };
 
 export type TariffsTariffsUpdateResponse = TariffsTariffsUpdateResponses[keyof TariffsTariffsUpdateResponses];
+
+export type TariffsTariffsDemandCreateData = {
+    body: DemandRequestRequest;
+    path: {
+        /**
+         * A UUID string identifying this tariff.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tariffs/tariffs/{id}/demand/';
+};
+
+export type TariffsTariffsDemandCreateErrors = {
+    400: TariffErrorResponse;
+    401: TariffErrorResponse;
+    403: TariffErrorResponse;
+    404: TariffErrorResponse;
+};
+
+export type TariffsTariffsDemandCreateError = TariffsTariffsDemandCreateErrors[keyof TariffsTariffsDemandCreateErrors];
+
+export type TariffsTariffsDemandCreateResponses = {
+    200: DemandResult;
+    /**
+     * No response body
+     */
+    204: void;
+};
+
+export type TariffsTariffsDemandCreateResponse = TariffsTariffsDemandCreateResponses[keyof TariffsTariffsDemandCreateResponses];
 
 export type TariffsTariffsSeriesRetrieveData = {
     body?: never;

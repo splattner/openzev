@@ -7,6 +7,7 @@ export type TariffFormValues = {
   category: Tariff['category']
   billing_mode: TariffBillingMode
   energy_type: Exclude<Tariff['energy_type'], '' | null>
+  price_chf_per_kw: string
   fixed_price_chf: string
   producer_share_percent: string
   include_feed_in_add_ons: boolean
@@ -66,9 +67,11 @@ export const tariffFormSchema = z
       'shared_yearly_fee',
       'percentage_of_energy',
       'fixed_share',
+      'demand',
     ]),
     energy_type: z.enum(['local', 'grid', 'feed_in']),
     fixed_price_chf: z.string(),
+    price_chf_per_kw: z.string(),
     producer_share_percent: z.string(),
     include_feed_in_add_ons: z.boolean(),
     local_zero_floor: z.boolean(),
@@ -139,7 +142,11 @@ export const tariffFormSchema = z
       }
     }
 
-    if (!isEnergyBased) {
+    if (values.billing_mode === 'demand') {
+      if (!(Number(values.price_chf_per_kw) > 0)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['price_chf_per_kw'], message: 'Price is required.' })
+      }
+    } else if (!isEnergyBased) {
       if (!values.fixed_price_chf) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -187,6 +194,7 @@ const billingModeSchema = z.enum([
   'shared_yearly_fee',
   'percentage_of_energy',
   'fixed_share',
+  'demand',
 ])
 
 const bandShape = {
@@ -254,6 +262,7 @@ export const defaultTariffFormValues: TariffFormValues = {
   category: 'energy',
   billing_mode: 'energy',
   energy_type: 'local',
+  price_chf_per_kw: '',
   fixed_price_chf: '',
   producer_share_percent: '50',
   include_feed_in_add_ons: false,
@@ -297,6 +306,7 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
     include_feed_in_add_ons: tariff.include_feed_in_add_ons ?? false,
     local_zero_floor: tariff.local_zero_floor ?? false,
     grid_price_cap_percent: tariff.grid_price_cap_percent ?? '',
+    price_chf_per_kw: tariff.price_chf_per_kw ?? '',
     fixed_price_chf: tariff.fixed_price_chf ? String(tariff.fixed_price_chf) : '',
     // Write-only and create-only: an existing tariff never carries it back,
     // and editing one never sends it (bands are managed from the drawer).
@@ -335,7 +345,8 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
       local_zero_floor: values.local_zero_floor,
       grid_price_cap_percent: values.grid_price_cap_percent || null,
     } : {}),
-    fixed_price_chf: isEnergyBased ? null : (values.fixed_price_chf || null),
+    ...(values.billing_mode === 'demand' ? { price_chf_per_kw: values.price_chf_per_kw } : {}),
+    fixed_price_chf: isEnergyBased || values.billing_mode === 'demand' ? null : (values.fixed_price_chf || null),
     // Create-only (§5.5): sending it on update is rejected by the API, so it
     // is only ever included while creating a new percentage tariff.
     ...(values.is_new && values.billing_mode === 'percentage_of_energy'

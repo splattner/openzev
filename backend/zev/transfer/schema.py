@@ -10,6 +10,7 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 21 carries demand tariffs, operator statements and historical invoice evidence.
 # Version 20 carries physical grid meter identities, profiles and all revisions.
 # Version 19 carries the payments of imported bank files. Without them, a bank
 # file imported again after a move would book the same money twice.
@@ -42,7 +43,7 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 20
+FORMAT_VERSION = 21
 SUPPORTED_FORMAT_VERSIONS = frozenset(range(1, FORMAT_VERSION + 1))
 
 MANIFEST_NAME = "manifest.json"
@@ -374,6 +375,9 @@ TARIFF_FIELDS = (
     "billing_mode",
     "energy_type",
     "fixed_price_chf",
+    "price_chf_per_kw",
+    "published_power",
+    "demand_months",
     "feed_in_pricing_mode",
     "feed_in_role",
     "producer_share_percent",
@@ -543,6 +547,7 @@ CREDIT_APPLICATION_FIELDS = (
 INVOICE_ITEM_FIELDS = (
     "is_local_sale",
     "charge_revision",
+    "demand_evidence",
     "item_type",
     "tariff_category",
     "description",

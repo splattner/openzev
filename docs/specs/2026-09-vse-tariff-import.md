@@ -50,8 +50,8 @@ the same series.
 
 - **File upload** of the document. Iteration 1 is URL-only; the parser takes a
   decoded payload, so adding upload is a view-layer change.
-- **Power/demand charges** (#529), reactive-power charges and storage
-  refunds — reported, never imported. **Dynamic tariffs** (`tariffForm:
+- Annual, capacity-based or time-restricted demand, reactive power and
+  storage refunds are reported and excluded from billing. **Dynamic tariffs** (`tariffForm:
   dynamic`) are *not* out of scope any more — see §6 below and
   `docs/specs/2026-09-dynamic-tariffs.md`.
 - Any scheduled or automatic refresh. The import is manual, previewed and
@@ -108,7 +108,9 @@ only exist while the user is deciding.
 | `valid_from`, `valid_to` | `date` | From the document's `startDate` / `endDate` |
 | `periods` | `list[ProposedPeriod]` | Energy candidates only |
 | `unrestricted_rate` | `bool` | One source band covering every month, weekday and hour before flat-price normalization. Defaults to false. Preview only. |
-| `source_component` | `str` | `base` or `energy` — which published price this candidate came from. Persisted on the created `Tariff` |
+| `source_component` | `str` | `base`, `power` or `energy` — which published price this candidate came from. Persisted on the created `Tariff` |
+| `price_chf_per_kw` | `Decimal` or null | One eligible power rate with up to five decimal places |
+| `published_power` | list | Source power entries including windows, default empty |
 | `source_series_name` | `str` | The operator's own name for the component's series, before the suffix. Persisted alongside `source_component` |
 | `source_tariff_name`, `source_tariff_type`, `source_customer_type`, `source_voltage_level`, `standard_basegroup` | | Provenance, shown in the preview only |
 | `billing_mode_options` | `tuple[str, ...]` | Modes the user may pick instead; empty when there is nothing to choose |
@@ -131,13 +133,13 @@ only exist while the user is deciding.
 
 ### 5.2 Prices → billing modes
 
-One standard entry becomes **two** openZEV tariffs when it carries both a base
-and an energy price, because `Tariff` has a single `billing_mode` and
+Each priced component becomes a separate proposal because `Tariff` has a single `billing_mode` and
 `SERIES_FIELDS` forbids two same-named tariffs from disagreeing on it.
 
 | Standard | openZEV | Name |
 |---|---|---|
 | `prices.base` (`CHF/M`) | `fixed_price_chf` + a monthly fee mode the user picks (below) | `"<tariffName> (Grundpreis)"` |
+| `prices.power[]` (`CHF/kW/M`) | `billing_mode=demand` + `price_chf_per_kw`, requires operator confirmation | `"<tariffName> (Leistungspreis)"` |
 | `prices.energy[]` (`CHF/kWh`) | `billing_mode=energy` + `TariffPeriod` rows | `"<tariffName> (Arbeitspreis)"` |
 
 The component suffix is applied **even when only one component is present**. A
@@ -267,11 +269,14 @@ silently dropped.
 | Base price not in `CHF/M` | Does not map to a monthly fee | — |
 | Negative price | The standard requires prices ≥ 0 | — |
 
-Non-blocking, reported as warnings on the candidate: a non-zero
-`prices.power` (CHF/kW — openZEV has no demand billing mode; tracked in #529,
-which also notes that demand *is* derivable from the 15-minute readings already
-stored), a non-zero `prices.reactivePower`, and a non-zero
-`prices.refundStorage`. Components published as `0.00` — of which real
+A non-zero `prices.power` gets its own candidate. Only an unrestricted
+single static grid rate for whole months is selectable. Missing, null,
+empty and exhaustive month and weekday masks can qualify. A declared
+price window cannot establish the peak window. No default tick,
+fee override or automatic confirmation. Other shapes get `demand_unsupported`.
+Overlapping selections fail together. See [monthly demand](2026-12-demand.md)
+for the window rules. Non-zero `prices.reactivePower` and `prices.refundStorage`
+remain warnings. Components published as `0.00` — of which real
 documents carry many — produce no warning, but a candidate whose only price is
 zero is never pre-selected.
 
@@ -681,7 +686,7 @@ contain.
 **`RealDocumentTests`** (7): every published entry is understood with no
 errors; only the three `standardBasegroup` candidates are pre-selected; a
 base+energy entry becomes two tariffs; the three-window/two-price entry maps
-onto HT + two NT rows; a municipal surcharge becomes its own levy; power and
+onto HT + two NT rows; a municipal surcharge becomes its own levy; power is staged and
 reactive charges are reported; zero-priced components are offered but never
 recommended.
 
@@ -805,5 +810,5 @@ phone layout and the unmodified apply request.
    `2026-03-tariffs-and-billing-engine.md` §3.2b and §3.2c. **Dynamic
    tariffs (#530) are supported too** — see §6 above and
    `docs/specs/2026-09-dynamic-tariffs.md` — resolved once SmartGridready
-   published a VSE-compatible schema for the fetched-series response; the
-   remaining open gap is power/demand billing (#529).
+   published a VSE-compatible schema for the fetched-series response. See also
+   [verified monthly connection demand](2026-12-demand.md) (#529).

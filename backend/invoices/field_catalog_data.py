@@ -236,6 +236,9 @@ _CONTRACT_FIELDS = [
         "group_key": "tariffs",
         "group_title_key": "admin.fields.tariffs",
         "fields": [
+            {"variable": "{% for demand in demand_tariffs %}", "description_key": "admin.fields.demandLoop", "sample_path": "demand_tariffs.0.name"},
+            {"variable": "{{ demand.name }}", "description_key": "admin.fields.tariffName", "sample_path": "demand_tariffs.0.name"},
+            {"variable": "{{ demand.rate }}", "description_key": "admin.fields.demandRate", "sample_path": "demand_tariffs.0.rate"},
             {"variable": "{% for row in local_tariff_rows %}", "description_key": "admin.fields.tariffLoop", "sample_path": "local_tariff_rows.0.name"},
             {"variable": "{{ row.name }}", "description_key": "admin.fields.tariffName", "sample_path": "local_tariff_rows.0.name"},
             {"variable": "{{ row.rate_rp }}", "description_key": "admin.fields.tariffRate", "sample_path": "local_tariff_rows.0.rate_rp"},
@@ -529,6 +532,8 @@ _CONTRACT_TRANSLATION_KEYS = (
     "jurisdiction_title",
     "liability_text",
     "liability_title",
+    "demand_col_price",
+    "demand_terms",
     "local_tariff_label",
     "local_tariff_note",
     "local_tariff_note_placeholder",

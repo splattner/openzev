@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { apiErrorPayload } from '../../lib/api/errors'
 import { formatDateTime } from '../../lib/appSettings'
-import type { AppSettings } from '../../types/api'
+import { demandIssues, type AppSettings } from '../../types/api'
 
 const actions = {
     tariffs: { to: '/tariffs', label: 'pages.invoices.emptyState.tariffsAction' },
@@ -31,7 +31,7 @@ const problems = {
 } as const
 
 export type InvoiceTariffProblem = {
-    key: (typeof problems)[keyof typeof problems]['key']
+    key: 'demandProblem' | (typeof problems)[keyof typeof problems]['key']
     /** Shares its wording with the readiness step. */
     issue?: string
     tariff: string
@@ -43,7 +43,13 @@ export type InvoiceTariffProblem = {
 
 export function invoiceTariffProblem(error: unknown): InvoiceTariffProblem | null {
     const payload = apiErrorPayload(error)
-    if (typeof payload?.code !== 'string' || typeof payload.tariff_name !== 'string') return null
+    if (typeof payload?.code !== 'string') return null
+    const issue = demandIssues.find(code => code === payload.code)
+    if (issue) {
+        const tariff = [payload.tariff_name, payload.month].filter(value => typeof value === 'string').join(' · ')
+        return { key: 'demandProblem', issue, tariff, action: 'tariffs' }
+    }
+    if (typeof payload.tariff_name !== 'string') return null
     const code = payload.code === 'dynamic_reading_interval_invalid' && typeof payload.reason === 'string'
         ? `${payload.code}:${payload.reason}`
         : payload.code

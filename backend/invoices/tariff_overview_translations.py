@@ -73,6 +73,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Nach Energie",
+            "demand": "Monatsspitze (15 min), ggf. Minimum, nach Netz-kWh",
             "fixed_share": "Lokale Energie",
             "percentage_of_energy": "Prozentsatz der Energietarife",
             "monthly_fee": "Monatliche Gebühr",
@@ -152,6 +153,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Selon l'énergie",
+            "demand": "Pic mensuel (15 min), minimum éventuel, par kWh réseau",
             "fixed_share": "Énergie locale",
             "percentage_of_energy": "Pourcentage des tarifs d'énergie",
             "monthly_fee": "Redevance mensuelle",
@@ -231,6 +233,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Per energia",
+            "demand": "Picco mensile (15 min), eventuale minimo, per kWh di rete",
             "fixed_share": "Quota fissa del produttore",
             "percentage_of_energy": "Percentuale delle tariffe energetiche",
             "monthly_fee": "Canone mensile",
@@ -308,6 +311,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "By energy",
+            "demand": "Monthly peak (15 min), any minimum, by grid kWh",
             "fixed_share": "Local energy",
             "percentage_of_energy": "Percentage of energy tariffs",
             "monthly_fee": "Monthly fee",

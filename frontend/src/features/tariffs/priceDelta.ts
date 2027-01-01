@@ -65,6 +65,9 @@ function comparableBands(periods: TariffPeriod[]) {
 export function versionDeltas(series: TariffSeries, from: TariffVersion, to: TariffVersion): VersionDeltas {
     const none: VersionDeltas = { version: null, bands: new Map() }
     if (from.dynamic_source || to.dynamic_source) return none
+    if (series.billing_mode === 'demand') {
+        return { ...none, version: delta(Number(from.price_chf_per_kw), Number(to.price_chf_per_kw), 'price') }
+    }
     if (series.billing_mode === 'fixed_share') {
         return { ...none, version: delta(Number(from.producer_share_percent), Number(to.producer_share_percent), 'points') }
     }

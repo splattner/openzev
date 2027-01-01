@@ -178,7 +178,7 @@ Archive transfers preserve it. A duplicate on the same account rejects the impor
 | Field | Type | Description |
 |---|---|---|
 | `invoice` | FK → `Invoice` (`CASCADE`) | Parent invoice |
-| `item_type` | `ItemType` | `local_energy`, `grid_energy`, `feed_in`, `fee`, `credit` |
+| `item_type` | `ItemType` | `local_energy`, `grid_energy`, `feed_in`, `demand`, `fee`, `credit` |
 | `tariff_category` | `TariffCategory` | `energy`, `grid_fees`, `levies`, `metering`, `other` (one-off charge lines, #924) |
 | `description` | `CharField(500)` | Human-readable line description |
 | `quantity_kwh` | `Decimal(12,4)` | Quantity (kWh or months) |
@@ -187,6 +187,7 @@ Archive transfers preserve it. A duplicate on the same account rejects the impor
 | `total_chf` | `Decimal(10,2)` | `quantity × unit_price`, rounded |
 | `sort_order` | `PositiveSmallIntegerField` | Display ordering |
 | `is_local_sale` | Nullable Boolean | Internal direction on local lines since migration 0037. True for personal and shared producer credits, false for purchases, null for historical or non-local items. Excluded from the REST serializer. |
+| `demand_evidence` | Nullable JSON | Private [monthly calculation snapshot](2026-12-demand.md) for demand lines |
 | `charge_revision` | Nullable UUID | Billing revision for a one-off charge. Absent for legacy lines and other items. |
 
 Ordering: `["sort_order", "item_type", "description", "id"]`.
@@ -319,7 +320,7 @@ for the schema and concurrency guarantees.
 | `draft` | Generated but not finalized; may be regenerated or deleted |
 | `approved` | Owner has reviewed and finalized; locked against regeneration |
 | `sent` | Delivered to participant (via email or manual mark); "partly paid" when it has payments short of the total (derived, not a status) |
-| `paid` | Payments cover the total; fully locked |
+| `paid` | Settled, subject to the correction rules below |
 | `cancelled` | Voided. Replaced by regeneration only if it was never approved; an issued one is kept with its number next to its replacement (ADR 0037) |
 
 German product copy calls the transition from draft to approved **Freigabe**.
@@ -357,7 +358,7 @@ draft ──────→ approved ──────→ sent ─────�
 | `draft` | `cancelled` | `POST /invoices/{id}/cancel/` | Status ≠ `paid` and ≠ `cancelled`; no payments recorded. Releases the invoice's credit applications (`released_at`) in the same transaction (`_lock_and_transition(on_transition=…)`) |
 | `approved` | `cancelled` | `POST /invoices/{id}/cancel/` | Same guard and release |
 | `sent` | `cancelled` | `POST /invoices/{id}/cancel/` | Same guard and release |
-| `paid` | (none) | — | Cannot be cancelled |
+| `paid` | `cancelled` | `POST /invoices/{id}/cancel/` | Only a zero-total demand invoice without payments, credits, active credit applications or anonymization. Otherwise use full correction where available. |
 
 **Invalid transitions** return HTTP `400` with a descriptive error message.
 
@@ -665,7 +666,7 @@ Validation: `period_start` must be before `period_end`. On creation the engine a
 | `POST` | `/invoices/{id}/approve/` | `HasZevAccess` | Draft with valid payment data (§8.4) and no unreleased BFE market-price evidence | → `approved` with the final `invoice_date` and `due_date` (§3.1), or `400` with `error`, a `code` for payment or market-price refusals and the draft unchanged |
 | `POST` | `/invoices/{id}/mark-sent/` | `HasZevAccess` | `status == approved` | → `sent`, `sent_at = now()`; delivers the invoice into the participant inbox (`inbox.producers.deliver_sent_invoice`, rendering the PDF for the inbox when there is none, without storing it on the invoice; a failure is audited and never undoes the transition) |
 | `POST` | `/invoices/{id}/mark-paid/` | `HasZevAccess` | `status == sent` | Optional body `{paid_on}` (default today); books the outstanding amount as one `mark_paid` payment (none for a zero outstanding amount) → `paid`. Audit metadata `{payment_id, amount_chf, paid_on}` |
-| `POST` | `/invoices/{id}/cancel/` | `HasZevAccess` | `status ∉ {paid, cancelled}`, no payments | → `cancelled` |
+| `POST` | `/invoices/{id}/cancel/` | `HasZevAccess` | No payments, subject to the status guards in §4.2 | → `cancelled` |
 | `POST` | `/invoices/{id}/calculation-preview/` | `HasZevAccess` (manager/admin scoped) | Existing visible source; disabled-community manager denied | `200` four decimal-string totals (`total_chf`, `total_local_kwh`, `total_grid_kwh`, `total_feed_in_kwh`); derives participant/dates from source, ignores body. No billing writes, numbering, audit event or PDF. `400` calculation/disabled error, `409` tariff error (§5.2). |
 | `POST` | `/invoices/{id}/replace/` | `HasZevAccess` (write-scoped: managers) | `status ∈ {approved, sent}`, no payments; disabled-ZEV manager writes denied | `201` replacement `Invoice`; derives participant/dates from source; `400` invalid state/pricing failure, `409` tariff error (§5.2). Source amount/PDF retained. |
 | `POST` | `/invoices/{id}/correct/` | `HasZevAccess` (write-scoped: managers) | `status == paid`, or `sent` with payments; total > 0; reason required; an adjustment needs `0 < amount_chf ≤ paid − credited` | Body `{kind: reversal \| adjustment, reason, amount_chf?}`; `201 {invoice, credit}`. A reversal credits the cash received (less earlier credits), cancels the invoice and releases the credit applied to it; an invoice settled by credit alone is reversed without a credit note (`credit: null`). An adjustment is capped by cash. The credit PDF is queued on commit. Audit `invoice.correct` (metadata adds `released_chf`) |
@@ -1088,6 +1089,11 @@ For `missing_percentage_grid_base`, see [percentage band coverage](2026-09-perce
 An all-zero tariff requires no base.
 `price_issues` also carries the [fixed-share codes](2026-12-fixed-share-local.md#errors),
 checked for every day even without shared energy.
+An unresolved [monthly demand issue](2026-12-demand.md#failure-and-recovery)
+appears alongside pricing gaps. The generated step counts stale drafts in
+`detail_data.demand_regenerate`. Single and batch approval return the specific
+code, month and affected tariff when known. Reading impacts include previous
+monthly bearers, including participants who left before the changed reading.
 The step also counts days with a statutory premium overlap. It reports the
 first `premium_overlap` (`tariff_name`, `other_name`, `overlap_from`) and
 `missing_feed_in_bands` (tariff name) in `detail_data`.
@@ -1866,7 +1872,11 @@ Read-only fields include `id`, `invoice_number`, `reference_type`, `payment_refe
 
 ### 9.2 InvoiceItemSerializer
 
-Strips legacy period suffixes from `description` and omits the internal `charge_revision` and `is_local_sale` fields.
+`InvoiceDetailPage` renders `InvoiceDemandCard` only for invoices with
+`demand` items. Each month shows the saved formula, source, grid kWh fraction
+and line amount, including before the first PDF render.
+
+The serializer strips legacy period suffixes from `description` and omits the internal `charge_revision`, `demand_evidence` and `is_local_sale` fields.
 
 ### 9.3 Input serializers
 

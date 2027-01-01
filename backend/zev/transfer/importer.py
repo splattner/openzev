@@ -40,6 +40,7 @@ from config.ui_notices import UiNotice, notice_data
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.services import discard_file, store_file
 from invoices.bank_balances import BankSnapshot
+from .demand import validate_restored_items
 from invoices.models import (
     InvoiceReadingImpact,
     BankPaymentReference, BankTransaction, Charge, Credit, CreditApplication, Invoice, InvoiceDynamicSourceEvidence, InvoiceItem,
@@ -730,6 +731,12 @@ def _import_tariffs(archive, zev, collector, *, format_version):
         label = str(fields.get("name") or f"#{position}")
         try:
             with transaction.atomic():
+                # An archive cannot attest to another connection or to the restored membership.
+                if fields.pop("demand_months", None):
+                    collector.warn(UiNotice(
+                        f'Reconfirm the operator statements for "{label}" after restore.',
+                        "demand_restore", name=label,
+                    ))
                 dynamic_source = _dynamic_source_for(raw, collector)
                 if dynamic_source is not None and (raw.get("periods") or []):
                     raise DjangoValidationError(
@@ -963,6 +970,7 @@ def _import_invoices(
                     item = InvoiceItem(invoice=invoice, **item_fields)
                     item.full_clean(exclude=["invoice"])
                     items.append(item)
+                validate_restored_items(invoice, items)
                 InvoiceItem.objects.bulk_create(items)
                 if "dynamic_evidence" in raw:
                     evidence = []

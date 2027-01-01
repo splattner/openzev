@@ -14,6 +14,22 @@ import {
 import type { Tariff, TariffPeriod } from '../src/types/api'
 
 describe('tariff form mapping', () => {
+  it('keeps demand separate from fixed fees and energy bands', () => {
+    const input: TariffFormValues = {
+      ...defaultTariffFormValues, name: 'Connection', category: 'grid_fees', billing_mode: 'demand',
+      price_chf_per_kw: '7.01234', fixed_price_chf: '50', split_key: 'weight',
+      initial_periods: [defaultTariffPeriodFormValues], valid_from: '2026-02-01',
+    }
+    expect(tariffFormSchema.safeParse(input).success).toBe(true)
+    expect(tariffFormSchema.safeParse({ ...input, price_chf_per_kw: '0' }).success).toBe(false)
+    const payload = mapTariffFormValuesToInput(input, 'zev')
+    expect(payload).toMatchObject({
+      billing_mode: 'demand', price_chf_per_kw: '7.01234', fixed_price_chf: null,
+      energy_type: null, dynamic_source: null, split_key: 'equal',
+    })
+    expect(payload).not.toHaveProperty('initial_periods')
+  })
+
   it('maps tariff api model into form values', () => {
     const tariff = {
       id: 't-1',

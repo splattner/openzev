@@ -10,6 +10,7 @@ a size where the logic stays readable.
 
 CONTRACT_TRANSLATIONS: dict[str, dict] = {
     "de": {
+        "demand_terms": "Bestätigte 15-Minuten-Monatsspitze mit allfälligem Minimum, verteilt nach Netzbezug in kWh",
         "fixed_share_info": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Bei umgekehrter Preisdifferenz oder einer Untergrenze von null kann er über dem Netzpreis liegen. Die Berechnung begrenzt ihn nicht. Massgebende Obergrenzen sind separat zu prüfen.",
         "fixed_share_info_capped": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Er beträgt höchstens {cap}\u00a0% des Netzpreises im selben Intervall. Massgebende Obergrenzen sind separat zu prüfen.",
         "fixed_share_vat": {
@@ -115,6 +116,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "tariff_recurrence_join": "{days}, {hours}",
         "tariff_none": "—",
         "tariff_col_name": "Tarif",
+        "demand_col_price": "Preis",
         "tariff_col_price": "Preis (Rp./kWh)",
         "tariff_col_calc": "Berechnung",
 
@@ -397,6 +399,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "fr": {
+        "demand_terms": "Pic mensuel confirmé sur 15 minutes avec minimum éventuel, réparti selon les kWh du réseau",
         "fixed_share_info": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Un écart inversé ou un plancher à zéro peut le porter au-dessus du prix du réseau. Le calcul n’applique aucun plafond. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_info_capped": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Il s’élève au plus à {cap}\u00a0% du prix du réseau dans le même intervalle. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_vat": {
@@ -493,6 +496,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "tariff_recurrence_join": "{days}, {hours}",
         "tariff_none": "—",
         "tariff_col_name": "Tarif",
+        "demand_col_price": "Prix",
         "tariff_col_price": "Prix (cts/kWh)",
         "tariff_col_calc": "Calcul",
 
@@ -773,6 +777,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "it": {
+        "demand_terms": "Picco mensile confermato su 15 minuti con eventuale minimo, ripartito secondo i kWh di rete",
         "fixed_share_info": "Per ogni intervallo il prezzo locale è calcolato in base alla quota concordata per il produttore. Se il prezzo di immissione supera quello di rete o si applica il minimo di zero, l’energia locale può costare più di quella di rete. Il calcolo non prevede un limite massimo. I limiti applicabili vanno verificati separatamente.",
         "fixed_share_info_capped": "Per ogni intervallo il prezzo locale è calcolato in base alla quota concordata per il produttore. Non può superare il tetto previsto ({cap}\u00a0% del prezzo di rete dello stesso intervallo). I limiti applicabili vanno verificati separatamente.",
         "fixed_share_vat": {
@@ -869,6 +874,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "tariff_recurrence_join": "{days}, {hours}",
         "tariff_none": "—",
         "tariff_col_name": "Tariffa",
+        "demand_col_price": "Prezzo",
         "tariff_col_price": "Prezzo (ct/kWh)",
         "tariff_col_calc": "Calcolo",
 
@@ -1151,6 +1157,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "en": {
+        "demand_terms": "Verified monthly 15-minute peak with any minimum, shared by grid kWh",
         "fixed_share_info": "The local price is calculated for each interval from the agreed producer share. A reversed price gap or a zero floor can put it above the grid price. The calculation applies no cap. Applicable limits must be checked separately.",
         "fixed_share_info_capped": "The local price is calculated for each interval from the agreed producer share. It is at most {cap}\u00a0% of the grid price in the same interval. Applicable limits must be checked separately.",
         "fixed_share_vat": {
@@ -1247,6 +1254,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "tariff_recurrence_join": "{days}, {hours}",
         "tariff_none": "—",
         "tariff_col_name": "Tariff",
+        "demand_col_price": "Price",
         "tariff_col_price": "Price (Rp./kWh)",
         "tariff_col_calc": "Calculation",
 

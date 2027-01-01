@@ -145,6 +145,7 @@ start time, then id), which is what makes a multi-band tariff read down the day.
 | `fixed_share` | One [formula](2026-12-fixed-share-local.md) with optional add-ons and zero floor, and complete daily mean on the reference date, or a dash and unavailable note | `Rp./kWh` | 3 dp |
 | `energy` | One per `TariffPeriod` | `Rp./kWh` | 2 dp (`price × 100`) |
 | `percentage_of_energy` | One per `TariffPeriod` band (SPEC-2026-percentage-tariff-bands §5.4; a single flat band prints exactly the pre-band single row) | `Rp./kWh`, or `%` when no grid base exists | 2 dp |
+| `demand` | One monthly connection rate with localised mode label | `CHF/kW/M` | Up to 5 dp |
 | `monthly_fee` | One | `CHF/Mt.` | 2 dp |
 | `yearly_fee` | One | `CHF/Jahr` | 2 dp |
 | `per_metering_point_monthly_fee` | One | `CHF/Mt.` | 2 dp, label names *per metering point* |
