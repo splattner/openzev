@@ -977,9 +977,11 @@ Danach:
 
 Prüfen Sie vor der Freigabe auch die Anmeldung eines zweiten Administrators.
 Bei Verlust der Zugangsdaten hilft die [Anleitung zur Wiederherstellung](11-roles-and-permissions.md#ausgesperrt).
-Die Einrichtung gilt auch für Demo-Konten mit erweiterten Rechten.
 
 ## Demo-Konten
+
+Wählen Sie in der Demo auf localhost **Später einrichten**, um sich nur mit dem
+Passwort anzumelden. Machen Sie die Demo nie öffentlich zugänglich.
 
 Führen Sie `scripts/start-demo-environment.sh` aus oder
 [laden Sie die Demodaten neu](#demodaten-zurücksetzen), um diese Konten auszuprobieren. ZEV 1 ist **ZEV

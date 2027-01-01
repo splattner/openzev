@@ -39,3 +39,17 @@ def test_demo_sets_a_private_stable_key_and_uses_the_nginx_origin(tmp_path):
 
     demo = yaml.safe_load((ROOT / "docker/compose.demo.yml").read_text())
     assert demo["services"]["backend"]["environment"]["WEBAUTHN_ORIGIN"] == "http://localhost:8080"
+
+
+def test_demo_defers_privileged_mfa_on_all_django_services():
+    services = yaml.safe_load((ROOT / "docker/compose.demo.yml").read_text())["services"]
+    for name in ("backend", "migrate", "worker", "beat"):
+        assert services[name]["environment"]["PRIVILEGED_MFA_ENFORCE_AT"] == "9999-01-01T00:00:00+00:00"
+
+
+def test_development_and_production_examples_keep_immediate_enforcement():
+    for name in ("backend/.env.example", "backend/.env.production.example"):
+        for line in (ROOT / name).read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "PRIVILEGED_MFA_ENFORCE_AT":
+                assert not value.strip(), name

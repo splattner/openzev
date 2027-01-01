@@ -970,9 +970,11 @@ Then:
 
 Before opening access to others, check a second administrator can sign in.
 For lost credentials, follow the [recovery procedure](11-roles-and-permissions.md#locked-out).
-The same setup prompt applies to privileged demo accounts.
 
 ## Demo Accounts
+
+In the localhost demo, select **Set this up later** to continue with just a password.
+Never expose the demo publicly.
 
 Run `scripts/start-demo-environment.sh` or [reload the demo data](#resetting-demo-data)
 to try these accounts. ZEV 1 is **ZEV STWEG Sonnenhof** and ZEV 2 is

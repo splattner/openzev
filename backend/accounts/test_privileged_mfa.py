@@ -451,6 +451,21 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(event.status, AuditEventStatus.DENIED)
         self.assertEqual(event.metadata_json["url_name"], "mfa-totp-device")
 
+    def test_deferred_enforcement_still_challenges_after_optional_enrolment(self):
+        cutover = timezone.now() + timedelta(hours=1)
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=cutover):
+            login(self.client, self.admin)
+            self.assertEqual(self.client.get(USERS).status_code, 200)
+            status = self.client.get(ME + "mfa/").data
+            self.assertTrue(status["required"])
+            self.assertEqual(status["grace_until"], cutover.isoformat())
+            codes = enrol(self.client)
+            client = APIClient()
+            challenge = login(client, self.admin)
+            self.assertNotIn(ACCESS_COOKIE, challenge.cookies)
+            self.assertEqual(finish(client, challenge, codes[0]).status_code, 200)
+            self.assertEqual(client.get(USERS).status_code, 200)
+
     def test_cutover_restricts_legacy_sessions_and_keys_without_restarting(self):
         legacy, raw = create_api_key(self.admin)
         script = APIClient()

@@ -572,9 +572,10 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 **MFA policy enforcement.** The optional overdue policy limits interactive writes.
 The [privileged requirement](2026-09-two-factor-authentication.md#73b-privileged-access)
 also gates reads and checks live admin, creation, community and team authority.
-Unverified sessions get a restricted profile or 403 `privileged_mfa_required`.
-API keys for privileged accounts require `issued_with_mfa=True` and no pending
-password change on both REST and MCP.
+Enforcement is immediate by default except in the isolated localhost demo.
+Once enforced, unverified sessions get a restricted profile or 403 `privileged_mfa_required`,
+and privileged API keys require `issued_with_mfa=True`. Pending password changes
+always block API key access on both REST and MCP.
 
 ### 5.1b API key authentication
 
@@ -2946,7 +2947,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
-| `test_privileged_mfa.py` | 3 | 33 | Live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance and first passkey for an OAuth-only admin, impersonation and emergency recovery |
+| `test_privileged_mfa.py` | 3 | 34 | Optional enrolment before cutover, live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance and first passkey for an OAuth-only admin, impersonation and emergency recovery |
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
 | `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |

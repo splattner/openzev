@@ -848,6 +848,10 @@ return 401 without recording a misleading missing-MFA denial. Updating
 another account or resetting its factors rechecks the acting administrator
 after locking the target. A gated deletion records only the MFA denial.
 
+**Local demo.** `docker/compose.demo.yml` sets `PRIVILEGED_MFA_ENFORCE_AT=9999-01-01T00:00:00+00:00`
+for backend, migrate, worker and beat on localhost. Privileged users can dismiss
+the enrolment prompt. Enrolled factors still trigger a challenge on password sign-in.
+
 **Upgrade and recovery.** Back up the database and encryption keys. Migrate
 before starting the new code. Drain old nodes and deploy the same settings on
 all replicas. An empty `PRIVILEGED_MFA_ENFORCE_AT` enforces immediately.

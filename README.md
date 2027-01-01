@@ -33,12 +33,14 @@ scripts/start-demo-environment.sh
 ```
 
 Open <http://localhost:8080> and sign in with `admin@openzev.local` / `admin1234`.
-Register a passkey or authenticator app, save your recovery codes and sign in again.
-The demo launcher creates a local authenticator encryption key for new environments.
-It preserves existing environments. If yours has no key, use a passkey at the address above.
+Select **Set this up later** to continue with just a password in the local demo.
+After enrolment, password sign-ins require a second factor.
+
+The launcher creates an authenticator encryption key for new installations.
+Existing installations without a key can use passkeys.
 
 > [!WARNING]
-> The demo environment runs with `DEBUG=True` and well-known credentials. Never use it for real billing data.
+> The demo uses `DEBUG=True` and public credentials. Keep it on localhost. Never use real billing data.
 
 ### Run in production
 
