@@ -197,9 +197,9 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
    - Verifichi **Dati esistenti**. Per le righe standard indica che la lettura è già presente
      nella banca dati. Per quelle giornaliere indica che esistono già letture per il giorno,
      il contatore e la direzione in questione. Se attiva la sovrascrittura, l’anteprima indica il
-     numero di letture corrispondenti. In entrambi i formati vengono aggiornati solo i valori di
-     energia o gli intervalli che sono cambiati. A parità di energia e intervallo, la lettura
-     conserva la fonte e il lotto originali.
+     numero di letture corrispondenti. La sovrascrittura sostituisce i valori o gli intervalli
+     modificati. Una misura sostituisce una stima anche a parità di valore. Una ripartizione
+     invariata conserva il lotto originale.
    - Esamini gli **Errori** di lettura del file e le righe giornaliere vuote. I valori superiori
      a 99999999.9999 kWh non possono essere salvati e vengono rifiutati. Le righe giornaliere
      parzialmente duplicate non causano errori. openZEV salta gli intervalli già presenti e
@@ -472,6 +472,30 @@ vedono.
 
 I caricamenti XML e gzip sono limitati a 50 MB, con un limite di 100 MB dopo la decompressione.
 
+## Letture complete per domanda e offerta
+
+In **Qualità dei dati** controlli anche i punti senza assegnazione.
+Per un allacciamento o una rimozione indichi il riferimento del gestore,
+l’inizio e la fine con scarto UTC. Ogni quarto d’ora anche parziale conta.
+L’assegnazione resta invariata. I contatori bidirezionali richiedono sia
+il prelievo sia l’immissione anche quando il valore è zero.
+
+Chieda prima un nuovo invio. Se il file supera il limite di righe, scelga
+un periodo più breve. Per lacune permanenti scarichi gli intervalli
+mancanti, compili tutte le celle vuote con i kWh concordati e importi il
+CSV standard indicando il riferimento dell’approvazione. Gli orari indicano
+l’inizio del quarto d’ora. Un valore vuoto, sospeso o già presente blocca
+l’intero file. Ritiri l’importazione prima della sostituzione. Senza accordo
+proceda manualmente. Le fatture segnalano le stime.
+
+Se il giorno del cambio di ora autunnale contiene 96 valori, confronti
+il totale con il registro. Mantenga **Manca un’ora**. Solo se la fonte ha
+sommato le due ore, scelga **Due ore sommate** e ricarichi l’anteprima.
+openZEV divide le quattro somme tra le due ore e marca tutti gli otto
+valori come stimati. I kWh totali restano uguali, i prezzi possono cambiare.
+Per correggere la divisione sovrascriva entrambe le ore insieme. Il ritiro
+elimina l’intera importazione.
+
 ## Gestione delle marche temporali
 
 openZEV registra l’istante esatto di ogni lettura. Per determinare i giorni, i periodi di
@@ -510,9 +534,9 @@ orari in UTC, non elimini le letture delle 02:00 in marzo e non le raddoppi in o
 - L’ultima domenica di **ottobre** l’ora dalle 02:00 alle 02:59 si ripete. Se per un contatore
   compaiono due serie di letture per quell’ora, openZEV importa la prima in ora legale e la
   seconda in ora solare.
-  Se un file al quarto d’ora riporta quell’ora una sola volta, imposti **Intervallo** su **15
-  minuti**. Quattro quarti d’ora restano allora vuoti. I valori riportati possono contenere
-  l’energia di entrambe le ore. Chieda al gestore di rete.
+  Se un file standard al quarto d’ora riporta quell’ora una sola volta, verifichi il totale
+  prima di scegliere tra **Manca un’ora** e **Due ore sommate**. Per questa sola lacuna
+  non occorre impostare manualmente l’intervallo.
 - L’ultima domenica di **marzo** l’ora dalle 02:00 alle 02:59 non esiste. Per quell’ora openZEV
   salta le righe con energia pari a zero e lo segnala nel protocollo. Una riga con energia diversa
   da zero genera un errore.

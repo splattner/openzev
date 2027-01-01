@@ -109,6 +109,9 @@ export function buildPriceHistory(
     const versions = [...series.versions].sort(byValidFrom)
     const gaps = series.gaps.map((gap) => ({ from: ms(gap.start), to: ms(gap.end) }))
 
+    if (series.billing_mode === 'supply_demand') {
+        return { unit: 'percent', bands: [], bandLabels: {}, derived: false, gaps, points: [] }
+    }
     if (series.billing_mode === 'fixed_share') {
         return {
             unit: 'percent', bands: ['producer'], bandLabels: {}, derived: false, gaps,

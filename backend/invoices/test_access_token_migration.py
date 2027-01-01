@@ -15,7 +15,7 @@ from testing.factories import InvoiceFactory, OwnerFactory
 from testing.migrations import MigrationTestCase
 
 from . import access_tokens
-from .models import Invoice, InvoiceAccessToken
+from .models import InvoiceAccessToken
 
 
 class LegacyInvoiceLinkTests(MigrationTestCase):
@@ -28,7 +28,9 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.invoice = InvoiceFactory(zev__owner=self.owner, zev__participant_invoice_access=True)
         self.other = InvoiceFactory(zev=self.invoice.zev, participant=self.invoice.participant)
         self.other_zev = InvoiceFactory(zev__participant_invoice_access=True)
-        self.Token = self.migrate(self.before).get_model("invoices", "InvoiceAccessToken")
+        historical = self.migrate(self.before)
+        self.Token = historical.get_model("invoices", "InvoiceAccessToken")
+        self.Invoice = historical.get_model("invoices", "Invoice")
         self.cleanups = AuditEvent.objects.filter(action_type="invoice_link.legacy_retired")
         self.now = timezone.now()
 
@@ -125,8 +127,8 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.assertEqual(self.cleanups.filter(metadata_json__retained_id=None).count(), 2)
 
     def test_cleanup_reads_and_writes_in_batches(self):
-        invoices = Invoice.objects.bulk_create([
-            Invoice(zev_id=self.invoice.zev_id, participant_id=self.invoice.participant_id,
+        invoices = self.Invoice.objects.bulk_create([
+            self.Invoice(zev_id=self.invoice.zev_id, participant_id=self.invoice.participant_id,
                     period_start=self.invoice.period_start, period_end=self.invoice.period_end,
                     invoice_number=f"legacy-{n}")
             for n in range(501)

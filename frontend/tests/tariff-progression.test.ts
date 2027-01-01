@@ -199,6 +199,23 @@ describe('progressionIssues', () => {
         expect(issues).toEqual([{ kind: 'missing', subject: 'grid_fees', from: '2025-01-01', to: '2025-06-30' }])
     })
 
+    it('leaves a gap between priced local periods when allocation is required', () => {
+        const data = progression({
+            intervals: [
+                interval('2025-01-01', '2025-03-31', [slot('line-1', '0.1')]),
+                interval('2025-04-01', '2025-04-30', [], {
+                    incomplete: [{ tariff_id: 'x', name: 'Solar', reason: 'requires_allocation' }],
+                }),
+                interval('2025-05-01', '2025-12-31', [slot('line-1', '0.2')]),
+            ],
+        })
+        expect(buildChartData(data, 'net').points.some(point => point['line-1'] === null)).toBe(true)
+        expect(compositionOn(data, '2025-04-08', 'line-1')).toBeNull()
+        expect(progressionIssues(data)).toEqual([
+            { kind: 'requires_allocation', subject: 'Solar', from: '2025-04-01', to: '2025-04-30' },
+        ])
+    })
+
     it('keeps separate stretches apart and reports incomplete tariffs by name', () => {
         const spot = { tariff_id: 'x', name: 'Spot', reason: 'dynamic_no_data' as const }
         const issues = progressionIssues(progression({

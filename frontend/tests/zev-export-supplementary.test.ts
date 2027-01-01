@@ -3,16 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ZevExportModal } from '../src/features/zev/ZevExportModal'
 import { DEFAULT_SECTIONS, toggleSection, type TransferSectionName } from '../src/features/zev/transferSections'
 import { queryKeys } from '../src/lib/api/queryKeys'
-import { fetchTransferSections } from '../src/lib/api/zevTransfer'
+import { exportZevArchive, fetchTransferSections } from '../src/lib/api/zevTransfer'
 import { renderWithProviders } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
+const pushToast = vi.hoisted(() => vi.fn())
+vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast }) }))
 vi.mock('../src/lib/api/zevTransfer', () => ({
     exportZevArchive: vi.fn(),
     fetchTransferSections: vi.fn(async () => DEFAULT_SECTIONS),
-    readBlobError: vi.fn(),
 }))
 
 const cleanups: Array<() => void> = []
@@ -45,6 +45,21 @@ describe('ZevExportModal', () => {
     const option = (name: TransferSectionName) => Array.from(document.querySelectorAll('label'))
         .find(label => label.textContent?.includes(`zevTransfer.sections.${name}`))
     const box = (name: TransferSectionName) => option(name)!.querySelector('input')!
+
+    it.each([
+        [403, 'omit_invoice_evidence', 'supply.export'],
+        [400, 'archive_limit', 'supply.archiveLimit'],
+        [403, 'permission_denied', 'denied'],
+    ])('distinguishes export error %s %s', async (status, code, message) => {
+        await open()
+        pushToast.mockClear()
+        const data = Object.assign(new Blob(), { text: async () => JSON.stringify({ code, detail: 'denied' }) })
+        vi.mocked(exportZevArchive).mockRejectedValueOnce({ response: { status, data } })
+        const button = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('zevTransfer.download'))!
+        await act(async () => { button.click() })
+        await waitForCondition(() => pushToast.mock.calls.length > 0, 'archive error toast')
+        expect(pushToast).toHaveBeenCalledWith(message, 'error')
+    })
 
     it('leaves participant energy data out by default', async () => {
         await open()

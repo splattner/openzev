@@ -170,6 +170,22 @@ a questa pagina.
   nell’elenco con la dicitura **Annullato**. Una comunicazione **ritirata** dal gestore scompare
   dall’elenco.
 
+## Verificare i prezzi secondo domanda e offerta
+
+Moltiplichi i kWh locali di ogni voce per il prezzo medio ponderato.
+Gli arrotondamenti possono causare piccole differenze. Chieda a chi
+gestisce la comunità una verifica riservata di una data o del totale.
+Dalla fattura il gestore apre la verifica per quarto d’ora e sceglie il
+giorno. Anche dopo modifiche tariffarie si usa il calcolo salvato.
+Un giorno vuoto indica che non ci sono stati scambi locali.
+
+In caso di rettifica verifichi insieme acquisti e vendite. Sostituisca le
+fatture non pagate idonee o rigeneri le bozze. Un versamento già effettuato
+resta invariato. Sottragga il nuovo totale, immissione compresa, da quello
+emesso. Con CHF −1.78 meno CHF −2.27 restano CHF 0.49 al RCP fino alla
+riconciliazione manuale. Tenga aperta la verifica. Le copie consegnate
+restano invariate.
+
 ## Ciclo di vita della fattura
 
 Una fattura passa attraverso i seguenti stati.

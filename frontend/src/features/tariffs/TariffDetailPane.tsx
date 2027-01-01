@@ -31,6 +31,7 @@ import { ActionMenu } from '../../components/ActionMenu'
 import { DetailPane } from '../../components/DetailPane'
 import { Disclosure } from '../../components/Disclosure'
 import { IssueText } from '../../components/IssueText'
+import { SupplyDemandExplanation, SupplyDemandGuidance } from '../../components/SupplyDemandExplanation'
 import { useAuth } from '../../lib/auth'
 
 type TariffDetailPaneProps = {
@@ -468,10 +469,12 @@ export function TariffDetailPane({
                     </div>
                 )}
 
+                {series.billing_mode === 'supply_demand' && <SupplyDemandGuidance />}
                 {series.billing_mode === 'fixed_share' && (
                     <p className="muted">{t('pages.tariffs.form.shareHint')} {t('pages.tariffs.form.shareBounds')}</p>
                 )}
                 {inForceAndNext.map(versionCard)}
+                {series.billing_mode === 'supply_demand' && <SupplyDemandExplanation showExample />}
 
                 {pastVersions.length > 0 && (
                     <Disclosure
@@ -481,7 +484,7 @@ export function TariffDetailPane({
                         defaultOpen={shownState === 'expired' || inForceAndNext.length === 0}
                     >
                         <div className="page-stack">
-                            {series.version_count > 1 && (
+                            {series.version_count > 1 && series.billing_mode !== 'supply_demand' && (
                                 <TariffPriceHistoryChart
                                     series={series}
                                     allSeries={allSeries}

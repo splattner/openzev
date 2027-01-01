@@ -14,6 +14,7 @@ import type {
   EmailTemplateMutationResponse,
   Invoice,
   InvoiceCalculation,
+  LocalPriceRow,
   InvoiceListFilters,
   InvoicePeriodOverview,
   PaginatedResponse,
@@ -216,6 +217,13 @@ export async function approveInvoice(invoiceId: string): Promise<Invoice> {
 export async function markInvoiceSent(invoiceId: string): Promise<Invoice> {
   const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/mark-sent/`)
   return data
+}
+
+export async function getLocalPriceDetail(id: string, date: string, signal: AbortSignal) {
+  const { data } = await api.get<{ rows: LocalPriceRow[] }>(`/invoices/invoices/${id}/local-price-detail/`, {
+    params: { date }, signal,
+  })
+  return data.rows
 }
 
 export async function previewInvoiceCalculation(invoiceId: string, signal?: AbortSignal): Promise<InvoiceCalculation> {

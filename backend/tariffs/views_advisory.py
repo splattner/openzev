@@ -62,6 +62,7 @@ class ElcomAdvisorySerializer(serializers.Serializer):
         ("unavailable", "No unambiguous annual reference"), ("vat", "No unique VAT rate for this day"),
         ("missing", "Incomplete energy rates"), ("nonpositive", "Zero or negative rate"),
         ("varying", "Time bands or dynamic inputs"), ("changing", "Partial or changing year"),
+        ("requires_allocation", "Requires community allocation"),
         ("metering", "Metering included per kWh"), ("ready", "Annual ratios available"),
     ])
     prices = AdvisoryPricesSerializer(allow_null=True)

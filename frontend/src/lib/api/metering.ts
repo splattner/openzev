@@ -13,6 +13,7 @@ import type {
   ImportTimestampPosition,
   ImportTimestampTimezone,
   MeteringDashboardSummary,
+  MeterOperatingDay,
   RawMeteringDailyRow,
   RawMeteringReading,
   ReviewedImport,
@@ -90,6 +91,7 @@ export type PreviewCsvImportPayload = CsvFileUnits & {
   formatProfile?: 'standard' | 'daily_15min'
   timestampFormat?: string
   timestampTimezone?: ImportTimestampTimezone
+  estimateRef?: string
   timestampPosition?: ImportTimestampPosition
   intervalMinutes?: number
   valuesCount?: number
@@ -119,6 +121,8 @@ function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteri
   formData.append('format_profile', profile)
   if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
   if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
+  if (profile === 'standard' && payload.estimateRef) formData.append('estimate_ref', payload.estimateRef)
+  if (profile === 'standard' && payload.autumnHour) formData.append('autumn_hour', payload.autumnHour)
   if (profile === 'standard' && payload.timestampPosition) formData.append('timestamp_position', payload.timestampPosition)
   if (payload.intervalMinutes != null) {
     formData.append(profile === 'standard' ? 'standard_interval_minutes' : 'interval_minutes', String(payload.intervalMinutes))
@@ -352,5 +356,26 @@ export async function fetchMeteringDataQualityStatus(params: {
   }
 
   const { data } = await api.get<DataQualityStatusResponse>(`/metering/readings/data-quality-status/?${queryParams.toString()}`)
+  return data
+}
+
+function operatingDayUrl(point: string, day: string) {
+  return `/zev/metering-points/${point}/operating-day/${day}/`
+}
+
+export async function fetchOperatingDay(point: string, day: string, signal: AbortSignal) {
+  const response = await api.get<MeterOperatingDay>(operatingDayUrl(point, day), { signal })
+  return response.status === 204 ? null : response.data
+}
+
+export async function saveOperatingDay(point: string, day: string, value: MeterOperatingDay | null) {
+  if (value) await api.put(operatingDayUrl(point, day), value)
+  else await api.delete(operatingDayUrl(point, day))
+}
+
+export async function fetchMissingSlotsCsv(zev: string, from: string, to: string) {
+  const { data } = await api.get<Blob>('/metering/readings/missing-slots-csv/', {
+    params: { zev_id: zev, date_from: from, date_to: to }, responseType: 'blob',
+  })
   return data
 }

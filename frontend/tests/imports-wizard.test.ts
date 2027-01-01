@@ -1313,6 +1313,20 @@ describe('ImportsPage multi-file import', () => {
         expect((mutateCalls[2].vars.files as File[]).map(file => file.name)).toEqual(['b.csv'])
     })
 
+    it('rejects whitespace-only approvals and previews estimates as quarter-hour starts', () => {
+        goToStep2WithFiles('estimated.csv')
+        selectRowFormat('standard')
+        const input = container.querySelector<HTMLInputElement>('input[maxlength="100"]')!
+        setInputValue(input, '   ')
+        expect(container.textContent).toContain('supply.csv_estimate_reference')
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
+        setInputValue(input, '  PV 2  ')
+        loadPreview()
+        expect(mutateCalls[0].vars).toMatchObject({
+            estimateRef: 'PV 2', intervalMinutes: 15, timestampPosition: 'start', overwriteExisting: false,
+        })
+    })
+
     it('blocks a mixed batch before the first upload', () => {
         goToStep2WithFiles('quarters.csv', 'hours.csv')
         selectRowFormat('standard')

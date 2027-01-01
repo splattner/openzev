@@ -543,6 +543,7 @@ describe('dashboard behavior preservation', () => {
         ['manager', 'no_readings', '/metering/quality?period_start=2026-01-01&period_end=2026-01-31'],
         ['participant', 'tariff', null],
         ['participant', 'allocation', null],
+        ['participant', 'privacy', null],
     ] as const)('limits the %s recovery link for %s to accessible pages', async (role, unavailable, link) => {
         mockState.relation = role
         const missingMonth = unavailable === 'tariff' && role === 'participant'
@@ -550,6 +551,11 @@ describe('dashboard behavior preservation', () => {
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2026-01-01&period_end=2026-01-31')
         await submitSavings(container, '.empty-state')
         const state = container.querySelector('.empty-state')!
+        if (unavailable === 'privacy') {
+            expect(state.textContent).toContain('supply.privacy')
+            expect(container.querySelector('.savings-values')).toBeNull()
+            expect(mockState.savings).toHaveBeenCalledTimes(1)
+        }
         expect(state.textContent?.includes('savings.missingMonth')).toBe(missingMonth)
         expect(state.textContent?.includes('savings.contactManager')).toBe(role === 'participant' && unavailable === 'tariff')
         expect(state.querySelector('a')?.getAttribute('href') ?? null).toBe(link)

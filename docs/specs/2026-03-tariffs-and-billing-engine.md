@@ -60,11 +60,11 @@ re-implement the engine from scratch.
 | `name` | `CharField(200)` | Human-readable label, used in invoice line descriptions |
 | `category` | `TariffCategory` | One of: `energy`, `grid_fees`, `levies`, `metering` |
 | `billing_mode` | `BillingMode` | Determines how quantity and price are computed (see §5) |
-| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` |
+| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy, fixed_share, supply_demand}` |
 | `producer_share_percent` | nullable decimal(5,2) | Required for `fixed_share` only, 0–100 |
-| `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference only for `fixed_share` |
-| `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` only |
-| `grid_price_cap_percent` | nullable decimal(5,2) | Highest local price in percent of the grid price, 0.01–100. Null for no cap, and always null outside `fixed_share` |
+| `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference for `fixed_share` or `supply_demand` |
+| `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` and `supply_demand` only |
+| `grid_price_cap_percent` | nullable decimal(5,2) | Highest local price in percent of the grid price, 0.01–100. Null for no cap, and always null outside `fixed_share` and `supply_demand` |
 | `fixed_price_chf` | `Decimal(10,2)` (nullable) | Unit price for fixed-fee modes; may be negative for credits |
 | `valid_from` | `DateField` | First day this tariff is active (inclusive) |
 | `valid_to` | `DateField` (nullable) | Last day this tariff is active (inclusive); `NULL` = open-ended |
@@ -150,7 +150,7 @@ simultaneous per-kWh components inside one category — grid fees are
 lines by design (see also the risk table in §12).  Keying the check on the
 category tuple made that ordinary structure unrepresentable.
 
-The [fixed-share rule](2026-12-fixed-share-local.md) additionally rejects
+Each of [fixed share](2026-12-fixed-share-local.md) and [supply and demand](2026-12-supply-demand-local.md) rejects
 overlapping local energy-category per-kWh tariffs and ambiguous feed-in
 bases for the days this mode applies. The same ZEV write lock covers
 creation, edits, versioning, duplicates and archive import.
@@ -663,6 +663,7 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 | Mode | Quantity source | Unit price source | Unit |
 |---|---|---|---|
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
+| `supply_demand` | Positive local kWh only, verified 15-minute readings | Lower reference plus C/(C+P) of the absolute gap, then optional floor and cap | `kWh` |
 | `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), then the optional zero floor and price cap | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
 | `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
@@ -676,6 +677,15 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 > other fixed fee it is the amount *one participant* pays. For `shared_*` it is
 > the amount the *whole community* pays, which the engine divides between its
 > members. Their unit price is therefore derived rather than configured.
+
+On `/tariffs`, the `supply_demand` price tooltip explains the need for
+quarter-hour readings. `TariffDetailPane` and the create, edit and version
+forms use `SupplyDemandGuidance` to contrast a varying production-to-consumption
+ratio with the fixed producer share. They show
+`SupplyDemandExplanation` inline after the version cards or form fields.
+It names the metering and price inputs, gives both formulas and a worked
+example before limits, then explains floor and cap priority. Forms keep
+reading requirements and privacy and publication warnings visible.
 
 ### 3.5 Invoice and InvoiceItem
 
@@ -1068,7 +1078,7 @@ Same assignment matching (civil date), fail-fast contracts, and gap logging as �
 #### 4.5.1 Local energy credit
 
 For `local_sold_kwh > 0`, multiply matching local `energy`,
-`percentage_of_energy` and `fixed_share` rates by the negated sold quantity.
+`percentage_of_energy`, `fixed_share` and `supply_demand` rates by the negated sold quantity.
 A negative rate reverses the transfer. The stored kWh remain positive.
 
 These are accumulated in a separate **`producer_credit`** bucket so the line item is distinct from the consumer's local-energy charge.
@@ -1097,7 +1107,7 @@ its fetched series price — including negative values, which pay the exporter
 
 ### 4.6 Fixed-fee tariffs
 
-Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share}`.
+Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share, supply_demand}`.
 
 #### 4.6.1 Billable months and membership
 
@@ -1488,6 +1498,12 @@ cascade away and the replacement sees the credit as free. Specified in `2026-10-
 
 ---
 
+For `supply_demand`, `metering.pool.supply_days` checks the community roster before pricing.
+`TariffResolver` reuses the fixed-share input selection and returns a `SupplyDemandRate`.
+Pure pricing resolves the rate with both physical totals before weighting the quantity.
+`PricedInvoice.trades` supplies the entries for [frozen evidence](2026-12-supply-demand-local.md#frozen-evidence).
+No scalar quote or fixed producer share exists for this mode.
+
 ## 5. Rounding rules
 
 | Value | Precision | Rounding mode |
@@ -1779,12 +1795,12 @@ are left untouched.
 |---|---|
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = feed_in` | `feed_in` |
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = grid` | `grid_energy` |
-| `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` and `energy_type = local` | `local_energy` |
+| `billing_mode ∈ {energy, percentage_of_energy, fixed_share, supply_demand}` and `energy_type = local` | `local_energy` |
 | Fixed-fee mode with `fixed_price_chf < 0` | `credit` |
 | Fixed-fee mode with `fixed_price_chf ≥ 0` | `fee` |
 | A `Charge` share (no tariff) | `fee`, `tariff_category = other`, `unit = flat` |
 
-A `fixed_share` line is `local_energy` for both charges and credits. The
+A `fixed_share` or `supply_demand` line is `local_energy` for both charges and credits. The
 stored description identifies a purchase or sale and includes the formula, floor if enabled, and the
 quantity-weighted average label. Its unit price uses the signed line total
 before monetary rounding divided by the line quantity.
@@ -2070,6 +2086,9 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 ## 13. Test plan
 
 ### Fixed share (29 billing and display tests with 56 cases, 6 tariff API tests with 25 cases)
+
+`invoices/test_supply_demand.py` covers pool validation, pricing, evidence, access and corrections.
+`invoices/test_supply_demand_restore.py` exercises monthly transfers and both backup scopes.
 
 `invoices/test_fixed_share.py` covers the formula, VAT, add-ons, missing and
 ambiguous inputs, the price cap, version and clock changes, replay, corrections and the price feed.

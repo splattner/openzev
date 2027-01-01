@@ -17,6 +17,7 @@ import { queryKeys } from '../lib/api/queryKeys'
 import { PeriodSelector } from '../components/PeriodSelector'
 import { RawMeteringTable } from '../components/RawMeteringTable'
 import { useAuth } from '../lib/auth'
+import { ServiceWindows } from '../features/meteringPoints/ServiceWindows'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import {
@@ -715,6 +716,10 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                         onGoToImports={handleGoToImports}
                     />
                     <div className="page-stack">
+                        {tab === 'quality' && canWriteSelectedCommunity && selectedZevId && !!meteringPoints.length && (
+                            <ServiceWindows key={`${user?.id}:${gapsContext}`} account={user?.id}
+                                zev={selectedZevId} points={meteringPoints} from={period.from} to={period.to} />
+                        )}
                         {qualityBlockedOnMeterList ? (
                             meterListPending ? <PageSkeleton variant="table" /> : null
                         ) : (

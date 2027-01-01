@@ -700,6 +700,33 @@ vorliegen. Rechnungen verwenden die kWh jedes Intervalls. Prüfen Sie in der **�
 fehlen: Beide Preise sind auch dann nötig, wenn nichts eingespeist wird. Quartalspreise des BFE
 können eine Monatsrechnung bis nach Quartalsende verzögern.
 
+### Angebot und Nachfrage
+
+Beenden Sie den bisherigen lokalen Energietarif und erstellen Sie eine
+Serie mit einem anderen Namen. Wählen Sie **Angebot und Nachfrage**.
+Hinterlegen Sie einen Einspeisegrundtarif und den Netzpreis.
+Vergleichen Sie Verbrauch und Produktion im ZEV pro Viertelstunde.
+Auch bei gleichen Jahressummen kann mittags ein Überschuss entstehen.
+Es gibt keine feste Schwelle in kWh.
+
+Bei 8 Rp./kWh Einspeisevergütung und 27,6 Rp./kWh Netzpreis ergeben
+1 kWh Verbrauch und 3 kWh Produktion vor Begrenzung **12,9 Rp./kWh**. Verdoppeln Sie beide
+Mengen, bleibt der Preis gleich. Vertauschen Sie die Mengen, ergibt sich
+ein Preis von **22,7 Rp./kWh**.
+
+Sie können Einspeisezuschläge einbeziehen, eine Untergrenze von null
+setzen und danach den Preis auf einen Prozentsatz des Netzpreises
+begrenzen. Bei negativem Netzpreis hat die Obergrenze Vorrang. Ohne
+Obergrenze kann lokaler Strom teurer sein als Netzstrom. Prüfen Sie
+Vertrag und zulässige Kosten separat.
+
+[Prüfen Sie die Messwerte](05-metering-import.md) beider Seiten. Es gibt
+keinen Vorabpreis und keinen lokalen Preisfeed. Geben Sie für die Planung
+eine eigene Schätzung ein. Die Rechnung zeigt den nach kWh gewichteten
+Mittelwert. Bei einem einzelnen Handel kann das Verhältnis erkennbar sein.
+Nur die Verwaltung kann Viertelstunden prüfen oder Änderungen der
+Produktion für solche Zeiträume simulieren.
+
 ### Netzenergietarif
 
 Berechnet Energie, die aus dem externen Netz bezogen wird (nicht durch lokale Produktion gedeckt).

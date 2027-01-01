@@ -275,6 +275,7 @@ Can a billing period be billed, and what is blocking it.
   are dropped from `setup` the same way. `period: null` responses pass their reason through as extra
   top-level keys (`setup`, `awaiting_first_period`, `caught_up`) exactly as the underlying endpoint
   returns them, minus the same link fields.
+  Steps retain `price_issues`, including supply and demand coverage issues.
 
 ### 6.3 `find_invoices`
 
@@ -336,6 +337,9 @@ Break down one invoice and compare it with the same participant's previous invoi
   `kwh_delta` / `sold_kwh_delta` only where the type has that figure on either invoice.
 - Each line carries its `quantity` and `unit` (`kWh`, or `month` for fee lines);
   `quantity_kwh` is set only when `unit == "kWh"`.
+  Supply and demand lines retain the four-decimal quantity and frozen weighted unit price.
+  The invoice block carries `has_estimated_readings` even with no local items.
+  The tool has no access to the private interval breakdown.
 
 ### 6.5 `import_triage`
 

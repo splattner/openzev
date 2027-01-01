@@ -201,8 +201,8 @@ erlaubt.
    - Prüfen Sie **Bestehende Daten**: Die Datenbank enthält diesen Messwert bereits (Standardzeilen)
      oder der Tag enthält bereits Messwerte für diesen Zähler/diese Richtung (Tageszeilen). Ist
      Überschreiben aktiv, zeigt die Vorschau, wie viele bestehende Messwerte übereinstimmen.
-     Überschreiben aktualisiert geänderte Energiewerte oder Intervalle in beiden Layouts. Messwerte
-     mit identischem Energiewert und Intervall behalten ihre ursprüngliche Quelle und ihren Batch.
+     Überschreiben ersetzt geänderte Werte oder Intervalle. Messwerte ersetzen auch gleich hohe
+     Schätzwerte. Bei unveränderter Aufteilung bleibt der ursprüngliche Import erhalten.
    - Prüfen Sie **Fehler**: Parse-Fehler und leere Tageszeilen. Werte über 99999999.9999 kWh werden
      abgelehnt: sie können nicht gespeichert werden. Teilweise doppelte Tageszeilen zeigen keinen
      Fehler — vorhandene Slots werden übersprungen und fehlende importiert (Lückenfüllung).
@@ -463,6 +463,31 @@ Admins, Verwaltern und Einsicht-Rollen zur Verfügung; Teilnehmer sehen sie nich
 Bei **Neuer Import** dürfen XML- und gzip-Dateien höchstens 50 MB gross sein. Nach dem Entpacken
 gilt eine Obergrenze von 100 MB. Für den [SDAT-Eingang](#sdat-eingang) gelten eigene Grenzen.
 
+## Vollständige Messwerte für Angebot und Nachfrage
+
+Prüfen Sie unter **Datenqualität** auch die nicht zugeordneten Messpunkte.
+Erfassen Sie bei Anschluss oder Ausbau den Beleg des Betreibers sowie
+Beginn und Ende mit UTC-Versatz. Jede angebrochene Viertelstunde zählt.
+Die Zuordnung bleibt unverändert. Bei bidirektionalen Zählern sind Bezug
+und Einspeisung auch mit dem Wert null erforderlich.
+
+Fordern Sie zuerst eine Nachlieferung an. Laden Sie bei dauerhaften Lücken
+die fehlenden Intervalle herunter. Wählen Sie bei zu vielen Zeilen einen
+kürzeren Zeitraum. Füllen Sie alle leeren Felder mit den
+vereinbarten kWh und importieren Sie die Standard-CSV mit dem Verweis auf
+die Genehmigung. Die Zeiten bezeichnen den Beginn der Viertelstunde.
+Leere, zurückgehaltene oder bereits belegte Werte blockieren die Datei.
+Ziehen Sie den Import vor dem Ersatz zurück. Ohne Einigung rechnen Sie
+manuell ab. Rechnungen weisen auf Schätzwerte hin.
+
+Enthält der Herbsttag nur 96 Werte, vergleichen Sie die Summe mit dem
+Zählerstand. Lassen Sie **Eine Stunde fehlt** ausgewählt. Nur wenn die Quelle
+beide Stunden addiert hat, wählen Sie **Beide Stunden addiert** und laden die
+Vorschau erneut. openZEV verteilt die vier Summen gleichmässig auf beide
+Stunden und markiert alle acht Werte als geschätzt. Die kWh bleiben gleich,
+die Preise können sich ändern. Überschreiben Sie zur Korrektur beide
+Stunden zusammen. Ein Rückzug entfernt den ganzen Import.
+
 ## Umgang mit Zeitstempeln
 
 openZEV speichert jeden Messwert als exakten Zeitpunkt und führt alle Kalenderarbeiten — Tage,
@@ -497,9 +522,10 @@ Die **Sommer-/Winterzeit** wird für Schweizer-Zeit-Dateien korrekt behandelt:
 - Am letzten Sonntag im **Oktober** tritt 02:00–02:59 zweimal auf. Listet eine Datei diese Stunde
   für einen Zähler zweimal, wird das erste Auftreten als Sommerzeit und das zweite als Winterzeit
   gelesen — beide werden importiert.
-  Führt eine Viertelstundendatei die Stunde nur einmal auf, setzen Sie **Intervall** auf **15
-  Minuten**. Vier Viertelstunden bleiben dann leer. Die aufgeführten Werte können die Energie beider
-  Stunden enthalten. Fragen Sie Ihren Netzbetreiber.
+  Ist die Stunde in einer Standarddatei mit Viertelstundenwerten nur einmal aufgeführt,
+  prüfen Sie den Zählerstand vor der Wahl zwischen **Eine Stunde fehlt** und
+  **Beide Stunden addiert**. Allein wegen dieser Lücke brauchen Sie das Intervall
+  nicht manuell zu wählen.
 - Am letzten Sonntag im **März** existiert 02:00–02:59 nicht. Zeilen zu diesen Zeiten mit Energie 0
   werden mit einer Warnung im Importprotokoll übersprungen; eine Zeile mit Energie wird als Fehler
   gemeldet.

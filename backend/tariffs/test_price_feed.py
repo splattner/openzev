@@ -418,3 +418,22 @@ def test_bfe_floor_and_premium_wait_for_publication(community, feed, premium):
     assert prices() == []
     point(reference, start, period_start_dt(date(2027, 4, 1)), "0.04")
     assert [r["price"] for r in prices()] == ([-0.03] if premium else [0.06])
+
+
+@pytest.mark.parametrize("options", [{}, {"resolution": "15m"}])
+def test_supply_demand_omits_only_the_measured_window(community, feed, options):
+    zev = community.zev
+    tariff(zev, ".21")
+    tariff(zev, ".09", component="feed_in")
+    tariff(zev, ".17", component="local", valid_to=date(2026, 6, 9))
+    tariff(zev, component="local", valid_from=date(2026, 6, 10), billing_mode=BillingMode.SUPPLY_DEMAND)
+    tariff(zev, ".01", component="local", category=TariffCategory.LEVIES)
+    result = feed.get(CURRENT, {"component": "local"})
+    assert result.status_code == 404 and result.json()["complete"] is False
+    plain = feed.get(CURRENT, {"component": "local", "format": "plain"})
+    assert plain.status_code == 404 and plain.content == b""
+    assert feed.get(CURRENT).json()["price"] == .21
+    assert feed.get(CURRENT, {"component": "feed_in"}).json()["price"] == .09
+    series = window(feed, "2026-06-09T21:45:00Z", "2026-06-09T22:15:00Z", component="local", **options)
+    assert series[COMPLETE] == "false"
+    assert [entry["price"] for entry in series.json()] == [.18]

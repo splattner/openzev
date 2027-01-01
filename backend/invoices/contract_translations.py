@@ -290,6 +290,17 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "Anforderungen des Netzbetreibers."
         ),
         "metering_title": "Messung und Zuordnung",
+        "check_limits": "Die geltenden Grenzen sind separat zu prüfen.",
+        "supply_metering_text": (
+            "Alle Parteien verwenden intelligente Zähler gemäss den Vorgaben des Netzbetreibers. "
+            "Je Viertelstunde wird der gleichzeitig verbrauchte Anteil der lokalen Produktion "
+            "proportional zum Verbrauch verteilt. Überschüsse werden den Anlagen proportional "
+            "zur Produktion zugerechnet. Die Einspeisevergütung steht den Anlageninhabern zu. "
+            "Bei Lücken fordert die ZEV-Verwaltung zuerst eine Nachlieferung an. Ohne abrechenbaren Ersatzwert "
+            "oder dokumentierte, vereinbarte Schätzung bleibt die Abrechnung gesperrt. Spätere "
+            "Korrekturen sind für Bezug und Verkauf zu prüfen. Bereits erfolgte Auszahlungen "
+            "werden separat abgeglichen."
+        ),
         "metering_text": (
             "Alle Parteien nutzen Smart Meter gemäss den Vorgaben des Netzbetreibers. Die "
             "Zuordnung erfolgt pro Messintervall: Lokale Energie ist derjenige Teil der Produktion, der "
@@ -665,6 +676,17 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "applicable et les exigences du gestionnaire de réseau."
         ),
         "metering_title": "Mesure et attribution",
+        "check_limits": "Les limites applicables doivent être vérifiées séparément.",
+        "supply_metering_text": (
+            "Toutes les parties utilisent des compteurs intelligents conformes aux exigences du "
+            "gestionnaire de réseau. Par quart d’heure, la production consommée localement est "
+            "répartie au prorata de la consommation simultanée. Les excédents sont attribués aux "
+            "installations au prorata de leur production. La rétribution de l’injection revient "
+            "aux propriétaires. En cas de lacune, le gestionnaire du RCP demande d’abord un nouvel envoi. La facturation "
+            "reste bloquée sans valeur de remplacement facturable ou estimation convenue et "
+            "documentée. Toute correction nécessite de vérifier achats et ventes. Les versements "
+            "déjà effectués sont régularisés séparément."
+        ),
         "metering_text": (
             "Toutes les parties utilisent des compteurs intelligents conformément aux prescriptions du "
             "gestionnaire de réseau. L'attribution a lieu par intervalle de mesure : l'énergie locale "
@@ -1042,6 +1064,17 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "del gestore di rete."
         ),
         "metering_title": "Misurazione e attribuzione",
+        "check_limits": "I limiti applicabili vanno verificati separatamente.",
+        "supply_metering_text": (
+            "Tutte le parti usano contatori intelligenti secondo le prescrizioni del gestore di rete. "
+            "Per ogni quarto d’ora la produzione consumata localmente è ripartita in proporzione "
+            "al consumo simultaneo. Le eccedenze sono attribuite agli impianti in proporzione alla "
+            "produzione. La rimunerazione dell’immissione spetta ai proprietari. In caso di lacune "
+            "il gestore del RCP richiede prima un nuovo invio. La fatturazione resta bloccata in assenza di un valore "
+            "sostitutivo fatturabile o di una stima concordata e documentata. Le correzioni richiedono "
+            "una verifica degli acquisti e delle vendite. I versamenti già effettuati si riconciliano "
+            "separatamente."
+        ),
         "metering_text": (
             "Tutte le parti utilizzano contatori intelligenti conformi alle prescrizioni del gestore di rete. "
             "L'attribuzione avviene per intervallo di misurazione: l'energia locale è la parte della produzione "
@@ -1413,6 +1446,16 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "arrangements is subject to applicable law and the grid operator's requirements."
         ),
         "metering_title": "Metering and allocation",
+        "check_limits": "Applicable limits must be checked separately.",
+        "supply_metering_text": (
+            "All parties use smart meters as required by the grid operator. Each quarter hour, "
+            "local production consumed within the community is allocated in proportion to "
+            "simultaneous consumption. Surplus production is allocated to plants in proportion "
+            "to production. Feed-in payments belong to the plant owners. For missing readings, the community manager "
+            "first requests redelivery. Billing remains blocked without billable replacements "
+            "or documented, agreed estimates. Review purchases and sales together after any "
+            "correction. Reconcile settled payouts separately."
+        ),
         "metering_text": (
             "All parties use smart meters in accordance with the grid operator's requirements. Local "
             "production is allocated per metering interval: local energy is the share of production "

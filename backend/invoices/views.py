@@ -899,6 +899,28 @@ class InvoiceViewSet(
             success_summary=lambda invoice: f"Cancelled invoice {_invoice_target_display(invoice)}.",
         )
 
+    @action(detail=True, methods=["get"], url_path="local-price-detail", permission_classes=[IsAuthenticated])
+    def local_price_detail(self, request, pk=None):
+        from .local_evidence import InvalidEvidence, reconcile
+
+        invoice = self.get_object()
+        items = list(invoice.items.all())
+        if not access.can_manage(request.user, invoice.zev) or not any(i.is_supply_demand for i in items):
+            raise Http404
+        try:
+            raw = request.query_params.get("date", "")
+            day = date_type.fromisoformat(raw)
+            if raw != day.isoformat() or not invoice.period_start <= day <= invoice.period_end:
+                raise ValueError
+        except ValueError:
+            return Response({"code": "invalid_date"}, status=400)
+        evidence = getattr(invoice, "local_price_evidence", None)
+        try:
+            rows = reconcile(invoice, items, evidence and evidence.payload, day)
+        except InvalidEvidence:
+            return Response({"code": "local_price_evidence_invalid"}, status=409)
+        return Response({"rows": rows}, headers={"Cache-Control": "private, no-store"})
+
     @action(detail=True, methods=["post"], url_path="calculation-preview",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def calculation_preview(self, request, pk=None):

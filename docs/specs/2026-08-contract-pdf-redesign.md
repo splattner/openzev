@@ -162,6 +162,15 @@ invoice PDF uses, so both documents print identical date formats.
 
 ### 4.2 Local tariff display rows
 
+[Supply and demand](2026-12-supply-demand-local.md#7-outside-settlement)
+uses the derived row with `fixed_share=True` and `supply_demand=True`, a dash for the
+unknown rate, the localized name in `rate_description` and a key to the formula in
+`rate_note`. Clause 5 and the appendix print `rule` with the formula and the selected
+cap or its absence. VAT treatment follows the ZEV. The appendix gives an example
+before limits and asks the parties to check the applicable limits.
+Clause 6 uses `supply_metering_text` for redelivery, agreed estimates, review
+of both sides and separate settlement of existing payouts.
+
 [Fixed share](2026-12-fixed-share-local.md) produces one row with
 `fixed_share=True`, `pct=None`, the percentage or null in `cap`, the localized formula, add-on inclusion
 when selected and optional floor and cap in `rate_description`, and a dated daily mean in Rp/kWh (three decimals).

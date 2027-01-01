@@ -11,8 +11,8 @@ from .dynamic.models import DynamicTariffSource
 from .dynamic.services import tariff_has_dynamic_billing_evidence
 from .importers.planner import CandidateStatus
 from .models import (
-    BillingMode, EnergyType, PeriodType,
-    Tariff, TariffCategory, TariffPeriod, validate_month_list,
+    DERIVED_LOCAL_MODES, BillingMode, EnergyType, PeriodType,
+    Tariff, TariffCategory, TariffPeriod, changes_supply_mode, validate_month_list,
 )
 from .periods import has_window, is_catch_all, months_of, weekdays_of
 from .errors import TariffValidationMixin, error_detail, model_validation_error
@@ -296,6 +296,10 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
                 )})
 
         billing_mode = attrs.get("billing_mode") or getattr(self.instance, "billing_mode", BillingMode.ENERGY)
+        if self.instance and changes_supply_mode(self.instance.billing_mode, billing_mode):
+            raise serializers.ValidationError({"billing_mode": error_detail(
+                "Start a new series.", "supply_demand_mode_change",
+            )})
         energy_type = attrs.get("energy_type") if "energy_type" in attrs else getattr(self.instance, "energy_type", None)
         fixed_price_chf = attrs.get("fixed_price_chf") if "fixed_price_chf" in attrs else getattr(self.instance, "fixed_price_chf", None)
         dynamic_source = attrs.get("dynamic_source") if "dynamic_source" in attrs else getattr(self.instance, "dynamic_source_id", None)
@@ -367,10 +371,10 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
             attrs["fixed_price_chf"] = None
             attrs["minimum_price_chf_per_kwh"] = None
 
-        elif billing_mode == BillingMode.FIXED_SHARE:
+        elif billing_mode in DERIVED_LOCAL_MODES:
             if self.initial_data.get("periods"):
                 raise serializers.ValidationError({"periods": error_detail(
-                    "Fixed share has no bands.", "bands_energy_only",
+                    "Derived prices have no bands.", "bands_energy_only",
                 )})
         else:
             # Fixed-fee billing modes

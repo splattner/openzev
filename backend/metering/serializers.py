@@ -6,7 +6,7 @@ from .deletion import protection_code
 class MeterReadingSerializer(serializers.ModelSerializer):
     class Meta:
         model = MeterReading
-        fields = "__all__"
+        exclude = ["estimate_ref"]
         read_only_fields = tuple(field.name for field in MeterReading._meta.fields)
 
 

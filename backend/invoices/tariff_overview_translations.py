@@ -8,6 +8,7 @@ same category with two different words.
 
 TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
     "de": {
+        "supply_vat": "Für den lokalen Preis enthält der Netzpreis die anfallende Vorsteuer. Die Netzkomponenten sind netto ausgewiesen.",
         "fixed_share_vat": "Beim festen Produzentenanteil enthält der Netzpreis im Tagesmittel bereits die anfallende Vorsteuer. Die Netzkomponenten sind netto ausgewiesen.",
         "document_label": "Tarifübersicht",
         "all_versions": "Alle Versionen",
@@ -84,6 +85,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "fr": {
+        "supply_vat": "Pour le prix local, le prix du réseau inclut la TVA en amont applicable. Les composantes du réseau sont indiquées hors TVA.",
         "fixed_share_vat": "Pour la part fixe du producteur, le prix du réseau utilisé dans la moyenne journalière inclut déjà la TVA en amont applicable. Les composantes du réseau sont indiquées hors TVA.",
         "document_label": "Aperçu des tarifs",
         "all_versions": "Toutes les versions",
@@ -163,6 +165,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "it": {
+        "supply_vat": "Per il prezzo locale, il prezzo di rete include l’imposta precedente applicabile. Le componenti di rete sono indicate al netto dell’IVA.",
         "fixed_share_vat": "Per la quota fissa del produttore, il prezzo di rete usato nella media giornaliera include già l’imposta precedente applicabile. Le componenti di rete sono indicate al netto dell’IVA.",
         "document_label": "Panoramica tariffe",
         "all_versions": "Tutte le versioni",
@@ -242,6 +245,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "en": {
+        "supply_vat": "The grid price used for local energy includes applicable input VAT. Grid components are shown net.",
         "fixed_share_vat": "Fixed-share daily means already include applicable input VAT in the grid price. Grid components are shown net.",
         "document_label": "Tariff overview",
         "all_versions": "All versions",

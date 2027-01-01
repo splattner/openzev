@@ -146,6 +146,21 @@ class ReadingChangeKind(models.TextChoices):
     METADATA = "metadata", "Metadata"
 
 
+class MeterOperatingDay(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    metering_point = models.ForeignKey(MeteringPoint, on_delete=models.CASCADE, related_name="operating_days")
+    date = models.DateField()
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    operator_ref = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["metering_point", "date"], name="unique_meter_operating_day"),
+            models.CheckConstraint(condition=models.Q(end__gt=models.F("start")), name="positive_service_window"),
+        ]
+
+
 class MeterReading(models.Model):
     """A single energy reading for a metering point."""
 
@@ -153,6 +168,7 @@ class MeterReading(models.Model):
     metering_point = models.ForeignKey(
         MeteringPoint, on_delete=models.CASCADE, related_name="readings"
     )
+    estimate_ref = models.CharField(max_length=100, blank=True, default="")
     timestamp = models.DateTimeField(help_text="Start of the measurement interval (UTC)")
     energy_kwh = models.DecimalField(max_digits=12, decimal_places=4)
     direction = models.CharField(max_length=5, choices=ReadingDirection.choices, default=ReadingDirection.IN)

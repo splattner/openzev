@@ -51,6 +51,27 @@ async function pane(props: Record<string, unknown> = {}): Promise<HTMLElement> {
 }
 
 describe('TariffDetailPane', () => {
+    it('shows the local pricing inputs, both steps and the example without opening a menu', async () => {
+        const local = { ...current, category: 'energy', billing_mode: 'supply_demand', energy_type: 'local', fixed_price_chf: null }
+        const supply = { ...series, ...local, version_count: 1, versions: [local] }
+        const container = await pane({ series: supply, allSeries: [supply] })
+        expect(container.querySelector('.tariff-version-card-price')?.getAttribute('title')).toBe('supply.pendingPrice')
+        expect(container.querySelector('.supply-guidance h3')?.textContent).toBe('supply.whenToUse')
+        expect(container.querySelector('.supply-guidance')?.textContent).toContain('supply.suitability')
+        expect(container.textContent).not.toContain('supply.coverage')
+        const calculation = container.querySelector('.supply-calculation')!
+        expect(calculation.closest('details')).toBeNull()
+        expect(calculation.querySelector('h3')?.textContent).toBe('supply.howCalculated')
+        expect(calculation.textContent).toContain('supply.inputs')
+        expect(calculation.textContent).toContain('supply.rateInputs')
+        expect(calculation.textContent).toContain('supply.rule')
+        expect(calculation.textContent).toContain('supply.weightFormula')
+        expect(calculation.textContent).toContain('supply.weightExample')
+        expect(calculation.textContent).toContain('supply.priceExample')
+        expect(calculation.textContent).toContain('supply.priceFormula')
+        expect(calculation.textContent).toContain('supply.limits')
+    })
+
     it('names the icon-only edit by its validity window and edits that version', async () => {
         const onEditTariff = vi.fn()
         const container = await pane({ onEditTariff })

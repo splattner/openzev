@@ -95,6 +95,7 @@ class Invoice(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # Unique per ZEV, not globally — see the Meta constraint below.
     invoice_number = models.CharField(max_length=50)
+    has_estimated_readings = models.BooleanField(default=False, editable=False)
     # Structured Swiss QR slips use a 21-character CH/LI account.
     payment_iban = models.CharField(max_length=21, blank=True, editable=False)
     payment_reference = models.CharField(max_length=27, blank=True, editable=False)
@@ -489,6 +490,13 @@ class InvoiceReadingImpact(models.Model):
         return f"reading impact on {self.invoice_id} ({self.resolution or 'open'})"
 
 
+class InvoiceLocalPriceEvidence(models.Model):
+    invoice = models.OneToOneField(
+        Invoice, primary_key=True, on_delete=models.CASCADE, related_name="local_price_evidence",
+    )
+    payload = models.JSONField()
+
+
 class InvoiceItem(models.Model):
     """A line item on an invoice."""
 
@@ -511,6 +519,7 @@ class InvoiceItem(models.Model):
     unit_price_chf = models.DecimalField(max_digits=13, decimal_places=5, default=0)
     total_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     sort_order = models.PositiveSmallIntegerField(default=0)
+    is_supply_demand = models.BooleanField(default=False, editable=False)
     # Physical direction survives negative and zero rates. NULL for older and non-local lines.
     is_local_sale = models.BooleanField(null=True, blank=True, editable=False)
     # Immutable billing evidence. Draft charges can change or disappear independently.

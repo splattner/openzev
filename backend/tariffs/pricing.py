@@ -14,7 +14,8 @@ from accounts.models import VatRate
 from allocation.validity import civil_date, date_in_window, period_start_dt
 from allocation.validity import is_active_during as is_active_during
 from tariffs.dynamic.models import DynamicPricePoint
-from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
+from tariffs.local_limits import limit_local_price
+from tariffs.models import DERIVED_LOCAL_MODES, BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
 from zev.models import VatMode
 
@@ -132,12 +133,7 @@ def fixed_share_inputs(
 def fixed_share_price(tariff: Tariff, grid: Decimal, feed_in: Decimal) -> Decimal:
     """Keep the signed spread, then apply the optional floor and finally the optional cap."""
     price = feed_in + tariff.producer_share_percent / 100 * (grid - feed_in)
-    if tariff.local_zero_floor:
-        price = max(Decimal(0), price)
-    if tariff.grid_price_cap_percent is not None:
-        # A percentage of a negative grid price is higher than the grid price itself.
-        price = min(price, grid, tariff.grid_price_cap_percent / 100 * grid)
-    return price
+    return limit_local_price(price, grid, tariff.local_zero_floor, tariff.grid_price_cap_percent)
 
 
 class QuarterlyRmpMissing(ValueError):
@@ -283,8 +279,8 @@ def price_at(
     A static tariff is priced by its band at ``ts`` (``band``, if the caller
     resolved it already) and bills ``Decimal("0")`` without one.
     """
-    if tariff.billing_mode == BillingMode.FIXED_SHARE:
-        raise ValueError("Fixed share requires both resolved grid and feed-in prices.")
+    if tariff.billing_mode in DERIVED_LOCAL_MODES:
+        raise ValueError("Derived pricing requires resolved inputs.")
     if tariff.dynamic_source_id:
         if series is None:
             raise ValueError("A dynamic tariff is priced from its series.")

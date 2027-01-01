@@ -961,7 +961,8 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
                               promoted=promote(obs, quarantined))
             elif action == "overwrite-billable":
                 old_energy, old_resolution = existing.energy_kwh, existing.resolution
-                input_changed = old_energy != obs.energy or old_resolution != RESOLUTION_LABEL
+                input_changed = (old_energy != obs.energy or old_resolution != RESOLUTION_LABEL
+                                 or (existing.condition == "56") != (obs.condition == "56"))
                 for attr, value in values.items():
                     setattr(existing, attr, value)
                 update_billable.append(existing)

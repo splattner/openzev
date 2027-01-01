@@ -28,7 +28,7 @@ from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle, TransferArchiveThrottle
 from accounts.models import AppSettings, FeatureFlag, User
 from allocation.validity import period_window
-from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
+from metering.models import MeterOperatingDay, MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
 from . import access, onboarding, participant_import
 from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_links, lock_zev_key_share
 from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
@@ -80,7 +80,9 @@ from .transfer import (
     SECTION_DEPENDENCIES,
     SECTIONS,
     ArchiveError,
+    ArchiveLimitExceeded,
     ImportFailed,
+    InvoiceEvidenceRestricted,
     archive_filename,
     build_archive,
     import_archive,
@@ -380,6 +382,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
                 zev,
                 sections,
                 buffer,
+                user=request.user,
                 instance_name=getattr(django_settings, "INSTANCE_NAME", ""),
             )
         except ValueError as exc:
@@ -396,6 +399,10 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
                 summary=f"ZEV export failed for {zev.name}: {exc}",
                 status=AuditEventStatus.FAILED,
             )
+            if isinstance(exc, ArchiveLimitExceeded):
+                return Response({"code": "archive_limit", "detail": str(exc)}, status=400)
+            if isinstance(exc, InvoiceEvidenceRestricted):
+                return Response({"code": "omit_invoice_evidence"}, status=403)
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         buffer.seek(0)
@@ -545,7 +552,7 @@ def metering_points_with_stats():
     ).annotate(
         # A first reading stands in for EXISTS on readings, which Postgres plans as a sequential scan.
         history_protected=Q(first_reading_at__isnull=False) | Exists(rows(QuarantinedReading))
-        | Exists(rows(SupplementaryReading)) | Exists(rows(SupplementarySource)),
+        | Exists(rows(SupplementaryReading)) | Exists(rows(SupplementarySource)) | Exists(rows(MeterOperatingDay)),
     )
 
 
@@ -1157,6 +1164,56 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
 
     def get_audit_destroy_metadata(self, instance):
         return {"zev_id": str(instance.zev_id)}
+
+    @action(detail=True, methods=["get", "put", "delete"], url_path=r"operating-day/(?P<date>[^/.]+)")
+    @transaction.atomic
+    def operating_day(self, request, pk=None, date=None):
+        from datetime import date as civil_day
+        from invoices.reading_impact import flag_operating_day
+        from metering.pool import OperatingDaySerializer
+
+        point = self.get_object()
+        if not access.can_manage(request.user, point.zev) or point.zev.is_disabled:
+            raise Http404
+        try:
+            day = civil_day.fromisoformat(date)
+            if date != day.isoformat():
+                raise ValueError
+            period_window(day, day)
+        except (ValueError, OverflowError):
+            return Response({"code": "invalid_date"}, status=400)
+        if request.method in ("GET", "HEAD"):
+            row = point.operating_days.filter(date=day).first()
+            return Response(OperatingDaySerializer(row).data) if row else Response(status=204)
+        lock_zev_key_share(point.zev_id)
+        lock_billing_inputs(point.zev_id)
+        point = get_object_or_404(
+            MeteringPoint.objects.select_related("zev").select_for_update(of=("self",)),
+            pk=point.pk, zev_id=point.zev_id,
+        )
+        if not access.can_manage(request.user, point.zev) or point.zev.is_disabled:
+            raise Http404
+        row = point.operating_days.filter(date=day).first()
+        before = OperatingDaySerializer(row).data if row else None
+        if request.method == "PUT":
+            serializer = OperatingDaySerializer(row, data=request.data, context={"day": day})
+            serializer.is_valid(raise_exception=True)
+            serializer.save(metering_point=point, date=day)
+            after = serializer.data
+        else:
+            if row is None:
+                raise Http404
+            row.delete()
+            after = None
+        if before != after:
+            flag_operating_day(point, day)
+            record_audit_event(
+                request=request, action_category=AuditActionCategory.METERING, action_type="metering_point.operating_day",
+                target_type="zev.MeteringPoint", target=point, target_id=str(point.pk), target_display=point.meter_id,
+                summary=f"Updated operating times for {point.meter_id} on {date}.",
+                metadata={"day": date, "before": before, "after": after},
+            )
+        return Response(after) if after else Response(status=204)
 
     @action(
         detail=True,

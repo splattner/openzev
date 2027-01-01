@@ -28,6 +28,10 @@ places, rate to four, and prices to five; rate and prices can be null.
 
 ## Tariff estimates
 
+For active local `supply_demand`, return null `internal_energy_price_chf_per_kwh`
+and `internal_price_requires_input: true` (false otherwise). Clear both price inputs
+and select absolute mode. Require a non-negative planning estimate before calculation.
+
 Use active tariffs. For energy billed per kWh, take the first static band in
 model order or the [dynamic display average](2026-09-dynamic-tariffs.md#94-printed-documents-tariff-overview-pdf-participation-contract)
 as of today. Partial coverage uses the duration-weighted mean of priced

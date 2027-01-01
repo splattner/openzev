@@ -141,12 +141,12 @@ ID equal to its own primary ID.
   unsupported for ordinary identity edits; migration/restore code must follow
   the explicit protocol (ADR 0042).
 - **Reading history:** the read-only `history_protected` response boolean is
-  annotated from billable, held and supplementary readings or a connected supplementary source on lists/details (no extra per-row query).
+  annotated from billable, held and supplementary readings, documented operating days or a connected supplementary source on lists/details (no extra per-row query).
   The frontend disables point deletion and the type selector while it is true; the disabled
   *Delete* menu item says why (`pages.meteringPoints.deleteNeedsNoHistory`: not possible while it has
-  readings or a connected energy source; `tests/metering-points-list.test.ts`).
+  readings, operating days or a connected energy source, `tests/metering-points-list.test.ts`).
   Model saves reject changing `zev` or `meter_type` while
-  billable/held/supplementary readings or a supplementary source exists, returning field-keyed API
+  any readings, documented operating days or a supplementary source exist, returning field-keyed API
   `400`s. Model deletion also refuses either stream (`400` through the API).
   Admin disables those edits/deletion and removes bulk point deletion. Rehoming also refuses existing assignment history, even with a destination building. The effective building must belong to the destination ZEV on partial updates. Remove supplementary sources/data explicitly before deletion; they cannot silently cascade through point deletion. Imports
   hold point row locks until readings commit, so a concurrent configuration edit
@@ -246,6 +246,13 @@ Violations (raised as field-level errors in the serializer):
 ---
 
 ## 4. API endpoints
+
+A point also exposes GET, PUT and DELETE
+`/api/v1/zev/metering-points/{id}/operating-day/{date}/` to managers of enabled
+communities. The [documented operating interval](2026-12-supply-demand-local.md#partial-days)
+specifies physical coverage for the boundary date independently of assignments.
+Require `YYYY-MM-DD`. Writes lock the billing inputs and the point in the same
+community before rechecking management access and the disabled state.
 
 ### 4.1 Metering points
 

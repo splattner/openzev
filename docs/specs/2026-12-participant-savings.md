@@ -103,6 +103,13 @@ A similar imported rate cannot establish which standard product applies.
 
 ### Calculation
 
+For ranges touching [supply and demand](2026-12-supply-demand-local.md#savings-estimates-939),
+personal requests return only `{"unavailable":"privacy"}` after checking participation
+and before meter or price access. Manager replay checks the billing pool, loads both
+references and uses P + C × extra_local_pct / 100 for the split and the price.
+A pool failure gives `allocation`, a baseline price gap gives `tariff` and an
+alternative-only gap gives a null `more_local`.
+
 1. Resolve personal assignments and shared weights at the reading date
    through `invoices.replay.consumption_replay`. Price purchases by month
    with `price_invoice`, the physical pool, historical bands, percentage
@@ -115,7 +122,10 @@ A similar imported rate cannot establish which standard product applies.
    Explicit zero prices count. Mark a month `incomplete` if any selected
    day lacks an assigned consumption meter or has fewer readings than
    expected across personal and shared meters. Count daily, hourly, half-hour or
-   quarter-hour slots using the actual length of each Swiss day.
+   quarter-hour slots using the actual length of each Swiss day. For supply and
+   demand days the successful physical pool check already verifies every
+   in-service slot. A documented partial day needs no additional readings
+   outside service. Still require an assigned consumption meter.
 2. For `more_local` increase hypothetical production at each interval by
    community demand × extra points / 100. The shared allocation split caps
    local supply at demand. Zero extra points reuse the baseline. A price

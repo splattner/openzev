@@ -248,7 +248,19 @@ describe('feasibility form mapping', () => {
       retail_price_chf_per_kwh: '0.31000',
       feed_in_price_chf_per_kwh: null,
       internal_energy_price_chf_per_kwh: '0.18000',
+      internal_price_requires_input: false,
     }
+
+    it('clears both prior price choices until a manager supplies a planning estimate', () => {
+      const values = applyPrefillToFormValues(
+        { ...prefill, internal_energy_price_chf_per_kwh: null, internal_price_requires_input: true },
+        { ...defaultFeasibilityFormValues, internal_energy_price_mode: 'percentage_of_retail' },
+      )
+      expect(values.internal_energy_price_mode).toBe('absolute')
+      expect(values.internal_energy_price_chf_per_kwh).toBe('')
+      expect(feasibilityFormSchema.safeParse(values).success).toBe(false)
+      expect(feasibilityFormSchema.safeParse({ ...values, internal_energy_price_chf_per_kwh: '0' }).success).toBe(true)
+    })
 
     it('blocks a negative local estimate until corrected and accepts a floored zero', () => {
       const values = applyPrefillToFormValues(

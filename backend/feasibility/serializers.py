@@ -152,4 +152,5 @@ class FeasibilityPrefillSerializer(serializers.Serializer):
     self_consumption_rate = serializers.DecimalField(max_digits=5, decimal_places=4, allow_null=True)
     retail_price_chf_per_kwh = _PrefillPriceField()
     feed_in_price_chf_per_kwh = _PrefillPriceField()
+    internal_price_requires_input = serializers.BooleanField()
     internal_energy_price_chf_per_kwh = _PrefillPriceField()

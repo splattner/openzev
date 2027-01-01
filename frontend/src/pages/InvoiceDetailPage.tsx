@@ -22,6 +22,8 @@ import { InvoiceCreditsCard } from '../features/invoices/InvoiceCreditsCard'
 import { amountDueChf, hasCreditApplied } from '../features/invoices/invoiceCredits'
 import { isAllowed } from '../features/invoices/invoiceStatus'
 import { InvoicePaymentsCard } from '../features/invoices/InvoicePaymentsCard'
+import { useOptionalManagedZev } from '../lib/managedZev'
+import { LocalPriceDetail } from '../features/invoices/LocalPriceDetail'
 import { InvoiceDataReviewNotice } from '../features/invoices/InvoiceDataReviewNotice'
 import { InvoiceDataReviewActions } from '../features/invoices/InvoiceDataReviewActions'
 import { InvoiceEnergyChanges } from '../features/invoices/InvoiceEnergyChanges'
@@ -40,6 +42,7 @@ export function InvoiceDetailPage() {
     const { t } = useTranslation()
     const { user } = useAuth()
     const location = useLocation()
+    const selectedZevId = useOptionalManagedZev()?.selectedZevId
     const { invoiceId } = useParams<{ invoiceId: string }>()
     const { settings } = useAppSettings()
     const queryClient = useQueryClient()
@@ -250,6 +253,10 @@ export function InvoiceDetailPage() {
                         <CopyButton labelId="payment-reference-label" value={inv.payment_reference} />
                     </dd>
                 </dl>
+            )}
+            {inv.has_estimated_readings && <Notice tone="warning">{t('supply.invoiceEstimate')}</Notice>}
+            {canManageAccessLink && inv.items?.some(item => item.is_supply_demand) && (
+                <LocalPriceDetail key={JSON.stringify([user?.id, selectedZevId, inv.zev, inv.id])} invoice={inv} />
             )}
             <InvoiceAppliedCreditsCard invoice={inv} />
             {inv.needs_data_review && (

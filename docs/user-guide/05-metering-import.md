@@ -152,7 +152,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
    - Check **Direction**. Consumption meters accept `in`, production meters accept `out`, and bidirectional meters accept both.
      A nonzero mismatch rejects the entire row, including all daily intervals, and blocks **Start Import** for all selected files. Check the **Direction column** mapping and meter type, then reload the preview. openZEV skips all-zero rows in the wrong direction.
-   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or intervals in both layouts. Readings with the same energy and interval keep their original source and batch.
+   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite replaces changed values or intervals. A measurement also replaces an estimate at the same value. An unchanged merged hour keeps its original source and batch.
    - Review **Errors**: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).
 
 5. **Review Import Options**
@@ -398,6 +398,28 @@ and available to admins, managers and viewers; participants do not see it.
 XML and gzip uploads are limited to 50 MB, with a 100 MB limit after
 decompression.
 
+## Complete readings for supply and demand
+
+In **Data Quality**, check the meter list, including unassigned points.
+Document a connection or removal with the operator’s reference and the
+start and end including UTC offsets. Include any quarter hour that overlaps
+service. Ownership stays unchanged. Bidirectional meters need IN and OUT
+even when one value is zero.
+
+Request redelivery first. If the download exceeds the row limit, choose a shorter period.
+For permanent gaps, download the missing slots,
+fill every blank with an agreed kWh value and import the file as standard CSV
+with the approval reference. These are 15-minute interval starts. A blank,
+held or existing slot blocks the file. Withdraw that import before replacing
+it. Without agreement, settle manually. Estimated inputs are marked on bills.
+
+If a Swiss autumn day lists 96 slots, compare the total with the register.
+Keep **One hour is missing** unless the source added the two hours together.
+Only then choose **Both hours combined** and preview again. openZEV divides each of four values
+between the two hours, marks all eight as estimates and preserves total kWh.
+This can change prices. To correct the split, overwrite both hours together.
+Withdrawing the import removes the entire batch.
+
 ## Timestamp Handling
 
 openZEV stores every reading as an exact moment in time and does all
@@ -431,9 +453,9 @@ and adjacent periods against the source and resolve any discrepancies.
 - On the last Sunday of **October**, 02:00–02:59 happens twice. When a file
   lists that hour twice for a meter, the first occurrence is read as summer
   time and the second as winter time — both are imported.
-  If a quarter-hour file lists it only once, set **Interval** to **15 minutes**.
-  Four quarter-hours then stay empty. The listed values may contain the energy
-  of both hours. Ask your grid operator.
+  If a standard quarter-hour file lists it once, check the register total
+  before choosing **One hour is missing** or **Both hours combined**. This
+  gap alone needs no manual interval selection.
 - On the last Sunday of **March**, 02:00–02:59 does not exist. Rows at those
   times with energy 0 are skipped with a warning in the import protocol; a row
   with energy there is reported as an error.

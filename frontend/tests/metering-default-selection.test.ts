@@ -58,6 +58,7 @@ vi.mock('../src/lib/managedZev', () => {
 })
 
 vi.mock('../src/lib/appSettings', () => ({
+    toDayJsDateFormat: () => 'DD.MM.YYYY',
     useAppSettings: () => ({ settings: {} }),
     formatShortDate: (d: string) => d,
 }))

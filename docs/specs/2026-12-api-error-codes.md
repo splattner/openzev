@@ -146,6 +146,15 @@ or a late collision returns 409 with the same code. The wizard prompts for a
 fresh preview. See [metering import §5.6](2026-03-metering-import-and-quality.md)
 for rejected logs and replay.
 
+CSV preview and upload preserve the legacy `error` string alongside `detail`.
+Approved estimates can return `csv_estimate_reference`, `csv_estimate_format` or
+`csv_estimate_slot`. Repeated-hour selection can return `csv_autumn_series` or
+`csv_autumn_overwrite`. These 400 responses reject the file without writes.
+A missing-slot CSV larger than the import row limit returns 400
+`missing_slots_limit`. Select a shorter period. Transfer exports containing
+restricted invoice calculations return 403 `omit_invoice_evidence`. An export
+that would exceed the transfer import limits returns 400 `archive_limit`.
+
 [First password setup](2026-03-community-and-access.md#58-first-password-setup)
 returns 403 `initial_password_required` on restricted JWT requests and 400 with
 the same code for impersonating a pending target. Reusing an issued first

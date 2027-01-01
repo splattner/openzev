@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { stepDetailText } from '../src/features/overview/readinessPresentation'
+import { stepBreakdown, stepDetailText } from '../src/features/overview/readinessPresentation'
 import type { ReadinessStep } from '../src/types/api'
 
 const t = ((key: string, options?: Record<string, unknown>) =>
@@ -10,6 +10,20 @@ const step = (detail_data?: ReadinessStep['detail_data']): ReadinessStep => ({
 } as ReadinessStep)
 
 const k = (key: string) => `pages.dashboard.cockpit.stepDetails.${key}`
+
+it('identifies an out-of-service reading including its repeated-hour offset and further problems', () => {
+    const warning: ReadinessStep = { ...step({
+        supply_gaps: [{ meter_id: 'PV', code: 'supply_outside', direction: 'out', start: '2026-10-25T02:15:00+01:00' }],
+        more_supply_gaps: 4,
+    }), key: 'metering', status: 'warn' }
+    const format = () => '25.10.2026'
+    const title = stepDetailText(warning, t, format)
+    expect(title).toContain('supply_outside')
+    expect(title).toContain('25.10.2026 02:15 +01:00')
+    const details = stepBreakdown(warning, t, format)
+    expect(details?.rows[0].label).toBe('PV OUT')
+    expect(details?.more).toContain('"count":4')
+})
 
 describe('readiness approval step', () => {
     it('only counts the drafts when nothing needs attention', () => {

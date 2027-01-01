@@ -706,6 +706,29 @@ prices. Invoices use the kWh of each interval. Check **Overview** for missing
 prices: both inputs are required even if nothing is exported, and quarterly BFE
 prices can delay a monthly bill until after quarter-end.
 
+### Supply and demand
+
+End the existing local energy tariff and create a differently named series.
+Choose **Supply and demand**. Set up one feed-in base and the grid price.
+Compare consumption and production in the ZEV by quarter hour. Equal annual
+totals can hide large daytime surpluses. There is no fixed kWh threshold.
+
+With feed-in at 8 Rp/kWh
+and grid power at 27.6 Rp/kWh, using 1 kWh and producing 3 kWh gives
+**12.9 Rp/kWh** before limits. Doubling both quantities gives the same
+price. Swapping them gives **22.7 Rp/kWh**.
+
+You can include feed-in add-ons, apply a zero floor and then cap the rate
+at a percentage of the grid price. A negative grid price takes precedence
+over the floor when capped. Without a cap, local energy can cost more than
+grid energy. Check the contract and applicable cost limits separately.
+
+[Check readings](05-metering-import.md) on both sides first. There is no
+advance price or local price feed. For planning, enter your own estimate.
+The invoice shows a kWh-weighted average. A single trade can reveal the
+community ratio. Only managers can check individual quarter hours or
+simulate changes in production for these periods.
+
 ### Grid Energy Tariff
 
 Charges for energy consumed from the external grid (not covered by local production).

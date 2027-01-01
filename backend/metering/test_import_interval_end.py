@@ -173,9 +173,9 @@ class IntervalEndImportTests(TestCase):
 
     def test_autumn_hour_listed_once_leaves_four_quarter_hours_absent(self):
         rows = self._merged_autumn_rows()
-        for send in (preview_csv, upload_csv):
-            errors = self._send_directions(send, rows)["errors"]
-            self.assertEqual([error["code"] for error in errors], ["standard_interval_required"])
+        detected = self._send_directions(preview_csv, rows)
+        self.assertTrue(detected["autumn_hour_once"])
+        self.assertEqual(detected["interval_minutes"], 15)
         self.assertFalse(MeterReading.objects.exists())
 
         preview = self._send_directions(preview_csv, rows, standard_interval_minutes=15)

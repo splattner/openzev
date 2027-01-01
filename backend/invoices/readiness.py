@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from uuid import UUID
 
 from django.db.models import Exists, F, OuterRef, Q, Subquery, Window
@@ -19,13 +20,14 @@ from django.utils.timezone import is_aware, now
 from allocation.read_model import community_allocation_readings
 from allocation.validity import business_tz, civil_date, is_active_during, period_start_dt, period_window
 from metering.coverage import ReadingDays, reading_days
+from metering.pool import aligned, supply_days
 from metering.models import ReadingResolution
 from tariffs.dynamic import protocol
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.fetch import coverage_gaps
-from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
-from tariffs.pricing import DynamicSeries, fixed_share_inputs, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
+from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource, FetchStatus
+from tariffs.models import DERIVED_LOCAL_MODES, ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
+from tariffs.pricing import DynamicSeries, fixed_share_inputs, floored, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, InvoiceLanguage, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
 from zev.parties import issuers_on
@@ -238,6 +240,36 @@ def _dynamic_uncovered_days_by_source(
     return uncovered_by_source
 
 
+def _supply_price_conflicts(tariffs, pool):
+    """Check boundaries once per source, applying the same effective floors as settlement."""
+    conflicts = {}
+    if not pool:
+        return conflicts
+    begin, end = period_window(min(pool), max(pool))
+    by_source = {}
+    for tariff in tariffs:
+        if tariff.dynamic_source_id:
+            by_source.setdefault(tariff.dynamic_source_id, []).append(tariff)
+    for source, active in by_source.items():
+        points = DynamicPricePoint.objects.filter(
+            source_id=source, valid_from__lt=end, valid_to__gt=begin,
+        ).order_by("valid_from").values_list("valid_from", "valid_to", "price_chf_per_kwh")
+        for (_, stop, before), (start, _, after) in pairwise(points.iterator()):
+            if stop < start or (stop == start and (aligned(start) or before == after)):
+                continue
+            day = civil_date(max(start, begin))
+            if day not in pool:
+                continue
+            for tariff in active:
+                if not is_active(tariff, day):
+                    continue
+                if stop > start:
+                    conflicts.setdefault(day, set()).add("dynamic_price_overlap")
+                elif not is_statutory_premium(tariff) and floored(tariff, before) != floored(tariff, after):
+                    conflicts.setdefault(day, set()).add("dynamic_reading_price_change")
+    return conflicts
+
+
 def _quarterly_reference_missing_days(source_ids: set, start: date, end: date) -> dict:
     """Days each reference source lacks a point spanning exactly the day's Zurich quarter.
 
@@ -346,7 +378,7 @@ def _uncovered_tariff_days(
         for t in energy_tariffs:
             if not is_active(t, day):
                 continue
-            if t.billing_mode == BillingMode.FIXED_SHARE:
+            if t.billing_mode in DERIVED_LOCAL_MODES:
                 _, problem = fixed_share_inputs(t, [a for a in tariffs if is_active(a, day)], banded)
                 if problem:
                     issues.add(problem)
@@ -399,6 +431,20 @@ def _uncovered_tariff_days(
     return uncovered, issues, problems
 
 
+def _day_ranges(uncovered_days):
+    ranges: list[dict] = []
+    range_start = prev = uncovered_days[0]
+    for day in uncovered_days[1:]:
+        if day == prev + timedelta(days=1):
+            prev = day
+            continue
+        ranges.append({"from": range_start.isoformat(), "to": prev.isoformat()})
+        range_start = prev = day
+    ranges.append({"from": range_start.isoformat(), "to": prev.isoformat()})
+
+    return ranges
+
+
 def _tariffs_step_from_list(
     energy: list[Tariff],
     pct: list[Tariff],
@@ -407,6 +453,7 @@ def _tariffs_step_from_list(
     dynamic_uncovered: dict | None = None,
     reference_missing: dict | None = None,
     coarse_days: set[date] | None = None,
+    conflicts: dict | None = None,
 ) -> StepResult:
     tariffs_link = "/tariffs"
     if not energy and not pct:
@@ -422,18 +469,14 @@ def _tariffs_step_from_list(
     uncovered_days, issues, problems = _uncovered_tariff_days(
         energy, pct, period_start, period_end, dynamic_uncovered, reference_missing, coarse_days,
     )
+    if conflicts:
+        days = {day for day in conflicts if period_start <= day <= period_end}
+        for day in days:
+            issues.update(conflicts[day])
+        uncovered_days = sorted(days.union(uncovered_days))
     if not uncovered_days:
         return StepResult("tariffs", "ok", 0)
-    ranges: list[dict] = []
-    range_start = prev = uncovered_days[0]
-    for day in uncovered_days[1:]:
-        if day == prev + timedelta(days=1):
-            prev = day
-            continue
-        ranges.append({"from": range_start.isoformat(), "to": prev.isoformat()})
-        range_start = prev = day
-    ranges.append({"from": range_start.isoformat(), "to": prev.isoformat()})
-
+    ranges = _day_ranges(uncovered_days)
     visible = ranges[:4]
     extra = max(0, len(ranges) - len(visible))
     detail = ("Incomplete tariff pricing: " if issues or problems else "No energy tariff covers: ") + ", ".join(
@@ -536,6 +579,8 @@ class BulkData:
     stale_charge_drafts: list[Invoice] = field(default_factory=list)
     draft_payment_address_issues: dict[UUID, dict] = field(default_factory=dict)
     drafts_to_regenerate: set[UUID] = field(default_factory=set)
+    pool: dict = field(default_factory=dict)
+    supply_conflicts: dict = field(default_factory=dict)
     blocked_market_drafts: set[UUID] = field(default_factory=set)
 
 
@@ -671,7 +716,9 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .order_by("-created_at", "id")
     ]
     address_issues, regenerate = _draft_payment_issues(zev, [draft for draft in drafts if draft.amount_due_chf > 0])
+    pool = supply_days(zev, energy, span_start, span_end)
     return BulkData(
+        pool=pool, supply_conflicts=_supply_price_conflicts(energy, pool),
         meter_id_by_mp=meter_id_by_mp,
         participants=participants,
         assignments=assignments,
@@ -765,9 +812,45 @@ def _gap_days_text(missing: int, partial: int) -> str:
 
 
 def _bulk_metering(data: BulkData, period_start: date, period_end: date, billable: set[UUID]) -> StepResult:
+    readings = data.readings
+    reports = {d: r for d, r in data.pool.items() if period_start <= d <= period_end}
+    if reports:
+        failed = [day for day, report in reports.items() if report.problems]
+        if failed:
+            examples = []
+            for day in failed:
+                for (code, meter, direction), ts in reports[day].examples.items():
+                    examples.append({
+                        "meter_id": meter, "direction": direction, "start": ts.astimezone(business_tz()).isoformat(),
+                        "code": code,
+                    })
+                    if len(examples) == 8:
+                        break
+                if len(examples) == 8:
+                    break
+            ranges = _day_ranges(failed)
+            return StepResult(
+                "metering", "warn", len(failed),
+                detail="Check both directions, operating times and quarter-hour readings.",
+                detail_data={
+                    "price_issues": sorted({code for report in reports.values() for code in report.problems}),
+                    "ranges": ranges[:4], "more_ranges": max(0, len(ranges) - 4),
+                    "supply_gaps": examples,
+                    "more_supply_gaps": sum(r.failure_count for r in reports.values()) - len(examples),
+                },
+                link=f"/metering/quality?period_start={period_start}&period_end={period_end}",
+            )
+        readings = dict(readings)
+        covered = {}
+        for day, report in reports.items():
+            for mp_id in report.meters:
+                covered.setdefault(mp_id, set()).add(day)
+        for mp_id, days in covered.items():
+            old = readings.get(mp_id, ReadingDays())
+            readings[mp_id] = ReadingDays(old.counts | dict.fromkeys(days, 1), old.partial - days)
     coverage = meter_coverage(
         ((mp_id, vf, vt) for pid, mp_id, vf, vt in data.assignments if pid in billable),
-        data.readings, period_start, period_end,
+        readings, period_start, period_end,
     )
     if not coverage:
         return StepResult("metering", "ok", 0)
@@ -1193,7 +1276,7 @@ def _bulk_period_readiness(
         _bulk_assignments(data, period_start, period_end),
         _tariffs_step_from_list(
             data.energy, data.pct, period_start, period_end, data.dynamic_uncovered, data.reference_missing,
-            data.coarse_days,
+            data.coarse_days, data.supply_conflicts,
         ),
         generation_conflicts,
         _bulk_data_corrections(data, period_start, period_end),

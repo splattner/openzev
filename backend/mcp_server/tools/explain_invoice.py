@@ -10,6 +10,7 @@ def _invoice_block(data: dict) -> dict:
     block = {
         "id": data["id"],
         "invoice_number": data.get("invoice_number", ""),
+        "has_estimated_readings": data.get("has_estimated_readings", False),
         "participant_name": data.get("participant_name", ""),
         "period_start": data.get("period_start"),
         "period_end": data.get("period_end"),
@@ -55,12 +56,14 @@ def _lines(data: dict) -> list[dict]:
     lines = []
     for item in data.get("items", []):
         unit = item.get("unit") or "kWh"
+        quantity = item.get("quantity_kwh")
         line = {
             "type": item.get("item_type"),
             "description": item.get("description", ""),
             # The quantity is in ``unit``: kWh for energy lines, months for
             # fee lines. ``quantity_kwh`` is only set when it really is kWh.
-            "quantity": kwh(item.get("quantity_kwh")),
+            # Match the four places participants can verify on a weighted line.
+            "quantity": float(quantity) if item.get("is_supply_demand") and quantity is not None else kwh(quantity),
             "unit": unit,
             "unit_price": item.get("unit_price_chf"),
             "amount_chf": chf(item.get("total_chf")),

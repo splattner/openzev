@@ -642,6 +642,43 @@ describe('Local fixed share', () => {
         producer_share_percent: '12.34', local_zero_floor: true, grid_price_cap_percent: '80.00',
     })
 
+    it('drops the fixed share and price fields when switching to measured supply and demand', async () => {
+        const { container, onSubmit } = await tariffForm([], null)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        const modes = control<HTMLSelectElement>(container, 'pages.tariffs.form.billingMode', 'select')
+        await choose(modes, 'fixed_share')
+        expect(container.textContent).not.toContain('supply.suitability')
+        expect(container.textContent).not.toContain('supply.howCalculated')
+        await choose(modes, 'supply_demand')
+        expect(field(container, 'pages.tariffs.form.producerShare')).toBeUndefined()
+        expect(field(container, 'pages.tariffs.form.dynamicSource')).toBeUndefined()
+        expect(container.textContent).toContain('supply.suitability')
+        expect(container.textContent).toContain('supply.rule')
+        expect(container.textContent).toContain('supply.howCalculated')
+        expect(container.textContent).toContain('supply.priceFormula')
+        expect(container.textContent).toContain('supply.coverage')
+        expect(container.textContent).toContain('supply.risk')
+        expect(container.textContent).toContain('supply.limits')
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.priceCap', 'input'), '80'))
+        await submit(container)
+        const submitted = onSubmit.mock.calls[0][0]
+        expect(submitted).toMatchObject({
+            billing_mode: 'supply_demand', energy_type: 'local', grid_price_cap_percent: '80',
+            include_feed_in_add_ons: false, local_zero_floor: false, fixed_price_chf: null, dynamic_source: null,
+        })
+        expect(submitted).not.toHaveProperty('producer_share_percent')
+    })
+
+    it('shows the calculation inline when scheduling a supply and demand price', async () => {
+        const { container } = await versionForm([], version({
+            billing_mode: 'supply_demand', energy_type: 'local', dynamic_source: null,
+        }))
+        expect(container.textContent).toContain('supply.howCalculated')
+        expect(container.textContent).toContain('supply.priceExample')
+        expect(container.querySelector('.supply-calculation')?.closest('details')).toBeNull()
+        expect(container.textContent).toContain('supply.limits')
+    })
+
     it('starts at the midpoint and submits only local pricing inputs', async () => {
         const { container, onSubmit } = await tariffForm([], null)
         await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))

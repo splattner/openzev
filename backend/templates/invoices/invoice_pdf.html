@@ -572,7 +572,7 @@
                         {% endif %}
                         {% endif %}
                         <td>{{ item.description }}</td>
-                        <td class="numeric quantity-cell">{{ item.quantity_kwh|floatformat:2 }} {{ item.unit_label }}</td>
+                        <td class="numeric quantity-cell">{% if item.is_supply_demand %}{{ item.quantity_kwh|floatformat:4 }}{% else %}{{ item.quantity_kwh|floatformat:2 }}{% endif %} {{ item.unit_label }}</td>
                         <td class="numeric">{{ item.unit_price_chf|floatformat:5 }}</td>
                         <td class="numeric">{{ item.total_chf|floatformat:2 }}</td>
                     </tr>
@@ -594,6 +594,8 @@
                     <p><strong>{{ tr.draft_payment_warning }}</strong></p>
                     {% endif %}
                     <div class="eyebrow notes-label">{{ tr.notes_label }}</div>
+                    {% if supply_legend %}<p>{{ supply_legend }}</p>{% endif %}
+                    {% if estimated_note %}<p><strong>{{ estimated_note }}</strong></p>{% endif %}
                     {% if invoice.notes %}{{ invoice.notes }}{% else %}{{ tr.notes_default }}<br>{{ tr.notes_question }}{% endif %}
                     <div class="thank-you">{{ tr.thank_you }}</div>
                 </div>

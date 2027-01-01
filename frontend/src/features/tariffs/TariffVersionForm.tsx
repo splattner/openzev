@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useTariffSources } from './useTariffSources'
@@ -8,6 +9,7 @@ import { FormModalFooter } from '../../components/FormModalFooter'
 import { Notice } from '../../components/Notice'
 import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
+import { SupplyDemandExplanation } from '../../components/SupplyDemandExplanation'
 import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import { formatChf, formatPercent } from '../../lib/numbers'
@@ -19,7 +21,7 @@ import {
 } from './FeedInFields'
 import { FixedShareFields } from './FixedShareFields'
 import { validPriceCap, validProducerShare } from './useTariffForms'
-import { fixedShareText, formatBandApplies, formatBandPrices } from './rateLines'
+import { derivedRateText, formatBandApplies, formatBandPrices } from './rateLines'
 import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { validityRange } from './datePresentation'
 import { versionBefore } from './validity'
@@ -141,8 +143,9 @@ export function TariffVersionForm({
   // (§5.7) — it is never dynamic, so no `!isDynamic` guard is needed for it.
   const isPercentage = series.billing_mode === 'percentage_of_energy'
   const usesPeriods = (series.billing_mode === 'energy' && !isDynamic) || isPercentage
-  const isFixedShare = series.billing_mode === 'fixed_share'
-  const usesFixedPrice = !usesPeriods && !isDynamic && !isFixedShare
+  const supply = series.billing_mode === 'supply_demand'
+  const isDerived = isDerivedLocalMode(series.billing_mode)
+  const usesFixedPrice = !usesPeriods && !isDynamic && !isDerived
   const usesMinimumPrice = isDynamic && isFeedInEnergy
 
   const needsSources = isFeedInEnergy && kind !== 'rename'
@@ -208,8 +211,8 @@ export function TariffVersionForm({
 
   function buildPayload(): TariffVersionInput {
     const payload: TariffVersionInput = { valid_from: validFrom }
-    if (isFixedShare) {
-      if (producerShare !== seed.producerShare) payload.producer_share_percent = producerShare
+    if (isDerived) {
+      if (!supply && producerShare !== seed.producerShare) payload.producer_share_percent = producerShare
       if (includeAddOns !== seed.includeAddOns) payload.include_feed_in_add_ons = includeAddOns
       if (localFloor !== seed.localFloor) payload.local_zero_floor = localFloor
       if (priceCap !== seed.priceCap) payload.grid_price_cap_percent = priceCap || null
@@ -244,7 +247,7 @@ export function TariffVersionForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (kind !== 'rename' && isFixedShare && !(validProducerShare(producerShare) && validPriceCap(priceCap))) {
+    if (kind !== 'rename' && isDerived && !((supply || validProducerShare(producerShare)) && validPriceCap(priceCap))) {
       setCheckShare(true)
       setCapInvalid(!validPriceCap(priceCap))
       return
@@ -280,8 +283,8 @@ export function TariffVersionForm({
 
   const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
-  const resultingPrices = isFixedShare
-    ? fixedShareText(t, producerShare, localFloor, includeAddOns, Number(priceCap))
+  const resultingPrices = isDerived
+    ? derivedRateText(t, supply ? { supply: true } : { share: producerShare }, localFloor, includeAddOns, Number(priceCap))
     : isPercentage
     ? periods.map(period => formatPercent(period.percentage)).join(' / ') || '—'
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
@@ -343,8 +346,9 @@ export function TariffVersionForm({
           </p>
         )}
 
-        {kind !== 'rename' && isFixedShare && (
+        {kind !== 'rename' && isDerived && (
           <FixedShareFields
+            supply={supply}
             share={{ value: producerShare, onChange: event => setProducerShare(event.target.value), onInvalid: event => { event.preventDefault(); setCheckShare(true) } }}
             addOns={{ checked: includeAddOns, onChange: event => setIncludeAddOns(event.target.checked) }}
             floor={{ checked: localFloor, onChange: event => setLocalFloor(event.target.checked) }}
@@ -451,6 +455,7 @@ export function TariffVersionForm({
           </div>
         )}
 
+        {kind !== 'rename' && supply && <SupplyDemandExplanation showExample />}
        </fieldset>
       </form>
       {editor.section}

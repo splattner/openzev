@@ -65,6 +65,8 @@ def _day_prices(zev, day, vat, year_rates):
         "cap_percent": fixed.grid_price_cap_percent if fixed else None,
         "grid_base_rp": None, "grid_rp": None, "local_base_rp": None, "local_rp": None, "local_high_rp": None,
     }
+    if any(t.billing_mode == BillingMode.SUPPLY_DEMAND for t in local):
+        return result, "requires_allocation"
     if grid and all(_constant(t) for t in grid):
         result["grid_base_rp"] = display_grid_base_summary(grid, as_of=day).price_chf_per_kwh * 100
     if vat is None:

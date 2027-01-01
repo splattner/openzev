@@ -35,6 +35,7 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     const { scope, assertWritable, isCurrent } = useWriteScope({
         selectedZevId: invoice.zev, accountId: user?.id, scopeKey: invoice.id, canWrite: canManage,
     }, t('common.error'))
+    const settled = !invoice.participant_anonymized_at && invoice.status === 'paid' && Number(invoice.total_chf) <= 0 && invoice.needs_data_review
     const canReplace = !invoice.participant_anonymized_at && (invoice.status === 'approved' || invoice.status === 'sent')
         && invoice.payments?.length === 0 && Number(invoice.paid_chf ?? 0) === 0
     const canGenerate = !invoice.participant_anonymized_at
@@ -42,7 +43,7 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     const preview = useQuery({
         queryKey: queryKeys.invoices.calculationPreview(invoice.id),
         queryFn: ({ signal }) => previewInvoiceCalculation(invoice.id, signal),
-        enabled: canManage && (canReplace || canGenerate),
+        enabled: canManage && (canReplace || canGenerate || settled),
         retry: false,
         refetchOnWindowFocus: false,
     })
@@ -83,7 +84,7 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     if (isAllowed(invoice, 'correct')) {
         return <div className="actions-row actions-row-end"><InvoiceCorrectionButton invoice={invoice} onChanged={onChanged} /></div>
     }
-    if (!canReplace && !canGenerate) return null
+    if (!canReplace && !canGenerate && !settled) return null
     const operation = canReplace ? 'replace' : 'generate'
     const label = invoice.status === 'draft' ? t('pages.invoices.regenerateInvoice') : t('pages.invoices.dataReview.replace')
     const problem = invoiceTariffProblem(preview.error)
@@ -113,6 +114,9 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
             </p>
             <InvoiceEnergyChanges before={invoice} after={preview.data} />
         </div>
+    )
+    if (settled) return previewUnavailable ? previewFeedback : (
+        <p role="status">{t('supply.reconcile', { amount: formatChf(-differenceCents / 100) })}</p>
     )
     return (
         <div className="invoice-review-actions">

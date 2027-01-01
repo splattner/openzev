@@ -18,6 +18,8 @@ _INVOICE_FIELDS = [
             {"variable": "{{ vat_rate_percent }}", "description_key": "admin.fields.vatRatePercent", "sample_path": "vat_rate_percent"},
             {"variable": "{{ invoice.vat_base_chf }}", "description_key": "admin.fields.vatBase", "sample_path": "invoice.vat_base_chf"},
             {"variable": "{{ invoice.vat_chf }}", "description_key": "admin.fields.vatAmount", "sample_path": "invoice.vat_chf"},
+            {"variable": "{{ estimated_note }}", "description_key": "admin.fields.estimatedNote", "sample_path": "estimated_note"},
+            {"variable": "{{ supply_legend }}", "description_key": "admin.fields.supplyLegend", "sample_path": "supply_legend"},
             {"variable": "{{ producer_credit_chf }}", "description_key": "admin.fields.producerCredit", "sample_path": "producer_credit_chf"},
             {"variable": "{{ pass_through_chf }}", "description_key": "admin.fields.passThrough", "sample_path": "pass_through_chf"},
             {"variable": "{{ invoice.total_chf }}", "description_key": "admin.fields.total", "sample_path": "invoice.total_chf"},

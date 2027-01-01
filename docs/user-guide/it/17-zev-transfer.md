@@ -23,6 +23,11 @@ ripristinare i dati nella comunità esistente, usi la funzione [Backup](18-backu
 
 ## Esportazione
 
+Le fatture secondo domanda e offerta includono dati di calcolo
+riservati. Solo i gestori e gli amministratori possono esportarle. Con
+accesso di sola lettura deselezioni fatture e relativi PDF. Può
+comunque esportare separatamente i documenti consegnati.
+
 1. Apra **Configurazione → Impostazioni → Esportazione / trasferimento** per la comunità.
 2. Nella scheda **Archivio di trasferimento**, faccia clic su **Esporta RCP**.
 3. Scelga le sezioni da includere. **Le sezioni relative alla struttura sono preselezionate**

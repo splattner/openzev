@@ -158,6 +158,19 @@ MAX_TRANSFER_COMPRESSED_BYTES = MAX_UPLOAD_BYTES
 MAX_TRANSFER_RATIO = 500
 
 
+def validate_archive_members(zf, *, error_cls=ArchiveError):
+    infos = validate_zip(
+        zf,
+        label="Archive",
+        max_members=MAX_TRANSFER_MEMBERS,
+        max_total_bytes=MAX_TRANSFER_DECOMPRESSED_BYTES,
+        max_ratio=MAX_TRANSFER_RATIO,
+        error_cls=error_cls,
+    )
+    for info in infos:
+        reject_unsafe_member_path(info.filename, error_cls=error_cls)
+
+
 def open_archive(fileobj):
     """Open a transfer archive, validating limits first.
 
@@ -176,16 +189,7 @@ def open_archive(fileobj):
     except zipfile.BadZipFile as exc:
         raise ArchiveError(UiNotice("The uploaded file is not a valid ZIP archive.", "archive_invalid_zip")) from exc
     try:
-        infos = validate_zip(
-            zf,
-            label="Archive",
-            max_members=MAX_TRANSFER_MEMBERS,
-            max_total_bytes=MAX_TRANSFER_DECOMPRESSED_BYTES,
-            max_ratio=MAX_TRANSFER_RATIO,
-            error_cls=ArchiveError,
-        )
-        for info in infos:
-            reject_unsafe_member_path(info.filename, error_cls=ArchiveError)
+        validate_archive_members(zf)
     except BaseException:
         zf.close()
         raise
@@ -585,7 +589,16 @@ def _import_metering_points(archive, zev, participants_by_archive_id, collector,
                 # ``save()`` places a point without a building in the default one.
                 point.full_clean(exclude=["zev"] if building else ["zev", "building"])
                 point.save()
-        except (DjangoValidationError, ValueError, TypeError) as exc:
+                from metering.pool import OperatingDaySerializer
+                for window in raw.get("operating_days", []):
+                    if not isinstance(window, dict):
+                        raise ValueError("Invalid operating day.")
+                    day = date.fromisoformat(window.get("date", ""))
+                    serializer = OperatingDaySerializer(data=window, context={"day": day})
+                    if not serializer.is_valid() or point.operating_days.filter(date=day).exists():
+                        raise ValueError("Invalid or duplicate operating day.")
+                    serializer.save(metering_point=point, date=day)
+        except (DjangoValidationError, ValueError, TypeError, OverflowError) as exc:
             collector.add(SECTION_METERING_POINTS, position, label, exc)
             continue
         points_by_meter_id[point.meter_id] = point
@@ -889,6 +902,38 @@ def _check_transferred_spending(zev, collector, transactions):
         collector.add(SECTION_INVOICES, 1, "#1", {"payments": ["Conflicting spending on a shared bank account."]})
 
 
+def _invoice_records(archive):
+    """Decode the bounded member one invoice at a time.
+
+    Interval evidence dominates the size of the decoded Python objects.
+    Leave the other invoices as text. The enclosing transaction rolls back
+    even for a syntax error after the last invoice.
+    """
+    name = SECTION_FILES[SECTION_INVOICES]
+    decoder = json.JSONDecoder()
+    space = re.compile(r"[ \t\n\r]*")
+    try:
+        text = _read_member(archive, name).decode("utf-8")
+        start = space.match(text).end()
+        if not text.startswith("[", start):
+            raise ArchiveError(f"{name} must contain a JSON array.")
+        pos = space.match(text, start + 1).end()
+        if not text.startswith("]", pos):
+            while True:
+                record, end = decoder.raw_decode(text, pos)
+                yield record
+                pos = space.match(text, end).end()
+                if not text.startswith(",", pos):
+                    break
+                pos = space.match(text, pos + 1).end()
+        if not text.startswith("]", pos) or space.match(text, pos + 1).end() != len(text):
+            raise ArchiveError(f"{name} must contain a single JSON array.")
+    except KeyError as exc:
+        raise ArchiveError(f"The archive is missing {name}, which its manifest says it contains.") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ArchiveError(f"{name} is not readable JSON: {exc}") from exc
+
+
 def _import_invoices(
     archive, zev, participants_by_archive_id, collector, *, format_version, parties_by_archive_id,
     bank_transactions_by_archive_id,
@@ -900,7 +945,8 @@ def _import_invoices(
     """
     count = 0
     highest = 0
-    for position, raw in enumerate(_load_json(archive, SECTION_FILES[SECTION_INVOICES]), start=1):
+    applications = []
+    for position, raw in enumerate(_invoice_records(archive), start=1):
         fields = _pick(raw, INVOICE_FIELDS, position, SECTION_INVOICES)
         label = str(fields.get("invoice_number") or f"#{position}")
         participant = participants_by_archive_id.get(str(raw.get("participant_id")))
@@ -915,6 +961,8 @@ def _import_invoices(
 
         try:
             with transaction.atomic():
+                if format_version >= 23 and type(fields.get("has_estimated_readings")) is not bool:
+                    raise DjangoValidationError({"has_estimated_readings": "Missing or invalid estimate flag."})
                 if format_version >= 16 and not {"reference_type", "payment_reference", "payment_iban"} <= fields.keys():
                     raise DjangoValidationError({"payment_reference": "Missing reference fields in the invoice archive record."})
                 invoice = Invoice(zev=zev, participant=participant, **fields)
@@ -958,12 +1006,34 @@ def _import_invoices(
                     impact.save()
                     InvoiceReadingImpact.objects.filter(pk=impact.pk).update(created_at=created_at)
                 items = []
+                item_ids = {}
                 for raw_item in raw.get("items") or []:
                     item_fields = _pick(raw_item, INVOICE_ITEM_FIELDS, position, SECTION_INVOICES)
+                    if format_version >= 23 and type(item_fields.get("is_supply_demand")) is not bool:
+                        raise ValueError("Missing invoice item pricing marker.")
                     item = InvoiceItem(invoice=invoice, **item_fields)
+                    if format_version >= 23:
+                        source = str(uuid.UUID(str(raw_item.get("id"))))
+                        if source in item_ids:
+                            raise ValueError("Duplicate invoice item.")
+                        item_ids[source] = str(item.pk)
                     item.full_clean(exclude=["invoice"])
                     items.append(item)
                 InvoiceItem.objects.bulk_create(items)
+                if format_version >= 23 and "local_price_evidence" not in raw:
+                    raise ValueError("Missing invoice evidence field.")
+                payload = raw.get("local_price_evidence")
+                if payload is not None or invoice.has_estimated_readings or any(i.is_supply_demand for i in items):
+                    from invoices.local_evidence import reconcile
+                    from invoices.models import InvoiceLocalPriceEvidence
+                    if not isinstance(payload, dict) or not isinstance(payload.get("lines"), list):
+                        raise ValueError("Missing local pricing evidence.")
+                    for line in payload["lines"]:
+                        if not isinstance(line, list) or len(line) != 3 or line[0] not in item_ids:
+                            raise ValueError("Unknown invoice item.")
+                        line[0] = item_ids[line[0]]
+                    reconcile(invoice, items, payload)
+                    InvoiceLocalPriceEvidence.objects.create(invoice_id=invoice.pk, payload=payload)
                 if "dynamic_evidence" in raw:
                     evidence = []
                     for entry in raw["dynamic_evidence"]:
@@ -989,9 +1059,11 @@ def _import_invoices(
             collector.add(SECTION_INVOICES, position, label, exc)
             continue
 
+        if raw.get("credit_applications"):
+            applications.append((position, invoice, raw["credit_applications"]))
         count += 1
         highest = max(highest, _trailing_number(invoice.invoice_number))
-    return count, highest
+    return count, highest, applications
 
 
 def _import_payments(invoice, raw, position, bank_transactions_by_archive_id):
@@ -1041,18 +1113,13 @@ def _import_credits(invoice, raw, position):
             Credit.objects.filter(pk=credit.pk).update(created_at=created_at)
 
 
-def _import_credit_applications(archive, zev, collector):
+def _import_credit_applications(applications, zev, collector):
     """Create the credit applications of every invoice (#388), once all
     invoices and credit notes exist: an invoice may use a credit issued for
     another one. Returns how many were created. An older archive carries none."""
-    invoices = {i.invoice_number: i for i in Invoice.objects.filter(zev=zev)}
     credits = {c.credit_number: c for c in Credit.objects.filter(zev=zev)}
     count = 0
-    for position, raw in enumerate(_load_json(archive, SECTION_FILES[SECTION_INVOICES]), start=1):
-        entries = raw.get("credit_applications") or []
-        invoice = invoices.get(str(raw.get("invoice_number")))
-        if invoice is None:
-            continue  # failed validation in the invoices pass; already reported
+    for position, invoice, entries in applications:
         for entry in entries:
             label = f'{invoice.invoice_number} / {entry.get("credit_number")}'
             credit = credits.get(str(entry.get("credit_number")))
@@ -1320,6 +1387,8 @@ def _import_row_members(archive, directory, model, points_by_meter_id, collector
                 text = io.TextIOWrapper(member, encoding="utf-8", newline="")
                 reader = csv.DictReader(text)
                 required = set(READING_CSV_COLUMNS) if format_version >= 9 else {"meter_id", "timestamp", "energy_kwh"}
+                if format_version >= 23 and model is MeterReading:
+                    required.add("estimate_ref")
                 missing = required - set(reader.fieldnames or [])
                 if missing:
                     collector.add(
@@ -1695,7 +1764,12 @@ def _build_reading(row, points_by_meter_id, batch_id, model):
     parsed, errors = _parse_shared_row(row, points_by_meter_id)
     if errors is not None:
         return errors
+    ref = (row.get("estimate_ref") or "").strip()
+    if ref and (model is not MeterReading or len(ref) > 100 or parsed["resolution"] != ReadingResolution.FIFTEEN_MIN
+                or parsed["source"] != ImportSource.CSV):
+        return {"estimate_ref": ["Invalid estimate reference."]}
     return model(
+        **({"estimate_ref": ref} if model is MeterReading else {}),
         metering_point=parsed["point"],
         timestamp=parsed["timestamp"],
         energy_kwh=parsed["energy"],
@@ -1851,6 +1925,16 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             archive, points_by_meter_id, collector, batch_id=batch_id, format_version=manifest["format_version"]
         )
         summary["counts"][SECTION_READINGS] = imported
+        from metering.pool import MERGED
+        approved = MeterReading.objects.filter(import_batch=batch_id).exclude(estimate_ref__in=["", MERGED])
+        for ref in list(approved.order_by().values_list("estimate_ref", flat=True).distinct()):
+            batch = uuid.uuid4()
+            count = approved.filter(estimate_ref=ref).update(import_batch=batch)
+            imported -= count
+            ImportLog.objects.create(
+                batch_id=batch, zev=zev, imported_by=owner, source=ImportSource.CSV, filename=f"Estimates ({ref})",
+                csv_decision={"estimate_ref": ref}, rows_total=count, rows_imported=count, rows_skipped=0,
+            )
         if (manifest.get("format_version") or 0) >= 9:
             summary["counts"]["quarantined_readings"] = _import_quarantine(
                 archive, points_by_meter_id, collector, batch_id=batch_id, format_version=manifest["format_version"]
@@ -1891,7 +1975,7 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
         if manifest["format_version"] >= 19:
             bank_transactions_by_archive_id = _import_bank_transactions(archive, zev, collector)
             summary["counts"]["bank_transactions"] = len(bank_transactions_by_archive_id)
-        count, highest = _import_invoices(
+        count, highest, applications = _import_invoices(
             archive, zev, participants_by_archive_id, collector,
             format_version=manifest["format_version"], parties_by_archive_id=parties_by_archive_id,
             bank_transactions_by_archive_id=bank_transactions_by_archive_id,
@@ -1908,7 +1992,7 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             zev.invoice_counter = next_counter
             zev.save(update_fields=["invoice_counter"])
 
-        summary["counts"]["credit_applications"] = _import_credit_applications(archive, zev, collector)
+        summary["counts"]["credit_applications"] = _import_credit_applications(applications, zev, collector)
         credit_numbers = list(Credit.objects.filter(zev=zev).values_list("credit_number", flat=True))
         summary["counts"]["credits"] = len(credit_numbers)
         next_credit_counter = max(

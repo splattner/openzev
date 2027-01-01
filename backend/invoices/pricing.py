@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple, Protocol
 from uuid import UUID
 
+from tariffs.local_limits import limit_local_price
 from allocation.split import split_consumption, split_production
 
 from .rounding import rounding_difference
@@ -56,6 +57,27 @@ class EnergyRate(NamedTuple):
     period_id: UUID | None
 
 
+class SupplyDemandRate(NamedTuple):
+    tariff_id: UUID
+    feed_in: Decimal
+    grid: Decimal
+    floor: bool
+    cap: Decimal | None
+
+    def resolve(self, consumption: Decimal, production: Decimal) -> EnergyRate:
+        weight = consumption / (consumption + production)
+        price = min(self.grid, self.feed_in) + weight * abs(self.grid - self.feed_in)
+        return EnergyRate(self.tariff_id, limit_local_price(price, self.grid, self.floor, self.cap), None)
+
+
+class LocalTrade(NamedTuple):
+    rate: SupplyDemandRate
+    reading: BillableReading
+    bucket: str
+    consumption: Decimal
+    production: Decimal
+
+
 class PercentageRate(NamedTuple):
     tariff_id: UUID
     effective_price: Decimal
@@ -72,7 +94,7 @@ class FeedInRates(NamedTuple):
 class ResolvedRates(Protocol):
     def rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
-    ) -> tuple[tuple[EnergyRate, ...], tuple[PercentageRate, ...]]: ...
+    ) -> tuple[tuple[EnergyRate | SupplyDemandRate, ...], tuple[PercentageRate, ...]]: ...
 
     def feed_in_rates(
         self, ts: datetime, day: date, *, reading_resolution: str, required: bool,
@@ -113,6 +135,7 @@ class InvoiceTotals(NamedTuple):
 class PricedInvoice(NamedTuple):
     lines: list[PricedLine]
     totals: InvoiceTotals
+    trades: list[LocalTrade]
 
 
 @dataclass(slots=True)
@@ -131,6 +154,7 @@ class ItemAccumulator:
     """Accumulate by tariff and bucket, optionally by band, in first-seen order."""
 
     def __init__(self, *, banded_tariff_ids: AbstractSet[UUID] = frozenset()):
+        self.trades: list[LocalTrade] = []
         self._entries: dict[tuple[UUID, str, UUID | None], _Entry] = {}
         self._banded_tariff_ids = banded_tariff_ids
 
@@ -253,6 +277,7 @@ def _build_item_payloads(
 
 def _price_energy(
     acc: ItemAccumulator, rates: ResolvedRates, reading: BillableReading, energy_type: str, quantity: Decimal,
+    consumption: Decimal, production: Decimal,
 ) -> None:
     energy, percentage = rates.rates(
         energy_type, reading.timestamp, reading.day, reading_resolution=reading.reading_resolution,
@@ -262,6 +287,14 @@ def _price_energy(
         bucket = "shared_producer_credit" if shared else "producer_credit"
     else:
         bucket = "shared" if shared else "default"
+    if energy_type == LOCAL:
+        resolved = []
+        for rate in energy:
+            if isinstance(rate, SupplyDemandRate):
+                acc.trades.append(LocalTrade(rate, reading, bucket, consumption, production))
+                rate = rate.resolve(consumption, production)
+            resolved.append(rate)
+        energy = tuple(resolved)
     signed_quantity = -quantity if reading.is_production else quantity
     _add_rates(acc, energy, percentage, quantity, signed_quantity, bucket)
 
@@ -295,13 +328,13 @@ class _EnergyTotals:
 
 def _price_production(
     acc: ItemAccumulator, rates: ResolvedRates, reading: BillableReading,
-    local_sold: Decimal, exported: Decimal, totals: _EnergyTotals,
+    local_sold: Decimal, exported: Decimal, totals: _EnergyTotals, consumption: Decimal, production: Decimal,
 ) -> None:
     """Credit production and track what local sales would have earned as exports."""
     totals.local_sold += local_sold
     totals.exported += exported
     if local_sold > 0:
-        _price_energy(acc, rates, reading, LOCAL, local_sold)
+        _price_energy(acc, rates, reading, LOCAL, local_sold, consumption, production)
 
     compare = local_sold > 0 and totals.local_sale_feed_in is not None
     if exported <= 0 and not compare:
@@ -338,7 +371,7 @@ def _price_readings(
             if share is not None:
                 local_sold *= share
                 exported *= share
-            _price_production(accumulator, rates, reading, local_sold, exported, totals)
+            _price_production(accumulator, rates, reading, local_sold, exported, totals, consumption, production)
         else:
             local, grid = split_consumption(reading.energy_kwh, consumption, production)
             if share is not None:
@@ -348,7 +381,7 @@ def _price_readings(
             totals.grid += grid
             for energy_type, quantity in ((LOCAL, local), (GRID, grid)):
                 if quantity > 0:
-                    _price_energy(accumulator, rates, reading, energy_type, quantity)
+                    _price_energy(accumulator, rates, reading, energy_type, quantity, consumption, production)
     return totals
 
 
@@ -419,4 +452,4 @@ def price_invoice(
         embedded_vat_chf=embedded_vat if gross_rate is not None else None,
         rounding_chf=rounding,
         total_chf=subtotal + vat + rounding,
-    ))
+    ), accumulator.trades)

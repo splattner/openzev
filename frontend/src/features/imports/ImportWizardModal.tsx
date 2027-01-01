@@ -64,6 +64,9 @@ export interface ImportWizardModalProps {
     timestampFormat: string
     timestampFormatError: string | null
     timestampTimezone: ImportTimestampTimezone
+    estimateRef: string
+    estimateRefError: string | null
+    onEstimateRefChange: (ref: string) => void
     timestampPosition: ImportTimestampPosition
     intervalMinutes: string
     intervalMinutesError: string | null
@@ -539,7 +542,29 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
-                                    <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
+                                    {formatProfile === 'standard' && <>
+                                        <label>
+                                            <span>{t('supply.ref')}</span>
+                                            <input maxLength={100} value={props.estimateRef} aria-invalid={!!props.estimateRefError}
+                                                onChange={event => props.onEstimateRefChange(event.target.value)} />
+                                            {props.estimateRefError && <span className="field-error">{props.estimateRefError}</span>}
+                                            <small className="muted">{t('supply.refHint')}</small>
+                                        </label>
+                                        {!props.estimateRef && props.selection.map(({ id, result, file, units }, index) =>
+                                            (result?.preview?.autumn_hour_once || units.autumnHour) && (
+                                                <label key={id}>
+                                                    <span>{file.name} · {t('supply.autumn')}</span>
+                                                    <select value={units.autumnHour ?? 'missing'} onChange={event => props.onUnitsChange(index, {
+                                                        ...units, autumnHour: event.target.value === 'merged' ? 'merged' : 'missing',
+                                                    })}>
+                                                        <option value="missing">{t('supply.missing')}</option>
+                                                        <option value="merged">{t('supply.merged')}</option>
+                                                    </select>
+                                                    <small className="muted">{t('supply.autumnHint')}</small>
+                                                </label>
+                                            ))}
+                                    </>}
+                                    {!props.estimateRef && <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
                                         {formatProfile === 'standard' && (
                                             <>
                                                 <ChoiceFilter
@@ -575,7 +600,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                                 <small className="muted">{t('pages.imports.wizard.overwriteExistingHint')}</small>
                                             </span>
                                         </label>
-                                    </div>
+                                    </div>}
                                 </div>
 
                                 <div className="form-section">

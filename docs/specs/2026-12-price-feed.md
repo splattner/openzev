@@ -54,6 +54,11 @@ Both GETs take `component=grid|local|feed_in` (default grid) and `vat=incl|excl`
 
 ## 4. Resolution and gaps
 
+[Supply and demand](2026-12-supply-demand-local.md#7-outside-settlement) has no
+meter-free quote. For affected local slots return incomplete current (404) or
+omit the interval and set `X-Price-Feed-Complete: false` on series, including
+historical requests and either resolution. Never return just the additional fees.
+
 `tariffs.price_feed.prices.price_slots` reads only per-kWh tariff versions overlapping the civil days of the request, with prefetched bands, source configuration, one bounded price point query per linked source and applicable VAT rates. No provider calls, asynchronous jobs or meter lookups.
 
 1. Select the versions active on the slot's Swiss date. Sum **all** matching `energy` and `percentage_of_energy` tariffs for that energy type across categories, including per-kWh fees, levies, metering and export add-ons. Exclude fixed, shared and one-off amounts. Use Decimal arithmetic without invoice rounding. Feed-in keeps the tariff sign.

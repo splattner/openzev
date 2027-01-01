@@ -142,6 +142,7 @@ export type PreviewStamp = {
     formatProfile: string
     timestampFormat: string
     timestampTimezone: ImportTimestampTimezone
+    estimateRef?: string
     timestampPosition: ImportTimestampPosition
     intervalMinutes: string
     valuesCount: string

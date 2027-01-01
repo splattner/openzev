@@ -130,6 +130,8 @@ export const queryKeys = {
     auditFilterOptions: () => ['admin', 'audit-events', 'filter-options'] as const,
   },
   metering: {
+    operatingDay: (account: number | undefined, point: string, day: string) =>
+      ['metering', 'operating-day', account, point, day] as const,
     gridBalance,
     boundary: (zevId: string, page = 1) => [...gridBalance(zevId), 'inventory', page] as const,
     reconciliation: (zevId: string, start: string, end: string) => [...gridBalance(zevId), 'report', start, end] as const,

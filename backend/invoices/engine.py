@@ -53,7 +53,10 @@ from zev.models import AllocationMode, Zev, Participant, MeteringPoint, Metering
 from tariffs.dynamic import protocol
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    DERIVED_LOCAL_MODES, ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff,
+    TariffCategory, TariffPeriod,
+)
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
     DynamicSeries,
@@ -70,11 +73,13 @@ from tariffs.pricing import (
     price_at,
     with_input_vat,
 )
+from metering.pool import supply_days
 from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
-from .models import Invoice, InvoiceItem, InvoiceStatus
+from .local_evidence import freeze
+from .models import Invoice, InvoiceItem, InvoiceLocalPriceEvidence, InvoiceStatus
 from .payment_reference import create_invoice_with_reference
 from .overlap import first_replacement_blocker, load_overlaps, replacement_blockers, spans_cover
 from .pricing import (
@@ -85,10 +90,11 @@ from .pricing import (
     FeedInRates,
     FixedFee,
     PercentageRate,
+    SupplyDemandRate,
     TariffTreatment,
     price_invoice,
 )
-from .tariff_pricing import fixed_share_label
+from .tariff_pricing import estimated_note, fixed_share_label
 from .rounding import rounding_step
 from .workflow import apply_open_credits
 from .reading_impact import settle_regeneration
@@ -433,6 +439,9 @@ class FixedShareInputError(DynamicTariffError):
         self.code = code
         self.missing_at = missing_at
         reason = {
+            "supply_demand_resolution": "Import 15-minute readings.",
+            "supply_demand_alignment": "Align readings to quarter hours.",
+            "supply_demand_incomplete": "Check operating times and missing directions in data quality.",
             "fixed_share_grid_missing": "Price every active direct grid component.",
             "fixed_share_add_on_missing": "Price every active feed-in add-on or exclude supplements.",
             "fixed_share_feed_in_missing": "Configure one priced feed-in base.",
@@ -628,6 +637,17 @@ def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, t
             "Use one interval for all consumption and production readings."
         )
 
+    reports = supply_days(zev, tariffs, period_start, period_end)
+    for code in ("negative", "supply_demand_resolution", "supply_demand_alignment", "supply_demand_incomplete"):
+        for report in reports.values():
+            if code not in report.problems:
+                continue
+            ts, *_ = report.problems[code]
+            if code == "negative":
+                raise AllocationError("Negative reading in the supply and demand pool.")
+            raise FixedShareInputError(report.tariff, code, ts)
+    return reports
+
 
 def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
     try:
@@ -750,7 +770,7 @@ def preflight_invoice_generation(zev, period_start, period_end):
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
     _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs)
-    if not dynamic_tariffs and not any(t.billing_mode == BillingMode.FIXED_SHARE for t in tariffs):
+    if not dynamic_tariffs and not any(t.billing_mode in DERIVED_LOCAL_MODES for t in tariffs):
         # Full static grid coverage needs no per-reading price checks.
         needs_grid = any(
             t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and any(b.percentage for b in t.periods.all())
@@ -799,7 +819,7 @@ class TariffResolver:
         self._tariffs = list(tariffs)
         self._bandless_feed_in: list[Tariff] = []
         for tariff in self._tariffs:
-            if tariff.billing_mode in (BillingMode.ENERGY, BillingMode.FIXED_SHARE):
+            if tariff.billing_mode in (BillingMode.ENERGY, *DERIVED_LOCAL_MODES):
                 self._energy.setdefault(tariff.energy_type, []).append(tariff)
             elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
                 if tariff.periods.all():
@@ -807,7 +827,7 @@ class TariffResolver:
                 elif tariff.energy_type == EnergyType.FEED_IN:
                     self._bandless_feed_in.append(tariff)
         self._banded = {t.pk for t in self._tariffs if t.periods.all()} if any(
-            t.billing_mode == BillingMode.FIXED_SHARE for t in self._tariffs
+            t.billing_mode in DERIVED_LOCAL_MODES for t in self._tariffs
         ) else set()
         self._feed_in_by_id = {t.pk: t for t in self._percentage.get(EnergyType.FEED_IN, [])}
         self._active_cache: dict[tuple[str, str, date], list[Tariff]] = {}
@@ -858,7 +878,7 @@ class TariffResolver:
     def has_energy_price(self, energy_type: str, ts: datetime, day: date) -> bool:
         """A dynamic tariff or an applicable band, including a zero price."""
         return any(
-            t.billing_mode == BillingMode.FIXED_SHARE or t.dynamic_source_id or self._band(t, ts) is not None
+            t.billing_mode in DERIVED_LOCAL_MODES or t.dynamic_source_id or self._band(t, ts) is not None
             for t in self.energy(energy_type, day)
         )
 
@@ -881,8 +901,10 @@ class TariffResolver:
 
         Dynamic prices cover the whole reading. Dynamic tariffs have no band to itemise.
         """
+        if tariff.billing_mode == BillingMode.SUPPLY_DEMAND:
+            raise ValueError("Supply and demand requires the allocation pool.")
         if tariff.billing_mode == BillingMode.FIXED_SHARE:
-            return self._fixed_share_price(tariff, ts, reading_resolution), None
+            return fixed_share_price(tariff, *self._local_references(tariff, ts, reading_resolution)), None
         if tariff.dynamic_source_id:
             if self._context is None or self._billing_end is None:
                 raise ValueError(
@@ -897,9 +919,13 @@ class TariffResolver:
 
     def _energy_rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
-    ) -> tuple[EnergyRate, ...]:
+    ) -> tuple[EnergyRate | SupplyDemandRate, ...]:
         rates = []
         for tariff in self.energy(energy_type, day):
+            if tariff.billing_mode == BillingMode.SUPPLY_DEMAND:
+                grid, feed_in = self._local_references(tariff, ts, reading_resolution)
+                rates.append(SupplyDemandRate(tariff.pk, feed_in, grid, tariff.local_zero_floor, tariff.grid_price_cap_percent))
+                continue
             price, period = self.price_at(tariff, ts, reading_resolution=reading_resolution)
             rates.append(EnergyRate(tariff.pk, price, period.pk if period is not None else None))
         return tuple(rates)
@@ -921,7 +947,7 @@ class TariffResolver:
             self._fixed_share_inputs_by_day[day] = inputs
         return self._fixed_share_inputs_by_day[day]
 
-    def _fixed_share_price(self, tariff: Tariff, ts: datetime, resolution: str) -> Decimal:
+    def _local_references(self, tariff: Tariff, ts: datetime, resolution: str) -> tuple[Decimal, Decimal]:
         day = civil_date(ts)
         inputs = self._fixed_share_inputs(tariff, ts, day)
         net, gross = self._grid_base(ts, day, resolution)
@@ -932,16 +958,16 @@ class TariffResolver:
             else:
                 price, _ = self.price_at(component, ts, reading_resolution=resolution)
                 feed_in += price
-        return fixed_share_price(tariff, percentage_base(tariff, net, gross), feed_in)
+        return percentage_base(tariff, net, gross), feed_in
 
     def rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
-    ) -> tuple[tuple[EnergyRate, ...], tuple[PercentageRate, ...]]:
+    ) -> tuple[tuple[EnergyRate | SupplyDemandRate, ...], tuple[PercentageRate, ...]]:
         """Every per-kWh rate that prices ``energy_type`` at ``ts``, memoised.
 
         Returns energy and percentage rates with tariff and band IDs. A rate does
         not depend on the quantity, so it is computed once per instant and
-        reading resolution when a dynamic tariff takes part, otherwise per set
+        reading resolution for dynamic and derived prices, otherwise per set
         of tariffs in force and band key (see ``_band``).
         """
         try:
@@ -953,9 +979,9 @@ class TariffResolver:
                 tuple(self.energy(EnergyType.GRID, day)),  # the percentage base
             )
             for tariff in in_force[0]:
-                if tariff.billing_mode == BillingMode.FIXED_SHARE:
+                if tariff.billing_mode in DERIVED_LOCAL_MODES:
                     in_force += (self._fixed_share_inputs(tariff, ts, day),)
-            dynamic = any(tariff.dynamic_source_id for group in in_force for tariff in group)
+            dynamic = any(t.dynamic_source_id or t.billing_mode in DERIVED_LOCAL_MODES for group in in_force for t in group)
             cache = {} if dynamic else self._rates_by_set.setdefault(in_force, {})
             self._rates_by_day[energy_type, day] = cache, dynamic
         key = (ts.astimezone(UTC), reading_resolution) if dynamic else _band_key(ts)
@@ -1468,7 +1494,7 @@ def _build_description(
     community = bucket.startswith("shared")
     marker = t["community_marker"]
 
-    if tariff.billing_mode == BillingMode.FIXED_SHARE:
+    if tariff.billing_mode in DERIVED_LOCAL_MODES:
         direction = t["local_sale" if bucket in PRODUCER_CREDIT_BUCKETS else "local_purchase"]
         named = f"{tariff.name} – {direction} · {fixed_share_label(tariff, lang, invoice=True)}"
         return f"{named} ({marker})" if community else named
@@ -1538,6 +1564,7 @@ def _build_sort_order(tariff: Tariff) -> int:
         BillingMode.ENERGY: 0,
         BillingMode.PERCENTAGE_OF_ENERGY: 1,
         BillingMode.FIXED_SHARE: 1,
+        BillingMode.SUPPLY_DEMAND: 1,
         BillingMode.MONTHLY_FEE: 2,
         BillingMode.YEARLY_FEE: 3,
         BillingMode.PER_METERING_POINT_MONTHLY_FEE: 4,
@@ -1747,7 +1774,7 @@ def generate_invoice(
         if tariff.rmp_source_id:
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
     # Imports can commit between batch participants. Recheck under each invoice's lock.
-    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs_list)
+    pool = _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs_list)
     readings = _gather_period_readings(
         participant, period_start, period_end, generation_context=generation_context,
     )
@@ -1786,7 +1813,9 @@ def generate_invoice(
         })
 
     today = timezone.localdate()
+    estimated = {r.tariff.pk for r in pool.values() if r.estimates}
     invoice_values = dict(
+        has_estimated_readings=bool(estimated),
         zev=zev,
         participant=participant,
         period_start=period_start,
@@ -1811,6 +1840,7 @@ def generate_invoice(
         for band in tariff.periods.all()
     }
     items = []
+    marked = {}
     lang = zev.invoice_language or "de"
     for line in sorted(priced.lines, key=lambda line: (
         _build_sort_order(tariffs_by_id[line.tariff_id]), tariffs_by_id[line.tariff_id].name.lower(),
@@ -1820,6 +1850,7 @@ def generate_invoice(
         items.append(InvoiceItem(
             invoice=invoice,
             item_type=item_type,
+            is_supply_demand=tariff.billing_mode == BillingMode.SUPPLY_DEMAND,
             is_local_sale=line.bucket in PRODUCER_CREDIT_BUCKETS if item_type == InvoiceItem.ItemType.LOCAL_ENERGY else None,
             tariff_category=tariff.category,
             description=_build_description(
@@ -1834,6 +1865,10 @@ def generate_invoice(
             total_chf=line.total,
             sort_order=_build_sort_order(tariff),
         ))
+        if items[-1].is_supply_demand:
+            marked[tariff.pk, line.bucket] = items[-1]
+            if tariff.pk in estimated:
+                items[-1].description += " · " + estimated_note(lang)
     for line in generation_context.charge_lines(zev, participant.pk):
         items.append(InvoiceItem(
             invoice=invoice,
@@ -1848,6 +1883,9 @@ def generate_invoice(
             charge_revision=line.charge.billing_revision,
         ))
     InvoiceItem.objects.bulk_create(items)
+    if pool:
+        payload = freeze(invoice, pool, gross_rate or vat_rate or Decimal(0), marked, priced.trades)
+        InvoiceLocalPriceEvidence.objects.create(invoice=invoice, payload=payload)
     record_invoice_evidence(invoice, dynamic_tariffs)
     settle_regeneration(
         zev=zev,

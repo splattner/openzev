@@ -619,7 +619,7 @@ class CsvImportTests(TestCase):
         self.assertIsNone(error)
         self.assertEqual(len(queries), 1)
         self.assertEqual(set(existing), {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own})
-        self.assertEqual(existing[self.metering_point.pk, start, "in"], (Decimal(1), ReadingResolution.FIFTEEN_MIN, None))
+        self.assertEqual(existing[self.metering_point.pk, start, "in"], (Decimal(1), ReadingResolution.FIFTEEN_MIN, None, False))
 
     def _reading_inserts(self, *args, **fields):
         with CaptureQueriesContext(connection) as ctx:

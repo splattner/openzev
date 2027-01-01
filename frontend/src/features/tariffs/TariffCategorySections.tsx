@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import { formatDynamicFetchError } from './errors'
 import { ResponsiveTableHead, SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -104,7 +105,7 @@ export function TariffCategorySections({
                             const hasUncoveredHours = kind !== 'history' && !shown.dynamic_source
                                 && (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy')
                                 && shown.periods.length > 0 && bandCoverage(shown.periods, shown).uncovered
-                            const change = upcomingVersion && series.billing_mode === 'fixed_share'
+                            const change = upcomingVersion && isDerivedLocalMode(series.billing_mode)
                                 ? { kind: 'version' as const }
                                 : upcomingVersion ? nextChange(lines, rateLines(series, upcomingVersion)) : null
                             const changeSummary = upcomingVersion && change?.kind === 'prices'

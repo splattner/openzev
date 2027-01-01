@@ -24,7 +24,7 @@ from accounts.models import VatRate
 from allocation.validity import period_start_dt, period_window, wall_clock
 from tariffs.dynamic.models import DynamicPricePoint
 from tariffs.dynamic.pricing import load_display_series
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, TariffCategory
+from tariffs.models import DERIVED_LOCAL_MODES, ENERGY_BILLING_MODES, BillingMode, EnergyType, TariffCategory
 from tariffs.price_feed.prices import published_series, resolved_slots, slot_pricer
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
@@ -451,7 +451,7 @@ def build_progression(
         )
     ]
     fetched = [t for t in dependencies if t.dynamic_source_id]
-    expected = {t.category for t in displayed if (periods_of(t) or t in fixed) and overlaps_range(t)}
+    expected = {t.category for t in displayed if (periods_of(t) or t in fixed or t.billing_mode == BillingMode.SUPPLY_DEMAND) and overlaps_range(t)}
     expected |= {t.category for t in dynamic_typed if overlaps_range(t)}
     expected_categories = [c for c in _CATEGORY_ORDER if c in expected]
     # A category is only *missing* inside its own span, like a gap between the
@@ -554,7 +554,10 @@ def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displ
     flags: dict = {}
     base_blocked: set = set()
     slots = []
-    if energy or percentage or active_dynamic or fixed:
+    allocation = [t for t in active if t.billing_mode == BillingMode.SUPPLY_DEMAND]
+    if allocation:
+        flags.update({t.pk: "requires_allocation" for t in allocation})
+    elif energy or percentage or active_dynamic or fixed:
         groups: dict[tuple, list[int]] = defaultdict(list)
         for index in range(len(cells.cells)):
             groups[tuple(cells.band(t, index).pk for t in shaping)].append(index)
@@ -585,7 +588,7 @@ def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displ
     ]
     incomplete += [
         {"tariff_id": str(t.pk), "name": t.name, "reason": "no_bands"}
-        for t in active if not periods_of(t) and t.billing_mode != BillingMode.FIXED_SHARE
+        for t in active if not periods_of(t) and t.billing_mode not in DERIVED_LOCAL_MODES
     ]
     incomplete += [
         {"tariff_id": str(t.pk), "name": t.name, "reason": "dynamic_base"}

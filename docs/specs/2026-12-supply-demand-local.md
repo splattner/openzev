@@ -1,12 +1,12 @@
 # Feature spec: Supply and demand pricing for local energy
 
 - Spec ID: SPEC-2026-12-supply-demand-local
-- Status: Draft · Scope: Major · Type: Feature · Owners: Core maintainers
+- Status: Implemented in branch · Scope: Major · Type: Feature · Owners: Core maintainers
 - Created: 2026-12-26
 - Related: [#1317, step 2](https://github.com/splattner/openzev/issues/1317#issuecomment-7337446227), [proposed ADR 0061](../adr/0061-supply-demand-local-pricing.md)
 - Impacted areas: Backend, frontend, invoice jobs, documents and transfers
 
-## 1. Recommendation
+## 1. Scope
 
 Add a local pricing mode alongside [fixed share](2026-12-fixed-share-local.md).
 Each quarter hour, measured demand and supply determine the share (§4).
@@ -75,12 +75,16 @@ Record one `MeterOperatingDay` per point and boundary date via `/metering/qualit
 and GET/PUT/DELETE `/api/v1/zev/metering-points/{id}/operating-day/{date}/`
 (scoped `can_manage`, enabled ZEV). Require `{start, end, operator_ref}`
 with a nonempty offset-aware `[start, end)` within the day and an operator
-record reference. DELETE restores full-day checks. Audit changes and
+record reference. GET returns 204 for an undocumented day. DELETE restores full-day checks. Audit changes and
 apply reading locks and invoice impacts.
 
 ### Missing readings
 
-Show managers the point, direction and offset-aware start in readiness. Request
+Show managers the point, direction and offset-aware start in readiness.
+Report up to eight examples across meters and directions, with a count of
+additional problems. Distinguish an absent channel, an in-service gap and
+an out-of-service reading. Check dynamic overlaps and changes of effective
+price inside a quarter hour across the span, including on a fully priced day. Request
 [redelivery](2026-03-metering-import-and-quality.md#42-sdat-ch-ebix-xml-importer)
 first. Accept billable E88 estimates (condition 56). Never interpolate
 a missing reading or infer zero. Without a replacement or agreed estimate,
@@ -101,8 +105,10 @@ Prefill that file with GET `/api/v1/metering/readings/missing-slots-csv/`
 (`zev_id`, `date_from`, `date_to`, scoped `can_manage`), linked from
 `/metering/quality`. List every missing in-service slot as `meter_id`,
 `timestamp` (start with offset), `direction` and an empty `energy_kwh`.
-Managers fill in the agreed values and import all meters at once. With
-`estimate_ref`, always read rows as 15-minute interval starts.
+Managers fill in the agreed values and import all meters at once. Limit
+each download to the import row limit and return `missing_slots_limit`
+for a longer file. With `estimate_ref`, require 15-minute interval starts.
+A confirmation retry returns the original receipt under the billing lock.
 
 ### Repeated autumn hour listed once
 
@@ -111,7 +117,8 @@ cannot show whether one hour is missing or both were added together, so
 never guess. Managers can compare with the register or grid meter.
 
 Check each meter and direction in standard 15-minute files with offset-less
-Swiss times, after moving interval-end labels to starts. A series lists the
+Swiss times. Identify the source stream before routing signed values to
+IN or OUT. Shift end labels to starts to identify the stored slots. A series lists the
 hour once if these four slots are absent while the four before and the one
 after them are listed:
 
@@ -130,7 +137,9 @@ flagged files only. Changing the answer requires a new preview.
   and give the later slot the rest, so energy stays exact. Save
   `estimate_ref = "autumn-hour-merged"` on all eight slots.
 
-Store all eight slots of a series or none. Return 400 for `merged` if no
+Store all eight slots of a series or none. An identical merged overwrite
+preserves the existing batch without a correction. A changed group moves
+together to its new batch. Return 400 for `merged` if no
 series matches, a slot is held, or any is stored and overwrite is off.
 Return 400 for `missing` with overwrite if it would replace half of a merged
 pair. Managers cannot enter the reserved reference or combine `estimate_ref`
@@ -236,7 +245,7 @@ Set `is_local_sale` by direction (s = −1 sale, +1 purchase), even at zero
 or negative prices. Round half up to 4 decimals for kWh, 5 for CHF/kWh
 and cents per group before invoice VAT and cash rounding.
 
-Print these quantities to four places on the PDF. Store direction, formula,
+Print these quantities to four places and define C, P, F and G on the PDF. Store direction, formula,
 options, estimated-input warning when applicable and “kWh-weighted average”
 in the description. Participants check kWh × price allowing for display
 rounding. On request a manager checks a date or total privately and
@@ -259,6 +268,7 @@ Even a single-slot invoice can reveal this ratio.
 
 | Field | Type and rule |
 |---|---|
+| `Invoice.has_estimated_readings` | Read-only Boolean, default false. Freeze whether any relevant pool reading was estimated, including zeros on an invoice without a local line. Render in invoice detail and the standard PDF |
 | `InvoiceItem.is_supply_demand` | Boolean, default false. True exactly on these local items. Read-only in `InvoiceItemSerializer` |
 | `InvoiceLocalPriceEvidence.invoice` | One-to-one primary key, CASCADE. One row per invoice covering the mode, including days with no local trades |
 | `InvoiceLocalPriceEvidence.payload` | Required JSON, internal only. Save atomically with items and [source evidence](../adr/0019-frozen-dynamic-price-evidence.md) |
@@ -315,7 +325,11 @@ type LocalPriceRow = {
 
 In `InvoiceDetailPage` at `/billing/invoices/:invoiceId` show eligible
 managers a date picker calling `getLocalPriceDetail(id, date)` for marked
-invoices. Show CHF/kWh and the reconciliation result.
+invoices. Show CHF/kWh and the reconciliation result. Label `weight` as demand
+weight and explain the invoice average. Show the same inputs and formulas as
+on the tariff without a second disclosure or synthetic example. Label each
+value on narrow screens. Round for display to nine significant digits, marking approximations
+with ≈ and letting the manager expand each to its original decimal string.
 Discard rows and stale responses on scope, invoice or date change. Exclude
 raw evidence from ordinary serializers, logs, participant exports and MCP.
 
@@ -340,12 +354,13 @@ members with continuing assignments. Review both sides together.
 
 ## 7. Outside settlement
 
-| Surface | Proposed behaviour |
+| Surface | Behaviour |
 |---|---|
-| Tariffs | `TariffSerializer` returns mode, options, empty periods and null price summaries. On `/tariffs` (`ZEV_SCOPE`), `TariffForm` and `TariffVersionForm` show the rule, coverage requirements, disclosure risk and limits. Hide share, bands and source |
+| Tariffs | `TariffSerializer` returns mode, options, empty periods and null price summaries. On `/tariffs` (`ZEV_SCOPE`), explain when to choose this mode or a fixed producer share. Describe the quarter-hour ZEV totals, midpoint for equal positive totals and price direction on either side before limits. Show price inputs, both formulas and the 12.9 Rp./kWh example inline. Explain why there is no advance quote in the tooltip. `TariffForm` and `TariffVersionForm` keep coverage, disclosure risk, publication delay and limits visible. Hide share, bands and source |
 | Overview and contract PDFs | Print inputs, VAT, rule, options in order, publication delay and a labelled synthetic example. Use a dash for the unknown price. State the cap or absence of one in clause 5 and appendix. Remove uncapped grid ceiling promises. Explain negative G and feed-in above grid in forms and contracts. No compliance or savings claim |
 | History | Compare dated options in `TariffDetailPane`. No numeric share or delta. GET `/api/v1/tariffs/tariffs/progression/` returns `slots: []` and `incomplete` reason `requires_allocation` for affected local intervals. Never plot fees alone or join across gaps |
-| MCP | `explain_invoice` shows frozen descriptions and weighted figures. `period_readiness` passes issue codes. No interval or forecast tool |
+| MCP | `explain_invoice` shows frozen descriptions and weighted figures, retaining four-decimal precision on marked quantities. `period_readiness` passes issue codes. No interval or forecast tool |
+| ElCom | When profiles are available, report `requires_allocation` for the active local rule. Withhold the local quote and any ratios |
 | Feasibility | GET `/api/v1/feasibility/prefill/{zev_id}/` returns null `internal_energy_price_chf_per_kwh` and `internal_price_requires_input: true` for this active mode (false otherwise). Clear the default in `applyPrefillToFormValues` and require an explicit non-negative estimate |
 | [Price feed](2026-12-price-feed.md) | Stay meter-free even historically. For affected `component=local` slots GET `/api/v1/price-feed/current/` returns 404 (JSON `complete: false` or empty plain body). GET `/api/v1/price-feed/series/` omits them with `X-Price-Feed-Complete: false` at either resolution. Preserve other windows, grid and feed-in |
 
@@ -368,7 +383,8 @@ No writes, provider calls, supplementary self-use or interval output.
 Regenerate OpenAPI for `Tariff` and `TariffInput` with `'supply_demand'`.
 Map `PreviewCsvImportPayload.estimateRef?: string` to `estimate_ref` and
 `autumnHour?: 'missing' | 'merged'` to `autumn_hour`.
-Reuse `TariffVersionInput` options. Add `InvoiceItem.is_supply_demand: boolean`,
+Reuse `TariffVersionInput` options. Add `Invoice.has_estimated_readings`,
+`InvoiceItem.is_supply_demand: boolean`,
 `LocalPriceRow`, `FeasibilityPrefill.internal_price_requires_input: boolean`,
 `'requires_allocation'` to `TariffProgressionIncompleteReason` and `'privacy'`
 to `SavingsEstimate.unavailable` and `SavingsEstimateSerializer`.
@@ -378,7 +394,9 @@ in de/fr/it/en.
 ## 8. Deployment and recovery
 
 Upgrade web and billing workers before activation. Bump [transfer format](2026-08-zev-transfer-archive.md)
-from 19. Include the tariff mode, `is_supply_demand` in `INVOICE_ITEM_FIELDS`
+from 20 to 23. Read versions 1–20 and 23, rejecting the independent formats
+21 and 22. Version 20 already carries boundary readings. Include the tariff mode,
+`has_estimated_readings` in `INVOICE_FIELDS`, `is_supply_demand` in `INVOICE_ITEM_FIELDS`
 and `local_price_evidence` (payload or null) in compact invoice JSON.
 Remap item IDs per invoice. Preserve version snapshots. Validate §6 atomically
 even without tariffs. Older archives default to false/null. Documents-only
@@ -441,7 +459,8 @@ shared kWh. With C = 0.0040, P = 0.0120 the PDF shows 0.0040 kWh at
   for local energy. The producer keeps CHF 1.78. The ZEV holds
   `−1.78 − (−2.27) = +0.49` CHF until reconciliation.
 
-Proposed `invoices/test_supply_demand.py` · `SupplyDemandTests` (12 methods).
+`invoices/test_supply_demand.py` · `TestSupplyDemand` (12 methods).
+Each row identifies a lead scenario. The additional tests in §10 cover the related cases in that row.
 
 | Test | Expected result |
 |---|---|
@@ -458,6 +477,53 @@ Proposed `invoices/test_supply_demand.py` · `SupplyDemandTests` (12 methods).
 | `test_documents` | Weighted and fractional PDF lines, estimated flag, contract and overview with and without cap |
 | `test_unavailable` | Mode boundary gaps in progression and feed, explicit feasibility estimate |
 
-When implemented, build and type-check the frontend. Test form switching,
+Build and type-check the frontend. Test form switching,
 manager detail access, savings and prefill clearing, and gap rendering on
 desktop and at 400 px. Use synthetic fixtures only.
+
+## 10. Implementation and verification map
+
+| Requirement | Implementation | Further coverage beyond the twelve methods |
+|---|---|---|
+| §2 Version fields, exclusions and permissions | Tariff model, serializers, band checks and copy actions use the existing write lock. UI forms reuse limit fields. | Tariff API and form switching tests, mode and band errors |
+| §§3, 5 Physical pool, gaps and corrections | `metering.pool.check_pool` scans a single ordered reading cursor and checks explicit channels against assignment, reading and service days. Readiness, preflight, preview, generation and manager replay share that check. | `test_worker_preflight_and_preview_agree`, `test_pool_is_bounded_and_removal_does_not_discard_readings`, `test_agreed_estimate`, `test_operating_day_protects_history_and_bounds_export`, `test_manager_savings_honour_documented_connection` |
+| §3 Clock changes | Standard CSV planning detects the repeated hour per stream. Confirmation binds the choice to the preview. | `test_single_autumn_hour`, `test_signed_meter_changes_direction_between_folds` and `test_agreed_autumn_hour_across_both_channels` exercise start and end labels |
+| §4 Allocation, inputs and rounding | `TariffResolver._local_references` and `SupplyDemandRate.resolve` use period VAT, exact UTC slots and the current scenario. | `test_band_fallback_and_zero_percent_feed_in`, `test_intra_slot_price_change_and_unused_gaps` and the two-mode premium test across quarters in `test_dynamic_pricing.py` |
+| §6 Frozen evidence and recovery | `local_evidence.freeze` and `reconcile` validate signed, grouped lines. Only manager detail reads private intervals. | `test_invalid_transfer_rolls_back_even_without_tariffs`, `test_restore_and_replay`, invoice detail component access test |
+| §6 Issued bills | Reading and service changes flag overlapping invoices on current and frozen dates. Paid payouts keep their original arithmetic. | `test_unassigned_production_changes_both_sides_and_frozen_dates`, `test_failed_replacement_preserves_evidence` and `test_corrections` |
+| §7 Other surfaces | Inline tariff calculation, derived documents, progression gaps, manager-only replay and explicit planning estimates. Existing MCP tools project the summary and readiness responses. | `test_supply_demand_omits_only_the_measured_window`, `test_zero_production_has_no_local_trade_until_simulation`, tariff detail and form, dashboard, progression and feasibility component tests |
+| §8 Transfer and backups | Transfer format 23 carries remapped private evidence and point windows. Both backup scopes preserve IDs. | `test_operating_day_and_separate_approved_batch`, `test_year_without_tariffs`, `test_restore_and_replay` |
+
+### Operator sequence
+
+1. Drain billing and import jobs, take a restorable backup and migrate
+   tariffs 0029, metering 0019 and invoices 0043. Existing invoices keep
+   false markers and no trace. Existing readings keep blank references.
+2. Deploy matching API, UI, worker and scheduler versions before creating
+   a series. Review the meter roster and references, run readiness, preview
+   and check both a purchase and a sale before releasing documents.
+   The #804 publication and settlement gate stays closed.
+3. To stop future use, end the series and configure another for later
+   dates. Keep the matching application version for historical replay.
+   Reversals refuse dependent tariffs, marked items, evidence, service
+   windows and estimate references. For an application rollback, stop writes,
+   restore the compatible pre-upgrade database and documents together and
+   reconcile intervening payments and delivered copies before resuming.
+
+A synthetic 2026 export of the ZEV, participants and invoices only, with
+21 participants, 252 monthly invoices and 367,920 entries, measured
+2,294,077 bytes compressed, 34,697,266 bytes expanded and 34,683,013 bytes
+for the invoice member. IDs and names change compression. This measurement
+does not include meter series, attachments or digital copies.
+
+### Source boundaries
+
+The [BFE publication schedule](https://www.bfe.admin.ch/de/referenz-marktpreise)
+and [federal amendment](https://www.fedlex.admin.ch/eli/oc/2026/99/de) concern
+export remuneration. They do not define this local price. The local rule,
+optional limits and approved split are openZEV product choices.
+Check [EnV article 16b](https://www.fedlex.admin.ch/eli/cc/2017/763/de#art_16_b) for tenancies and leases
+separately. The [VSE Metering Code on gaps](https://www.strom.ch/system/files/media/documents/20261203-be-metering-code-schweiz.pdf#page=34), [replacement values](https://www.strom.ch/system/files/media/documents/20261203-be-metering-code-schweiz.pdf#page=39)
+and [SDAT profiles](https://www.strom.ch/de/media/13628/download#page=8)
+inform the treatment of operator replacement values. A manager-entered
+estimate does not confer operator approval.

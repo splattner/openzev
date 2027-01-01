@@ -23,6 +23,11 @@ To restore data in place, use [Backups](18-backups.md).
 
 ## Exporting
 
+A supply and demand invoice includes private calculation records.
+Only managers and administrators can export those invoices. With read-only
+access, deselect invoices and invoice PDFs. You can still export delivered
+documents separately.
+
 1. Open **Setup → Settings → Export / transfer** for the community.
 2. In the **Transfer archive** card, click **Export ZEV**.
 3. Pick the sections you want. The **structure sections are pre-ticked** — ZEV
