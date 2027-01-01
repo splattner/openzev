@@ -103,6 +103,12 @@ def _archive_error(exc_or_notice):
     return Response(_archive_payload(exc_or_notice), status=status.HTTP_400_BAD_REQUEST)
 
 
+class ZevExportErrorSerializer(ApiErrorSerializer):
+    """Invalid section selections still return detail alone."""
+
+    code = serializers.CharField(required=False)
+
+
 @extend_schema_view(
     update=extend_schema(responses={200: ZevSerializer, 400: ApiErrorSerializer}),
     partial_update=extend_schema(responses={200: ZevSerializer, 400: ApiErrorSerializer}),
@@ -367,6 +373,12 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         except Exception:  # noqa: BLE001 - the audit is a log line, not the operation
             logger.exception("Failed to record audit event")
 
+    @extend_schema(
+        responses={
+            (200, "application/zip"): OpenApiTypes.BINARY,
+            (400, "application/json"): ZevExportErrorSerializer,
+        },
+    )
     @action(detail=True, methods=["get"], url_path="export")
     def export_archive(self, request, pk=None):
         """Download the ZEV as a transfer archive."""
@@ -396,7 +408,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
                 summary=f"ZEV export failed for {zev.name}: {exc}",
                 status=AuditEventStatus.FAILED,
             )
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": str(exc), **(notice_data(exc) or {})}, status=status.HTTP_400_BAD_REQUEST)
 
         buffer.seek(0)
         self._record_audit_best_effort(

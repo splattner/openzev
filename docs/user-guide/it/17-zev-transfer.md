@@ -61,7 +61,7 @@ Il file esportato si chiama `openzev-export-<community>-<date>.zip`.
 | **Letture del contatore** | Letture fatturabili e valori SDAT-CH trattenuti con informazioni sulla provenienza e sulla qualità della consegna, in file CSV distinti per contatore e per tipo di dato. Include anche le letture di rete e le impostazioni di confronto. |
 | **Dati energetici propri (statistica)** | Fonti personali e fonti gestite dalla comunità con lo storico disponibile a intervalli di 15 minuti. Da selezionare esplicitamente (si veda sotto). |
 | **Fatture** | Fatture e singole posizioni, comprese le segnalazioni di correzioni delle letture da verificare e i dati che ne documentano l’origine |
-| **PDF delle fatture** | PDF originale di ogni fattura per cui è stato generato. Richiede **Fatture**. |
+| **PDF delle fatture** | PDF originali delle fatture e delle note di credito, se disponibili. Richiede **Fatture**. |
 | **Documenti dei partecipanti** | Contenuto delle caselle dei partecipanti (fatture, contratti, conteggi e documenti del gestore), con i file esattamente come sono stati consegnati. Richiede **Partecipanti**. |
 
 ### Dati energetici personali
@@ -72,6 +72,12 @@ assegnazioni**. Una richiesta senza elenco di sezioni esclude i dati energetici 
 
 L’archivio contiene dati identificativi della fonte come l’ID di Solar Manager o il nome. Esclude
 le chiavi, i token push e le connessioni attive. Dopo l’importazione le fonti sono scollegate.
+
+Le letture conservate restano associate alla fonte originale anche dopo un
+cambio di fonte o la disattivazione del punto di misura.
+Riattivi il punto di misura prima di ricollegare i dati in tempo reale o le previsioni.
+Se include il punto di allacciamento alla rete, viene creato un RCP fisico anche senza
+le impostazioni del RCP.
 
 - I partecipanti ricollegano le proprie fonti in **I miei punti di misura**.
 - I gestori ricollegano le fonti della comunità, compreso il punto di allacciamento alla rete, in
@@ -248,11 +254,17 @@ Le letture contengono molti dati ripetitivi e si comprimono bene. Ad esempio, pe
 con quattro mesi di dati al quarto d’ora (34’848 letture) si ottiene un archivio di 180 KB.
 L’esportazione richiede circa un secondo e l’importazione circa sette.
 
-Con molti contatori e più anni di dati l’esportazione può superare il tempo limite del browser.
+Un archivio può contenere fino a 2’000 PDF e 500 altri file. Una fattura emessa e la sua
+copia nella casella del partecipante contano come due file. Il limite per il caricamento
+è di 50 MiB. Dopo la decompressione il limite predefinito è di 500 MiB.
+
+Se l’esportazione supera un limite o richiede troppo tempo, deselezioni le sezioni
+di cui può fare a meno.
 Per conservare la provenienza e la qualità dei dati SDAT-CH e i valori trattenuti, trasferisca
 la struttura e le letture nello stesso archivio. **Non importi un secondo archivio per aggiungere
 le letture.** Ogni archivio crea un nuovo RCP e l’importazione viene rifiutata se gli ID dei
-contatori esistono già.
+contatori esistono già. Se i dati necessari non entrano in un unico archivio,
+mantenga accessibile l’istanza originale.
 
 ## Per approfondire
 

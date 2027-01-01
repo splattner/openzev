@@ -742,7 +742,8 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
 - **Export / transfer** (`export`): a "Transfer archive" card that opens `ZevExportModal` for the
   selected ZEV, and a card that deactivates the ZEV (quiet destructive action, `ConfirmDialog`; only an
   admin can reactivate, which the card and the confirmation say with one composed sentence).
-  Eligibility and draft retention are described in `2026-08-zev-transfer-archive.md` §9. Import is on
+  The export dialog shares the page navigation guard so an unsaved settings draft
+  stays protected. See [transfer §9](2026-08-zev-transfer-archive.md) for the dialog and its section choices. Import is on
   the platform ZEVs tab (the card links admins there).
 
 **Cross-tab validation:** `attemptSave` runs `validateZevForm` over the whole

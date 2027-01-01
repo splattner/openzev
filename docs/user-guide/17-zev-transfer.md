@@ -61,7 +61,7 @@ You get a file named `openzev-export-<community>-<date>.zip`.
 | **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter. Includes physical grid readings and comparison settings. |
 | **Own energy data** | Personal and community-operated sources and any recorded 15-minute history — opt-in, see below |
 | **Invoices** | Invoices, line items, payments (also those from [bank files](09-invoice-management.md#importing-payments-from-the-bank)), and reading-correction review flags with their source evidence |
-| **Invoice PDFs** | The original rendered document for every invoice that has one — needs Invoices |
+| **Invoice PDFs** | The original PDF for each invoice or credit note that has one — needs Invoices |
 | **Participant documents** | Everything in the participants' document inboxes — invoices, contracts, statements and operator documents, with the exact files delivered — needs Participants |
 
 ### Bank payments on a shared account
@@ -85,6 +85,11 @@ assignments**. A request with no section list omits it.
 The archive includes source details such as the Solar Manager ID or name.
 It excludes keys, push tokens and live connections. Imported sources start
 disconnected.
+
+Retained readings stay linked to their original source after a provider
+change or meter retirement.
+Reactivate the meter before reconnecting live data or forecasts.
+Including a grid connection creates a physical ZEV even if you omit ZEV settings.
 
 - Participants reconnect their own sources under **My metering points**.
 - Managers reconnect community-operated sources, including the grid connection
@@ -261,11 +266,14 @@ reference point, a three-meter community with four months of 15-minute data —
 34,848 readings — produces a 180 KB archive in about a second, and imports in
 about seven.
 
-A large community with several years of data will take proportionally longer, and
-the export runs while your browser waits. If you are moving something very large
-and the request times out, split the export into separate archives — the
-structure sections are the default, readings can be exported afterwards — and
-import them as separate steps.
+A transfer can include up to 2,000 PDF files and 500 other files. An issued
+invoice and its copy in a participant’s inbox count separately. The upload
+limit is 50 MiB. The default limit after decompression is 500 MiB.
+
+If the export exceeds a limit or times out, deselect sections you can leave
+behind. **Each import creates a new community.** Keep everything you need
+together in one archive. A second import cannot add files to the first.
+If the complete set will not fit, keep the original instance available.
 
 ## Related
 

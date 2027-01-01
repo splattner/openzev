@@ -117,6 +117,22 @@ Participant creation with `party_email_if_missing` returns 400
 `participant_contact_changed` if the locked contact is unavailable or has an email.
 The form refreshes the contact list and asks the user to check the selection.
 
+[Community transfers](2026-08-zev-transfer-archive.md) return HTTP 400 with
+`transfer_archive_limit` at the top level for export or in `diagnostic` for
+inspection and import. `params.reason` is `pdfs`, `members` (general entries),
+`total`, `compressed_mb`, `expanded_mb` or `compression_ratio`. `params.limit`
+is the maximum in files, MiB or ratio to one. Ratio refusals also include
+`params.member` and `params.section` (null for an unknown member). Identify
+the section by its translated name when known and fall back to the member name.
+Export returns `transfer_invalid_source` if supplementary readings do not belong
+to a valid source. Decode JSON blob errors before translation and keep the
+selection available for correction.
+
+[Energy data sources](2026-10-live-energy-data.md) return HTTP 400
+`supplementary_meter_inactive` on creation, PATCH or push-token rotation if
+a live or forecast connection requires an active meter. Include `detail` and
+the existing `metering_point` error array. Translate the code first.
+
 The [participant CSV actions](2026-03-community-and-access.md#821-participant-csv-import)
 return 400 `participant_csv_invalid` for a file-level error, or 403 with reason
 `community` for a community the user cannot import into. The client translates
@@ -265,6 +281,6 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (9 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate`, `test_openapi_documents_coded_auth_errors` and `test_openapi_documents_anonymous_sign_in_csrf` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (66 cases), `login-errors.test.ts` (26 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, inbox PDF checks, backup destination and restore conflicts, contact changes during participant creation, CSRF and bootstrap failures, sign-out checks, profile recovery, returning from an OAuth provider, credential and delivery errors, email template subject limits, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (74 cases), `login-errors.test.ts` (26 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, inbox PDF checks, backup destination and restore conflicts, contact changes during participant creation, CSRF and bootstrap failures, sign-out checks, profile recovery, returning from an OAuth provider, credential and delivery errors, email template subject limits, audit export limit guidance, invoice email conflicts, bank import errors, retired meters, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |

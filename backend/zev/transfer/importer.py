@@ -25,20 +25,23 @@ import logging
 import re
 import uuid
 import zipfile
+import zlib
 from datetime import UTC, date, timedelta
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
-from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.db import DataError, IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
+from config.http import sanitize_filename
 from config.logging import Event
 from config.ui_notices import UiNotice, notice_data
 from inbox.models import DeliveredDocument, DocumentKind
-from inbox.services import discard_file, store_file
+from inbox.services import discard_file
 from invoices.bank_balances import BankSnapshot
 from .demand import validate_restored_items
 from invoices.models import (
@@ -50,13 +53,7 @@ from tariffs.dynamic.diagnostics import normalize_fetch_diagnostics
 from tariffs.dynamic.evidence import lock_sources, record_invoice_evidence
 from metering.boundary import valid_grid_start, validate_inventory
 from metering.importers.csv_importer import _parse_datetime_utc, _parse_decimal
-from metering.importers.limits import (
-    MAX_REPORTED_ERRORS,
-    MAX_UPLOAD_BYTES,
-    mb,
-    reject_unsafe_member_path,
-    validate_zip,
-)
+from metering.importers.limits import MAX_REPORTED_ERRORS
 from metering.models import (
     BoundaryMeter,
     BoundaryReading,
@@ -67,6 +64,7 @@ from metering.models import (
     ReadingDirection,
     ReadingResolution,
     ReconciliationProfile,
+    SourceHolder,
     SupplementaryProvider,
     SupplementaryReading,
     SupplementarySource,
@@ -86,6 +84,7 @@ from ..access import grant_manager
 from ..tasks import trigger_building_geocode_if_address_present
 from ..buildings import assign_buildings_from_participants, default_building, ensure_initial_building
 from .export import credit_pdf_member_name, delivered_document_member_name, pdf_member_name
+from .limits import check_archive_members, check_compressed_size
 from .schema import (
     ASSIGNMENT_FIELDS,
     BANK_TRANSACTION_FIELDS,
@@ -107,6 +106,7 @@ from .schema import (
     MANIFEST_NAME,
     METERING_POINT_FIELDS,
     LEGACY_PARTICIPANT_FIELDS,
+    LEGACY_SUPPLEMENTARY_READING_CSV_COLUMNS,
     PARTICIPANT_FIELDS,
     PV_PLANE_FIELDS,
     PARTIES_FILE,
@@ -129,6 +129,7 @@ from .schema import (
     SECTION_ZEV,
     SUBCOUNT_SECTIONS,
     SUPPLEMENTARY_READING_CSV_COLUMNS,
+    SUPPLEMENTARY_READING_PROVIDERS,
     SUPPLEMENTARY_READINGS_DIR,
     SUPPLEMENTARY_SOURCE_FIELDS,
     TARIFF_FIELDS,
@@ -149,15 +150,6 @@ READING_BATCH_SIZE = 2000
 # The per-row check below has to catch that, not the database.
 MAX_ENERGY_KWH = Decimal("99999999.9999")
 
-# A malformed readings file can produce one error per row. The response has to
-# stay a response, so the list is capped and the true total reported alongside.
-
-# Upload hardening limits — rationale: docs/specs/2026-03-metering-import-and-quality.md §4.4.
-MAX_TRANSFER_DECOMPRESSED_BYTES = getattr(settings, "TRANSFER_MAX_DECOMPRESSED_MB", 500) * 1024 * 1024
-MAX_TRANSFER_MEMBERS = 500
-MAX_TRANSFER_COMPRESSED_BYTES = MAX_UPLOAD_BYTES
-MAX_TRANSFER_RATIO = 500
-
 
 def open_archive(fileobj):
     """Open a transfer archive, validating limits first.
@@ -166,27 +158,15 @@ def open_archive(fileobj):
     exceeds decompressed-size or compression-ratio limits, or contains unsafe
     member paths.
     """
+    fileobj.seek(0, io.SEEK_END)
+    check_compressed_size(fileobj.tell())
     fileobj.seek(0)
-    size_hint = getattr(fileobj, "size", None)
-    if size_hint is not None and size_hint > MAX_TRANSFER_COMPRESSED_BYTES:
-        raise ArchiveError(
-            f"Archive too large ({mb(size_hint)}). Maximum compressed size is {mb(MAX_TRANSFER_COMPRESSED_BYTES)}."
-        )
     try:
         zf = zipfile.ZipFile(fileobj)
     except zipfile.BadZipFile as exc:
         raise ArchiveError(UiNotice("The uploaded file is not a valid ZIP archive.", "archive_invalid_zip")) from exc
     try:
-        infos = validate_zip(
-            zf,
-            label="Archive",
-            max_members=MAX_TRANSFER_MEMBERS,
-            max_total_bytes=MAX_TRANSFER_DECOMPRESSED_BYTES,
-            max_ratio=MAX_TRANSFER_RATIO,
-            error_cls=ArchiveError,
-        )
-        for info in infos:
-            reject_unsafe_member_path(info.filename, error_cls=ArchiveError)
+        check_archive_members(zf)
     except BaseException:
         zf.close()
         raise
@@ -258,22 +238,19 @@ def _normalise(detail):
 # ── Reading the archive ────────────────────────────────────────────────────
 
 
+# Deflate failures and short reads can precede the ZIP reader's CRC check.
+_CORRUPT_MEMBER = (zipfile.BadZipFile, zlib.error, EOFError)
+
+
 def _unreadable_member(name, exc):
-    code = "archive_corrupt" if isinstance(exc, zipfile.BadZipFile) else "archive_csv_invalid"
+    code = "archive_corrupt" if isinstance(exc, _CORRUPT_MEMBER) else "archive_csv_invalid"
     return UiNotice(f"Unreadable readings file: {exc}", code, member=name)
 
 
 def _read_member(archive, name):
-    """Read one member, turning zip-level failures into ``ArchiveError``.
-
-    ``ZipFile.read`` raises ``BadZipFile`` for members whose payload fails its
-    CRC check — a truncated or corrupted upload — and that is not a subclass of
-    the exceptions the callers otherwise translate, so without this a damaged
-    archive would surface as an unhandled 500 instead of a readable message.
-    """
     try:
         return archive.read(name)
-    except zipfile.BadZipFile as exc:
+    except _CORRUPT_MEMBER as exc:
         raise ArchiveError(UiNotice(f"{name} is corrupt or truncated: {exc}", "archive_corrupt", member=name)) from exc
 
 
@@ -338,6 +315,8 @@ def read_manifest(archive):
         for name in BOUNDARY_COUNTS:
             if name not in counts:
                 raise ArchiveError(f"{MANIFEST_NAME} does not record a count for '{name}'.")
+    if manifest["format_version"] >= 22 and SECTION_SUPPLEMENTARY in manifest["sections"] and "supplementary_readings" not in counts:
+        raise ArchiveError(f"{MANIFEST_NAME} does not record a count for 'supplementary_readings'.")
 
     source_zev = manifest.get("source_zev")
     if source_zev is not None and not isinstance(source_zev, dict):
@@ -1100,46 +1079,41 @@ def _trailing_number(invoice_number):
     return int(tail) if tail else 0
 
 
-def _import_invoice_pdfs(archive, zev):
-    """Restore issued PDFs onto the invoices ``_import_invoices`` just created.
+def _store_imported_pdf(field, filename, body, written_files):
+    """Register only files created by this import, including partial local writes."""
+    storage = field.storage
+    name = field.field.generate_filename(field.instance, filename)
+    if storage.__class__ is FileSystemStorage:
+        # Storage.save() can fail after creating a file but before returning its
+        # name. Exclusive creation establishes ownership before the first write.
+        path = Path(storage.path(name))
+        path.parent.mkdir(mode=storage.directory_permissions_mode or 0o777, parents=True, exist_ok=True)
+        with storage.open(name, "xb") as output:
+            written_files.append(name)
+            output.write(body)
+        if storage.file_permissions_mode is not None:
+            path.chmod(storage.file_permissions_mode)
+    else:
+        name = storage.save(name, ContentFile(body), max_length=field.field.max_length)
+        written_files.append(name)
+    return name
 
-    A second pass rather than folded into ``_import_invoices``: PDF bytes are
-    looked up by the deterministic ``pdf_member_name(invoice_number)`` (same
-    function the exporter used to write them, recomputed rather than read from
-    a manifest — see that function's docstring), which only exists once the
-    invoice row — and its ``invoice_number`` — is committed. Invoices that
-    failed validation in the first pass are simply absent from this query, so
-    they are silently skipped here rather than double-reported.
 
-    ``pdf_file``/``pdf_status`` are written with a targeted ``update()``
-    rather than ``invoice.save()``, the same reason ``pdf.save_invoice_pdf``
-    does: nothing else about the row should move.
-    """
+def _import_invoice_pdfs(archive, zev, *, written_files):
+    """Attach PDFs by invoice or credit number. Track saved files for rollback."""
     written = 0
     names = set(archive.namelist())
-    for invoice in Invoice.objects.filter(zev=zev).only("id", "invoice_number"):
-        member = pdf_member_name(invoice.invoice_number)
-        if member not in names:
-            continue
-        with archive.open(member) as source:
-            data = source.read()
-        filename = f"invoice_{invoice.invoice_number}.pdf"
-        invoice.pdf_file.save(filename, ContentFile(data), save=False)
-        Invoice.objects.filter(pk=invoice.pk).update(
-            pdf_file=invoice.pdf_file.name, pdf_status=InvoicePdfStatus.READY,
-        )
-        written += 1
-    for credit in Credit.objects.filter(zev=zev).only("id", "credit_number"):
-        member = credit_pdf_member_name(credit.credit_number)
-        if member not in names:
-            continue
-        with archive.open(member) as source:
-            data = source.read()
-        credit.pdf_file.save(f"credit_{credit.credit_number}.pdf", ContentFile(data), save=False)
-        Credit.objects.filter(pk=credit.pk).update(
-            pdf_file=credit.pdf_file.name, pdf_status=InvoicePdfStatus.READY,
-        )
-        written += 1
+    for model, number_field, member_name, prefix in (
+        (Invoice, "invoice_number", pdf_member_name, "invoice"),
+        (Credit, "credit_number", credit_pdf_member_name, "credit"),
+    ):
+        for record in model.objects.filter(zev=zev).only("id", number_field, "pdf_file"):
+            member = member_name(getattr(record, number_field))
+            if member not in names:
+                continue
+            name = _store_imported_pdf(record.pdf_file, f"{prefix}_{record.pk}.pdf", _read_member(archive, member), written_files)
+            model.objects.filter(pk=record.pk).update(pdf_file=name, pdf_status=InvoicePdfStatus.READY)
+            written += 1
     return written
 
 
@@ -1199,8 +1173,7 @@ def _import_delivered_documents(archive, zev, participants_by_archive_id, collec
                 {"__all__": [f"The archive is missing {member}, which holds this document."]},
             )
             continue
-        with archive.open(member) as source:
-            body = source.read()
+        body = _read_member(archive, member)
         if not body.startswith(b"%PDF-"):
             collector.add(SECTION_DELIVERED_DOCUMENTS, position, label, {"__all__": ["The document is not a PDF."]})
             continue
@@ -1239,23 +1212,22 @@ def _import_delivered_documents(archive, zev, participants_by_archive_id, collec
             day = timezone.localdate(fields.get("delivered_at"))
             fields["period_start"] = fields["period_end"] = day
 
-        stored = store_file(zev, body, str(fields.get("file_name") or ""))
-        written_files.append(stored.name)
+        file_name = str(fields.get("file_name") or "")
         document = DeliveredDocument(
             zev=zev,
             participant=participant,
             invoice=invoices_by_number.get(raw.get("invoice_number") or ""),
-            file=stored.name,
-            size_bytes=stored.size,
+            size_bytes=len(body),
             sha256=digest,
             **{
                 name: value
                 for name, value in fields.items()
                 if name not in ("file_name", "content_type", "sha256")
             },
-            file_name=stored.file_name,
+            file_name=sanitize_filename(file_name) if file_name else "",
             content_type="application/pdf",
         )
+        document.file = _store_imported_pdf(document.file, "document.pdf", body, written_files)
         try:
             with transaction.atomic():
                 document.full_clean(
@@ -1265,8 +1237,6 @@ def _import_delivered_documents(archive, zev, participants_by_archive_id, collec
                 document.save()
         except (DjangoValidationError, ValueError, TypeError, IntegrityError) as exc:
             collector.add(SECTION_DELIVERED_DOCUMENTS, position, label, exc)
-            discard_file(stored.name)
-            written_files.remove(stored.name)
             continue
         created[source_id] = document
         if raw.get("superseded_by_id"):
@@ -1365,7 +1335,7 @@ def _import_row_members(archive, directory, model, points_by_meter_id, collector
                 if pending:
                     total += _bulk_create_readings(pending, name, collector, model)
                 text.detach()
-        except (zipfile.BadZipFile, UnicodeDecodeError, csv.Error) as exc:
+        except (*_CORRUPT_MEMBER, UnicodeDecodeError, csv.Error) as exc:
             # A member whose payload failed its CRC check, or whose text
             # cannot be decoded (a NUL byte, say) must not take the whole
             # import down with an unhandled exception — one file is reported
@@ -1415,7 +1385,7 @@ def _import_boundary_readings(archive, meters, collector):
                     pending = []
             if pending:
                 total += _bulk_create_readings(pending, name, collector, BoundaryReading)
-    except (zipfile.BadZipFile, UnicodeDecodeError, csv.Error) as exc:
+    except (*_CORRUPT_MEMBER, UnicodeDecodeError, csv.Error) as exc:
         collector.add(SECTION_READINGS, None, name, {"__all__": [_unreadable_member(name, exc)]})
     return total
 
@@ -1464,39 +1434,44 @@ def _import_reconciliation(archive, zev, points, collector):
     return {"boundary_meters": len(meters), "boundary_profiles": profiles, "boundary_readings": readings}
 
 
-# ── Supplementary energy data (format 7) ───────────────────────────────────
+# ── Supplementary energy data ───────────────────────────────────
 
-_SUPPLEMENTARY_VALUE_COLUMNS = tuple(
-    name for name in SUPPLEMENTARY_READING_CSV_COLUMNS if name not in ("meter_id", "timestamp")
-)
+_SUPPLEMENTARY_VALUE_COLUMNS = LEGACY_SUPPLEMENTARY_READING_CSV_COLUMNS[2:]
 _SUPPLEMENTARY_DATETIME_FIELDS = ("consented_at", "covers_from", "synced_through")
 
 
-def _import_supplementary_sources(archive, zev, participants_by_archive_id, points_by_meter_id, collector):
-    """Recreate the energy data sources, disconnected; returns ``(history sources by meter_id, number imported)``.
+def _import_supplementary_sources(entries, zev, participants_by_archive_id, points_by_meter_id, collector, *, format_version):
+    """Recreate disconnected sources and index those that may own archived readings.
 
     No credential or token is in the archive, and an import never starts pulling or accepting data:
     a source arrives ``enabled = False``, which the model shows as *disconnected*. Its participant
     connects it again on this instance (a new key, or a new push token), which is also where they
     consent for the instance that now holds their data.
     """
-    sources_by_meter_id = {}
+    reading_sources = {}
+    seen_ids = set()
     imported = 0
-    for position, raw in enumerate(_load_json(archive, SECTION_FILES[SECTION_SUPPLEMENTARY]), start=1):
-        meter_id = (raw.get("meter_id") or "").strip() if isinstance(raw, dict) else ""
+    for position, raw in enumerate(entries, start=1):
+        fields = _pick(raw, SUPPLEMENTARY_SOURCE_FIELDS, position, SECTION_SUPPLEMENTARY)
+        meter_id = str(raw.get("meter_id") or "").strip()
         label = meter_id or f"source {position}"
+        source_id = raw.get("id")
+        if format_version >= 22:
+            if not isinstance(source_id, str) or not source_id.strip() or source_id in seen_ids:
+                collector.add(SECTION_SUPPLEMENTARY, position, label, {"id": ["Missing or duplicate source id."]})
+                continue
+            seen_ids.add(source_id)
         # Older archives have no capability fields: a participant-held, history-only source on a metering point.
-        target = (raw.get("target") if isinstance(raw, dict) else None) or "metering_point"
-        held_by = (raw.get("held_by") if isinstance(raw, dict) else None) or "participant"
+        target = raw.get("target") or "metering_point"
+        held_by = raw.get("held_by") or "participant"
         point = points_by_meter_id.get(meter_id)
-        participant = participants_by_archive_id.get(str(raw.get("participant_id") or "")) if isinstance(raw, dict) else None
+        participant = participants_by_archive_id.get(str(raw.get("participant_id") or ""))
         if target == "metering_point" and point is None:
             collector.add(SECTION_SUPPLEMENTARY, position, label, {"meter_id": [f"No imported metering point named '{meter_id}'."]})
             continue
         if held_by == "participant" and participant is None:
             collector.add(SECTION_SUPPLEMENTARY, position, label, {"participant_id": ["Unknown participant."]})
             continue
-        fields = _pick(raw, SUPPLEMENTARY_SOURCE_FIELDS, position, SECTION_SUPPLEMENTARY)
         try:
             for name in _SUPPLEMENTARY_DATETIME_FIELDS:
                 if name in fields:
@@ -1517,17 +1492,25 @@ def _import_supplementary_sources(archive, zev, participants_by_archive_id, poin
             collector.add(SECTION_SUPPLEMENTARY, position, label, exc)
             continue
         imported += 1
-        if source.provides_history and source.metering_point_id:
-            sources_by_meter_id[meter_id] = source
-    return sources_by_meter_id, imported
+        if format_version < 22:
+            # Only the history provider contributed rows in legacy archives.
+            if source.provides_history:
+                reading_sources[meter_id, None] = source
+        elif (
+            source.metering_point_id and source.held_by == SourceHolder.PARTICIPANT
+            and source.provider in SUPPLEMENTARY_READING_PROVIDERS
+        ):
+            reading_sources[meter_id, source_id] = source
+    return reading_sources, imported
 
 
-def _build_supplementary_reading(row, sources_by_meter_id):
+def _build_supplementary_reading(row, reading_sources, *, format_version):
     """A ``SupplementaryReading`` for ``row``, or a dict of errors describing why not."""
     meter_id = (row.get("meter_id") or "").strip()
-    source = sources_by_meter_id.get(meter_id)
+    source_id = row.get("source_id") if format_version >= 22 else None
+    source = reading_sources.get((meter_id, source_id))
     if source is None:
-        return {"meter_id": [f"No imported energy data source for '{meter_id}'."]}
+        return {"meter_id": [f"No imported energy data source matches this reading for '{meter_id}'."]}
     try:
         timestamp = _parse_datetime_utc(row.get("timestamp"))
     except (ValueError, TypeError, OverflowError) as exc:
@@ -1565,7 +1548,7 @@ def _bulk_create_supplementary(rows, member_name, collector):
     return len(rows)
 
 
-def _import_supplementary_readings(archive, sources_by_meter_id, collector):
+def _import_supplementary_readings(archive, reading_sources, collector, *, format_version):
     """Load every ``supplementary_readings/*.csv`` member; returns the number stored."""
     total = 0
     seen = set()
@@ -1574,12 +1557,20 @@ def _import_supplementary_readings(archive, sources_by_meter_id, collector):
         for name in archive.namelist()
         if name.startswith(f"{SUPPLEMENTARY_READINGS_DIR}/") and name.lower().endswith(".csv")
     ]
-    required = set(SUPPLEMENTARY_READING_CSV_COLUMNS)
+    required = set(SUPPLEMENTARY_READING_CSV_COLUMNS if format_version >= 22 else LEGACY_SUPPLEMENTARY_READING_CSV_COLUMNS)
     for name in sorted(members):
         try:
             with archive.open(name) as member:
                 text = io.TextIOWrapper(member, encoding="utf-8", newline="")
                 reader = csv.DictReader(text)
+                source_columns = (reader.fieldnames or []).count("source_id")
+                if source_columns > 1 or (format_version < 22 and source_columns):
+                    collector.add(
+                        SECTION_SUPPLEMENTARY, None, name,
+                        {"__all__": ["The source_id column does not match the archive format."]},
+                    )
+                    text.detach()
+                    continue
                 missing = required - set(reader.fieldnames or [])
                 if missing:
                     collector.add(
@@ -1590,7 +1581,7 @@ def _import_supplementary_readings(archive, sources_by_meter_id, collector):
                     continue
                 pending = []
                 for row_number, row in enumerate(reader, start=2):
-                    reading = _build_supplementary_reading(row, sources_by_meter_id)
+                    reading = _build_supplementary_reading(row, reading_sources, format_version=format_version)
                     if isinstance(reading, dict):
                         collector.add(SECTION_SUPPLEMENTARY, row_number, name, reading)
                         continue
@@ -1609,7 +1600,7 @@ def _import_supplementary_readings(archive, sources_by_meter_id, collector):
                 if pending:
                     total += _bulk_create_supplementary(pending, name, collector)
                 text.detach()
-        except (zipfile.BadZipFile, UnicodeDecodeError, csv.Error) as exc:
+        except (*_CORRUPT_MEMBER, UnicodeDecodeError, csv.Error) as exc:
             collector.add(SECTION_SUPPLEMENTARY, None, name, {"__all__": [_unreadable_member(name, exc)]})
     return total
 
@@ -1741,7 +1732,9 @@ def import_archive(fileobj, *, owner, sections=None, name_override=""):
         written_files = []
 
         try:
-            with transaction.atomic():
+            # Own the commit so a later outer rollback cannot orphan the files.
+            with transaction.atomic(durable=True):
+                transaction.on_commit(written_files.clear)
                 summary = _run_import(
                     archive,
                     manifest,
@@ -1778,6 +1771,18 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
         # A readings-only selection omits the ZEV settings. Grid evidence
         # identifies a physical ZEV even in this case.
         zev_fields["zev_type"] = ZevType.ZEV
+
+    if SECTION_SUPPLEMENTARY in sections:
+        sources = _load_json(archive, SECTION_FILES[SECTION_SUPPLEMENTARY])
+        # Only a physical ZEV has a grid connection.
+        if SECTION_ZEV not in sections and any(
+            isinstance(entry, dict) and entry.get("target") == "connection_point" for entry in sources
+        ):
+            zev_fields["zev_type"] = ZevType.ZEV
+            collector.warn(UiNotice(
+                "The grid connection requires a physical ZEV, so the community was created as one.",
+                "physical_zev_for_grid",
+            ))
 
     # A name is needed whether or not the settings section travels, so it falls
     # back to what the manifest recorded about the source ZEV.
@@ -1877,12 +1882,12 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
         )
 
     if SECTION_SUPPLEMENTARY in sections:
-        sources_by_meter_id, imported_sources = _import_supplementary_sources(
-            archive, zev, participants_by_archive_id, points_by_meter_id, collector
+        reading_sources, imported_sources = _import_supplementary_sources(
+            sources, zev, participants_by_archive_id, points_by_meter_id, collector, format_version=manifest["format_version"]
         )
         summary["counts"][SECTION_SUPPLEMENTARY] = imported_sources
         summary["counts"]["supplementary_readings"] = _import_supplementary_readings(
-            archive, sources_by_meter_id, collector
+            archive, reading_sources, collector, format_version=manifest["format_version"]
         )
         if imported_sources:
             collector.warn(
@@ -1927,7 +1932,7 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             zev.save(update_fields=["credit_note_counter"])
 
         if SECTION_INVOICE_PDFS in sections:
-            summary["counts"][SECTION_INVOICE_PDFS] = _import_invoice_pdfs(archive, zev)
+            summary["counts"][SECTION_INVOICE_PDFS] = _import_invoice_pdfs(archive, zev, written_files=written_files)
 
     # After the invoices, so a document can be linked to its invoice.
     if SECTION_DELIVERED_DOCUMENTS in sections:

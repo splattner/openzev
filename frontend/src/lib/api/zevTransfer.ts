@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { filenameFromDisposition } from '../downloadBlob'
 import type { TransferSection, TransferSectionName } from '../../features/zev/transferSections'
 import type { ApiDiagnostic, ZevArchiveImportResult } from '../../types/api'
@@ -34,13 +35,15 @@ export async function fetchTransferSections(): Promise<TransferSection[]> {
 export async function exportZevArchive(
   zevId: string,
   sections: TransferSectionName[],
+  signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const response = await api.get(`/zev/zevs/${zevId}/export/`, {
+  const response = await api.get<Blob>(`/zev/zevs/${zevId}/export/`, {
     params: { sections: sections.join(',') },
     responseType: 'blob',
-  })
+    signal,
+  }).catch(decodeExportError)
   return {
-    blob: response.data as Blob,
+    blob: response.data,
     filename: filenameFromDisposition(response.headers['content-disposition']) ?? 'openzev-export.zip',
   }
 }
@@ -68,17 +71,14 @@ export async function importZevArchive(
   return data
 }
 
-/**
- * A failed export answers with a JSON body, but the request asked for a
- * Blob — so axios hands back the error body as a Blob too, and the generic
- * error formatter sees nothing useful. This reads it back as text.
- */
-export async function readBlobError(payload: unknown): Promise<string | null> {
-  if (!(payload instanceof Blob)) return null
-  try {
-    const parsed = JSON.parse(await payload.text()) as { detail?: string }
-    return parsed.detail ?? null
-  } catch {
-    return null
+/** Restore JSON errors for the shared API translator, including legacy detail-only responses. */
+async function decodeExportError(error: unknown): Promise<never> {
+  if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+    try {
+      error.response.data = JSON.parse(await error.response.data.text())
+    } catch {
+      // A proxy can return an HTML error page. Keep the caller's fallback.
+    }
   }
+  throw error
 }

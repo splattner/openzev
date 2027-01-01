@@ -1199,7 +1199,9 @@ and to be observed during PR 3: rate limits and the maximum `from`/`to` range pe
   archive `participant_id` without credential, push token, `reconciliation` or any live state, and
   are imported **disconnected** (`enabled = false`, which the model shows as `disabled`; a status of
   `reconnect_required` would not survive `SupplementarySource.save()`, and "disconnected" is what the
-  participant sees and fixes anyway). Readings travel as one CSV per source. The `SchemaParityTests`
+  participant sees and fixes anyway). Readings travel as one CSV per meter. From [archive format
+  22](2026-08-zev-transfer-archive.md), each interval identifies its source, including readings
+  retained after a participant stopped history while keeping live data. The `SchemaParityTests`
   entry for `SUPPLEMENTARY_SOURCE_FIELDS` lists what is excluded and why. Older archives import
   without it. It is opt-in everywhere (backend default, UI default) because it is raw household data
   that managers otherwise see only as statistics.

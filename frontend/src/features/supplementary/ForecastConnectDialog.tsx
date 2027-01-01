@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import { allowNavigation } from '../../components/useDraftGuard'
-import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
+import { apiErrorPayload, formatApiError, translateApiError } from '../../lib/api/errors'
 import { createSupplementarySource, updateSupplementarySource } from '../../lib/api/supplementary'
 import { useCommunityAccess } from '../../lib/communityAccess'
 import { useOptionalManagedZev } from '../../lib/managedZev'
@@ -85,9 +85,10 @@ export function ForecastConnectDialog({ holder, point, unavailable, sources, onC
         onSuccess: () => invalidateSourceQueries(queryClient),
         onError: (failure) => {
             // No roof planes, or a building without a location: say who adds what.
-            setError(apiErrorPayload(failure)?.code === 'forecast_setup_missing'
+            const body = apiErrorPayload(failure)
+            setError(body?.code === 'forecast_setup_missing'
                 ? t(canSetUp ? 'supplementary.forecast.setupMissingManager' : 'supplementary.forecast.setupMissingParticipant')
-                : firstProblem(failure) ?? formatApiError(failure, t('common.error')))
+                : translateApiError(body, t) ?? firstProblem(failure) ?? formatApiError(failure, t('common.error')))
         },
     })
 

@@ -1010,8 +1010,11 @@ Response:
 All import paths enforce app-level and nginx-level limits; the parser is pinned to prevent version drift.
 
 **Nginx body limits:**
-- Global `client_max_body_size 10m` (`docker/fullstack-nginx.conf`, `frontend/nginx.conf`).
-- Per-location `50m` on `/api/v1/metering/import/` (CSV/SDAT) and `/api/v1/zev/zevs/(import|inspect)-archive` (transfer) — the paths include the `/api/v1/` prefix the Django router mounts. The Helm chart sets `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` on the ingress (ingress-nginx defaults to 1m, which would block even small uploads).
+- Global `client_max_body_size 10m` in the frontend and fullstack nginx configurations.
+- The fullstack and two-container Compose proxies allow `50m` for both transfer actions under
+  `/api/v1/zev/zevs/` (`inspect-archive` and `import-archive`) and for metering
+  uploads on `/api/v1/metering/import/` (CSV/SDAT). The Helm chart sets
+  `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` on the ingress.
 - `error_page 413` returns JSON `{"detail":"File too large."}` rather than HTML.
 
 **SDAT-CH XML parser (pinned):**
@@ -1036,12 +1039,24 @@ On lxml 6.1.1 the default is `resolve_entities='internal'` with a libxml2 amplif
 - `MAX_REPORTED_ERRORS 50` (shared across importers from `backend/metering/importers/limits.py`) — further per-row errors are truncated with a sentinel error. SDAT-CH caps canonical structured diagnostics at `MAX_ISSUES` (200) plus one informational `too_many_issues` marker, including resolution errors; the legacy error projection also uses `add_error`. Rejection accounting is independent of truncated details. The overwrite note lives in `warnings`, never in `errors`, so it cannot push the error list past its cap.
 
 **Shared limits module (`backend/metering/importers/limits.py`):**
-- `MAX_UPLOAD_BYTES 50 MB` (aliased as `MAX_CSV_BYTES`, `MAX_SDAT_BYTES`, `MAX_TRANSFER_COMPRESSED_BYTES`), `MAX_REPORTED_ERRORS 50`, the `mb()` formatter, `add_error()`, and `validate_zip()` — one ZIP validator (member count, declared decompressed sum, ratio with a 1 MB decompressed floor) used by both `_read_xlsx_table` and `open_archive`, parameterized by limits and error class. `reject_unsafe_member_path()` rejects absolute paths, `..` traversal on `/`- or `\`-separated paths, and Windows drive letters.
+- `MAX_UPLOAD_BYTES 50 MiB` (aliased as `MAX_CSV_BYTES`, `MAX_SDAT_BYTES`, `MAX_TRANSFER_COMPRESSED_BYTES`),
+  `MAX_REPORTED_ERRORS 50`, the `mb()` formatter and `add_error()`. The XLSX validator
+  `validate_zip()` and transfer archives share `exceeds_compression_ratio()`.
+  `reject_unsafe_member_path()` rejects absolute paths, `..` traversal on `/`- or `\`-separated paths, and Windows drive letters.
 
-**Transfer archive ZIP caps (`backend/zev/transfer/importer.py:open_archive`):**
-- `MAX_TRANSFER_COMPRESSED_BYTES 50 MB`, `MAX_TRANSFER_DECOMPRESSED_BYTES 500 MB` (env `TRANSFER_MAX_DECOMPRESSED_MB`, `backend/config/settings.py`), `MAX_TRANSFER_MEMBERS 500`, `MAX_TRANSFER_RATIO 500:1`.
-- The decompressed cap is derived from the archive scale the feature documents: 2M readings ≈ 150 MB of CSV (`docs/specs/2026-08-zev-transfer-archive.md`). Decompressed members are streamed, never materialised, so the cap is a trust bound rather than a memory bound; a guard test (`zev/test_transfer_limits.py:TransferArchiveLimitTests`) fails if it is lowered below that scale. The compressed cap pairs with nginx's 50m location and is not tunable.
-- Checked inside `open_archive`, which validates the opened `ZipFile` through the shared `validate_zip` before returning it (no second open); unsafe member paths (traversal, absolute, drive letters) are rejected.
+**Transfer archive ZIP caps (`backend/zev/transfer/limits.py`):**
+- `MAX_TRANSFER_COMPRESSED_BYTES` is 50 MiB. Exports reserve 64 KiB of that limit for the
+  multipart body. `MAX_TRANSFER_DECOMPRESSED_BYTES` defaults to 500 MiB (env
+  `TRANSFER_MAX_DECOMPRESSED_MB`), allowing for two million readings at about 75 bytes each.
+  `MAX_TRANSFER_RATIO` is 500:1 above the shared 1,000,000-byte floor.
+- Count at most 500 general entries (`MAX_TRANSFER_MEMBERS`, including all metadata and CSVs)
+  and 2,000 PDFs (`MAX_TRANSFER_PDFS`) in total across the invoice, credit and inbox copies.
+  Only `delivered_documents/<UUID>.pdf` (UUID hex in either case) and
+  `invoices/pdf/<sanitised>-<8 lowercase hex digits>.pdf` are exempt from the general limit.
+  Inbox PDFs with other legacy IDs count towards both limits. All members share the size,
+  ratio and path checks.
+- `open_archive` measures the upload, then calls `check_archive_members` before reading any
+  payload. Export checks the same limits before serving the file.
 
 **Throttling (worker exhaustion, not just OOM):**
 - `backend/accounts/throttling.py:ImportThrottle` (`UserRateThrottle` subclass, `600/hour` per-user) on `POST /import/csv`, `/import/sdatch`, `/import/preview-csv`, `/import/detect-csv` (`backend/metering/views.py`), shared with the [participant CSV import](2026-03-community-and-access.md#821-participant-csv-import). The budget is sized for multi-file wizard runs: one file costs up to three requests (detect once per selection, preview and import per file), so a large ZEV can bring in a few hundred files per hour; `backend/accounts/throttling.py:TransferArchiveThrottle` (`UserRateThrottle` subclass, `20/hour` per-user) on `POST /zev/zevs/import-archive` and `inspect-archive` (`backend/zev/views.py`).
@@ -2491,6 +2506,7 @@ rollback after promotion deletions and invoice-impact creation.
 | Test class | Validates |
 |---|---|
 | `TransferArchiveLimitTests` | §4.4: transfer archives with traversal member paths (`/`- and `\`-separated, plus Windows drive letters), absolute paths, too many members, over the compressed or decompressed caps, or a high-ratio member are rejected; non-ZIP archives are rejected; the decompressed cap cannot drop below the documented 2M-row archive scale |
+| `TransferExportLimitTests` | 500 inbox PDFs plus metadata can be exported, inspected and imported. Too many PDFs cause an audited 400 before file reads. Member, size and ratio limits also apply on export. |
 
 Deletion policy regressions in `ImportLogDeletionTests` cover both CSV profiles, retaining the replacement when the predecessor is deleted, all-or-nothing rejection of period/all bulk deletion, backfilling legacy error/warning notes, and invalid date bounds.
 `SdatHeldDeletionTests` covers mixed and held-only batches, persistent held

@@ -14,23 +14,29 @@ import csv
 import hashlib
 import io
 import json
+import time
 import zipfile
 from datetime import datetime, timezone
 from decimal import Decimal
+from itertools import batched, chain
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
-from django.db.models import F, Prefetch, Q, Sum
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, Sum
 
+from config.ui_notices import UiNotice
 from inbox.models import DeliveredDocument
 from invoices.models import BankTransaction, Charge, Credit, Invoice, ItemisedBankEntry
 from metering.models import (
-    BoundaryMeter, BoundaryReading, MeterReading, QuarantinedReading, ReconciliationProfile,
+    BoundaryMeter, BoundaryReading, MeterReading, QuarantinedReading, ReconciliationProfile, SourceHolder,
     SupplementaryReading, SupplementarySource,
 )
 from tariffs.models import Tariff, TariffPeriod
 from zev.models import Building, MeteringPoint, MeteringPointAssignment, Participant, Party, PvPlane, ZevPartyRole
 
+from .limits import (
+    check_archive_members, check_compressed_size, check_expanded_size, check_member_counts, check_member_ratio,
+)
 from .schema import (
     BOUNDARY_CONFIG_FILE,
     BOUNDARY_READINGS_FILE,
@@ -74,6 +80,7 @@ from .schema import (
     SECTION_TARIFFS,
     SECTION_ZEV,
     SUPPLEMENTARY_READING_CSV_COLUMNS,
+    SUPPLEMENTARY_READING_PROVIDERS,
     SUPPLEMENTARY_READINGS_DIR,
     SUPPLEMENTARY_SOURCE_FIELDS,
     TARIFF_FIELDS,
@@ -91,8 +98,47 @@ def _fields(instance, names):
     return {name: getattr(instance, name) for name in names}
 
 
-def _dump(payload):
-    return json.dumps(payload, cls=DjangoJSONEncoder, indent=2, ensure_ascii=False).encode("utf-8")
+class _TransferZip(zipfile.ZipFile):
+    """Account for expanded and compressed bytes as the snapshot is streamed."""
+
+    def __init__(self, fileobj):
+        super().__init__(fileobj, "w", zipfile.ZIP_DEFLATED)
+        self.expanded = 0
+        self.pdfs = 0
+
+    def _write_chunks(self, name, chunks, *, pdf=False):
+        self.pdfs += int(pdf)
+        check_member_counts(len(self.infolist()) + 1 - self.pdfs, self.pdfs)
+        info = zipfile.ZipInfo(name, time.localtime()[:6])
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with self.open(info, "w") as member:
+            for data in chunks:
+                self.expanded += len(data)
+                check_expanded_size(self.expanded)
+                member.write(data)
+                check_compressed_size(self.fp.tell(), exporting=True)
+        check_member_ratio(info)
+
+    def write_json(self, name, payload):
+        data = json.dumps(payload, cls=DjangoJSONEncoder, indent=2, ensure_ascii=False).encode("utf-8")
+        self._write_chunks(name, (data,))
+
+    def write_pdf(self, name, source):
+        self._write_chunks(name, iter(lambda: source.read(128 * 1024), b""), pdf=True)
+
+    def write_csv(self, name, columns, rows):
+        count = 0
+
+        def chunks():
+            nonlocal count
+            for batch in batched(chain((columns,), rows), READING_CHUNK_SIZE):
+                text = io.StringIO(newline="")
+                csv.writer(text).writerows(batch)
+                yield text.getvalue().encode("utf-8")
+                count += len(batch)
+
+        self._write_chunks(name, chunks())
+        return count - 1  # exclude the header
 
 
 def _reading_csv_name(meter_id):
@@ -304,10 +350,6 @@ def _export_invoices(zev):
                 for evidence in invoice.dynamic_evidence.all()
             ],
         }
-        # ``pdf_file`` is absent from INVOICE_FIELDS: PDFs are regenerable from
-        # the data and would dominate the archive size. See the issue's note —
-        # a regenerated PDF uses today's template, so this is not the right
-        # answer if original documents have to be retained.
         # Import assigns fresh timestamps in archive order. Preserve the
         # replacement sequence even when an invoice prefix has changed.
         for invoice in Invoice.objects.filter(zev=zev).prefetch_related(
@@ -340,11 +382,7 @@ def _export_bank_transactions(zev):
 
 
 def _delivered_documents(zev):
-    return (
-        DeliveredDocument.objects.filter(zev=zev)
-        .select_related("invoice")
-        .order_by("delivered_at", "id")
-    )
+    return DeliveredDocument.objects.filter(zev=zev).order_by("delivered_at", "id")
 
 
 def _export_delivered_documents(zev):
@@ -359,7 +397,7 @@ def _export_delivered_documents(zev):
             "superseded_by_id": str(document.superseded_by_id) if document.superseded_by_id else None,
             **_fields(document, DELIVERED_DOCUMENT_FIELDS),
         }
-        for document in _delivered_documents(zev)
+        for document in _delivered_documents(zev).select_related("invoice")
     ]
 
 
@@ -367,9 +405,10 @@ def _write_delivered_documents(archive, zev):
     """Copy every delivered document's bytes into the archive: the stored file,
     or for a contract held by reference the issued PDF. Documents are immutable,
     so these are exactly the bytes the participant received."""
-    for document in _delivered_documents(zev):
+    documents = _delivered_documents(zev).select_related("contract_issue").only("id", "file", "contract_issue__pdf")
+    for document in documents.iterator(chunk_size=10):
         with document.open_file() as source:
-            archive.writestr(delivered_document_member_name(document.id), source.read())
+            archive.write_pdf(delivered_document_member_name(document.id), source)
 
 
 def _write_readings(archive, zev):
@@ -382,7 +421,21 @@ def _write_quarantine(archive, zev):
     """Stream held rows only for meters with data; return the total row count."""
     held_point_ids = QuarantinedReading.objects.filter(metering_point__zev=zev).values("metering_point_id")
     points = MeteringPoint.objects.filter(zev=zev, pk__in=held_point_ids).order_by("meter_id")
-    return sum(_write_observation_members(archive, points, QuarantinedReading, _quarantine_csv_name).values())
+    return _write_observation_members(archive, points, QuarantinedReading, _quarantine_csv_name)
+
+
+def _observation_rows(model, point):
+    queryset = (
+        model.objects.filter(metering_point=point)
+        .order_by("timestamp", "direction")
+        .values_list(*READING_CSV_COLUMNS[1:])
+    )
+    for values in queryset.iterator(chunk_size=READING_CHUNK_SIZE):
+        row = dict(zip(READING_CSV_COLUMNS[1:], values))
+        row["timestamp"] = row["timestamp"].astimezone(timezone.utc).isoformat()
+        creation = row["source_creation"]
+        row["source_creation"] = creation.astimezone(timezone.utc).isoformat() if creation else ""
+        yield [point.meter_id, *row.values()]
 
 
 def _write_reconciliation(archive, zev):
@@ -392,46 +445,24 @@ def _write_reconciliation(archive, zev):
         ReconciliationProfile.objects.filter(metering_point__zev=zev).order_by("metering_point__meter_id")
         .values("valid_from", "valid_to", "signed", meter_id=F("metering_point__meter_id"))
     )
-    archive.writestr(BOUNDARY_CONFIG_FILE, _dump({"meters": meters, "profiles": profiles}))
+    archive.write_json(BOUNDARY_CONFIG_FILE, {"meters": meters, "profiles": profiles})
     readings = (
         BoundaryReading.objects.filter(meter__zev=zev).order_by("meter_id", "timestamp", "created_at", "pk")
         .values_list("meter__meter_id", *BOUNDARY_READING_CSV_COLUMNS[1:])
     )
-    count = 0
-    with archive.open(BOUNDARY_READINGS_FILE, "w") as member, io.TextIOWrapper(member, encoding="utf-8", newline="") as text:
-        writer = csv.writer(text)
-        writer.writerow(BOUNDARY_READING_CSV_COLUMNS)
-        for row in readings.iterator(chunk_size=READING_CHUNK_SIZE):
-            writer.writerow(value.isoformat() if isinstance(value, datetime) else value for value in row)
-            count += 1
+    rows = (
+        [value.isoformat() if isinstance(value, datetime) else value for value in row]
+        for row in readings.iterator(chunk_size=READING_CHUNK_SIZE)
+    )
+    count = archive.write_csv(BOUNDARY_READINGS_FILE, BOUNDARY_READING_CSV_COLUMNS, rows)
     return {"boundary_meters": len(meters), "boundary_profiles": len(profiles), "boundary_readings": count}
 
 
 def _write_observation_members(archive, points, model, member_name):
-    counts = {}
-    for point in points:
-        rows = 0
-        with archive.open(member_name(point.meter_id), "w") as member:
-            text = io.TextIOWrapper(member, encoding="utf-8", newline="")
-            writer = csv.writer(text)
-            writer.writerow(READING_CSV_COLUMNS)
-            queryset = (
-                model.objects.filter(metering_point=point)
-                .order_by("timestamp", "direction")
-                .values_list(*READING_CSV_COLUMNS[1:])
-            )
-            for values in queryset.iterator(chunk_size=READING_CHUNK_SIZE):
-                row = dict(zip(READING_CSV_COLUMNS[1:], values))
-                row["timestamp"] = row["timestamp"].astimezone(timezone.utc).isoformat()
-                creation = row["source_creation"]
-                row["source_creation"] = creation.astimezone(timezone.utc).isoformat() if creation else ""
-                writer.writerow([point.meter_id, *row.values()])
-                rows += 1
-            text.flush()
-            # ZipFile owns the member; detaching prevents TextIOWrapper closing it.
-            text.detach()
-        counts[point.meter_id] = rows
-    return counts
+    return sum(
+        archive.write_csv(member_name(point.meter_id), READING_CSV_COLUMNS, _observation_rows(model, point))
+        for point in points
+    )
 
 
 def _export_supplementary_sources(zev):
@@ -450,58 +481,50 @@ def _export_supplementary_sources(zev):
 
 
 def _write_supplementary_readings(archive, zev):
-    """Stream every source's readings into ``supplementary_readings/<meter>.csv``; returns the row total."""
+    """Stream each meter's history, including intervals kept after stopping history."""
+    readings = SupplementaryReading.objects.filter(metering_point__zev=zev)
+    if readings.exclude(
+        source__zev=zev, source__held_by=SourceHolder.PARTICIPANT, source__provider__in=SUPPLEMENTARY_READING_PROVIDERS,
+        source__metering_point_id=F("metering_point_id"),
+    ).exists():
+        raise ValueError(UiNotice(
+            "Some energy readings do not match their source. Check the sources before exporting own energy data.",
+            "transfer_invalid_source",
+        ))
+    # A current history source still gets a header-only file when empty.
+    history_points = SupplementarySource.objects.filter(zev=zev, provides_history=True)
+    points = MeteringPoint.objects.filter(zev=zev).filter(
+        Exists(history_points.filter(metering_point=OuterRef("pk")))
+        | Exists(readings.filter(metering_point=OuterRef("pk")))
+    ).order_by("meter_id")
     total = 0
-    for source in (
-        SupplementarySource.objects.filter(zev=zev, provides_history=True, metering_point__isnull=False)
-        .select_related("metering_point")
-        .order_by("metering_point__meter_id")
-    ):
-        meter_id = source.metering_point.meter_id
-        with archive.open(_supplementary_csv_name(meter_id), "w") as member:
-            text = io.TextIOWrapper(member, encoding="utf-8", newline="")
-            writer = csv.writer(text)
-            writer.writerow(SUPPLEMENTARY_READING_CSV_COLUMNS)
-            queryset = (
-                SupplementaryReading.objects.filter(source=source)
-                .order_by("timestamp")
-                .values_list("timestamp", "consumption_kwh", "production_kwh", "import_kwh", "export_kwh")
-            )
-            for timestamp, consumption, production, imported, exported in queryset.iterator(
-                chunk_size=READING_CHUNK_SIZE
-            ):
-                writer.writerow(
-                    [meter_id, timestamp.astimezone(timezone.utc).isoformat(), consumption, production, imported, exported]
-                )
-                total += 1
-            text.flush()
-            text.detach()
+    for point in points:
+        meter_id = point.meter_id
+        queryset = readings.filter(metering_point=point).order_by("timestamp").values_list(
+            *SUPPLEMENTARY_READING_CSV_COLUMNS[1:]
+        )
+        rows = (
+            [meter_id, timestamp.astimezone(timezone.utc).isoformat(), *values]
+            for timestamp, *values in queryset.iterator(chunk_size=READING_CHUNK_SIZE)
+        )
+        total += archive.write_csv(_supplementary_csv_name(meter_id), SUPPLEMENTARY_READING_CSV_COLUMNS, rows)
     return total
 
 
-def _write_invoice_pdfs(archive, zev):
-    """Copy every issued invoice's stored PDF bytes into the archive.
+def _with_pdf(model, zev):
+    return model.objects.filter(zev=zev).exclude(pdf_file="").exclude(pdf_file__isnull=True)
 
-    Only invoices that actually have a rendered document contribute a
-    member — an invoice with none simply has no corresponding file, the same
-    "absence means absence" rule ``_write_readings`` uses a header-only file
-    to avoid needing for CSVs (a PDF has no header row to write instead).
-    Returns the count written, for the manifest.
-    """
+
+def _write_invoice_pdfs(archive, zev):
+    """Copy stored invoice and credit PDFs and return the manifest count."""
     written = 0
-    for invoice in (
-        Invoice.objects.filter(zev=zev).exclude(pdf_file="").exclude(pdf_file__isnull=True)
-        .order_by("invoice_number")
-    ):
+    for invoice in _with_pdf(Invoice, zev).order_by("invoice_number"):
         with invoice.pdf_file.open("rb") as source:
-            archive.writestr(pdf_member_name(invoice.invoice_number), source.read())
+            archive.write_pdf(pdf_member_name(invoice.invoice_number), source)
         written += 1
-    for credit in (
-        Credit.objects.filter(zev=zev).exclude(pdf_file="").exclude(pdf_file__isnull=True)
-        .order_by("credit_number")
-    ):
+    for credit in _with_pdf(Credit, zev).order_by("credit_number"):
         with credit.pdf_file.open("rb") as source:
-            archive.writestr(credit_pdf_member_name(credit.credit_number), source.read())
+            archive.write_pdf(credit_pdf_member_name(credit.credit_number), source)
         written += 1
     return written
 
@@ -543,49 +566,55 @@ def build_archive(zev, sections, fileobj, *, instance_name=""):
 
 def _write_archive(zev, sections, fileobj, *, instance_name=""):
     """The actual writer, inside ``build_archive``'s transaction."""
+    # Refuse before opening files or streaming readings.
+    pdfs = 0
+    if SECTION_INVOICE_PDFS in sections:
+        pdfs += _with_pdf(Invoice, zev).count() + _with_pdf(Credit, zev).count()
+    if SECTION_DELIVERED_DOCUMENTS in sections:
+        pdfs += _delivered_documents(zev).count()
+    check_member_counts(0, pdfs)
     counts = {}
-    with zipfile.ZipFile(fileobj, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _TransferZip(fileobj) as archive:
         if SECTION_ZEV in sections:
-            archive.writestr(SECTION_FILES[SECTION_ZEV], _dump(_export_zev(zev)))
+            archive.write_json(SECTION_FILES[SECTION_ZEV], _export_zev(zev))
 
         if SECTION_PARTICIPANTS in sections:
             parties, roles = _export_parties(zev), _export_party_roles(zev)
             counts["parties"], counts["party_roles"] = len(parties), len(roles)
-            archive.writestr(PARTIES_FILE, _dump(parties))
-            archive.writestr(PARTY_ROLES_FILE, _dump(roles))
+            archive.write_json(PARTIES_FILE, parties)
+            archive.write_json(PARTY_ROLES_FILE, roles)
             participants = _export_participants(zev)
             counts[SECTION_PARTICIPANTS] = len(participants)
-            archive.writestr(SECTION_FILES[SECTION_PARTICIPANTS], _dump(participants))
+            archive.write_json(SECTION_FILES[SECTION_PARTICIPANTS], participants)
 
         if SECTION_METERING_POINTS in sections:
             buildings = _export_buildings(zev)
             counts["buildings"] = len(buildings)
-            archive.writestr(BUILDINGS_FILE, _dump(buildings))
+            archive.write_json(BUILDINGS_FILE, buildings)
             points = _export_metering_points(zev)
             counts[SECTION_METERING_POINTS] = len(points)
             counts["assignments"] = sum(len(p["assignments"]) for p in points)
-            archive.writestr(SECTION_FILES[SECTION_METERING_POINTS], _dump(points))
+            archive.write_json(SECTION_FILES[SECTION_METERING_POINTS], points)
 
         if SECTION_TARIFFS in sections:
             tariffs = _export_tariffs(zev)
             counts[SECTION_TARIFFS] = len(tariffs)
-            archive.writestr(SECTION_FILES[SECTION_TARIFFS], _dump(tariffs))
+            archive.write_json(SECTION_FILES[SECTION_TARIFFS], tariffs)
 
         if SECTION_CHARGES in sections:
             charges = _export_charges(zev)
             counts[SECTION_CHARGES] = len(charges)
-            archive.writestr(SECTION_FILES[SECTION_CHARGES], _dump(charges))
+            archive.write_json(SECTION_FILES[SECTION_CHARGES], charges)
 
         if SECTION_READINGS in sections:
-            per_meter = _write_readings(archive, zev)
-            counts[SECTION_READINGS] = sum(per_meter.values())
+            counts[SECTION_READINGS] = _write_readings(archive, zev)
             counts["quarantined_readings"] = _write_quarantine(archive, zev)
             counts.update(_write_reconciliation(archive, zev))
 
         if SECTION_SUPPLEMENTARY in sections:
             sources = _export_supplementary_sources(zev)
             counts[SECTION_SUPPLEMENTARY] = len(sources)
-            archive.writestr(SECTION_FILES[SECTION_SUPPLEMENTARY], _dump(sources))
+            archive.write_json(SECTION_FILES[SECTION_SUPPLEMENTARY], sources)
             counts["supplementary_readings"] = _write_supplementary_readings(archive, zev)
 
         if SECTION_INVOICES in sections:
@@ -593,10 +622,10 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             counts[SECTION_INVOICES] = len(invoices)
             counts["credits"] = sum(len(invoice["credits"]) for invoice in invoices)
             counts["credit_applications"] = sum(len(invoice["credit_applications"]) for invoice in invoices)
-            archive.writestr(SECTION_FILES[SECTION_INVOICES], _dump(invoices))
+            archive.write_json(SECTION_FILES[SECTION_INVOICES], invoices)
             bank_transactions = _export_bank_transactions(zev)
             counts["bank_transactions"] = len(bank_transactions["transactions"])
-            archive.writestr(BANK_TRANSACTIONS_FILE, _dump(bank_transactions))
+            archive.write_json(BANK_TRANSACTIONS_FILE, bank_transactions)
 
         if SECTION_INVOICE_PDFS in sections:
             counts[SECTION_INVOICE_PDFS] = _write_invoice_pdfs(archive, zev)
@@ -604,7 +633,7 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
         if SECTION_DELIVERED_DOCUMENTS in sections:
             documents = _export_delivered_documents(zev)
             counts[SECTION_DELIVERED_DOCUMENTS] = len(documents)
-            archive.writestr(SECTION_FILES[SECTION_DELIVERED_DOCUMENTS], _dump(documents))
+            archive.write_json(SECTION_FILES[SECTION_DELIVERED_DOCUMENTS], documents)
             _write_delivered_documents(archive, zev)
 
         # Written last so its counts are the ones actually produced.
@@ -620,8 +649,12 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             # name when the settings section does not travel.
             "source_zev": {"id": str(zev.id), "name": zev.name},
         }
-        archive.writestr(MANIFEST_NAME, _dump(manifest))
+        archive.write_json(MANIFEST_NAME, manifest)
 
+    # Include the central directory in the upload size. ZipInfo retains the
+    # final per-member sizes after close, so no second ZIP read is needed.
+    check_compressed_size(fileobj.tell(), exporting=True)
+    check_archive_members(archive)
     return manifest
 
 
