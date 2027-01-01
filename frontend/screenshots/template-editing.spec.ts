@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+import { assertPdfLoaded } from './helpers'
 import { mockApi } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en' })
@@ -193,6 +194,7 @@ test('a PDF draft survives navigation to the same editor and prompts before swit
     }))
     await page.goto('/admin/templates/pdf')
     await expect(page.locator('iframe.pdf-preview-frame')).toBeVisible()
+    await assertPdfLoaded(page)
     await expectTemplateHubHeader(page)
     await expect(save).toBeDisabled()
     await page.getByRole('button', { name: 'Back to editor' }).click()
