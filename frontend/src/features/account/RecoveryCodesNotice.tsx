@@ -19,7 +19,7 @@ export function RecoveryCodesNotice({ codes, onDismiss }: Props) {
     const text = codes.join('\n')
 
     return (
-        <div className="mb-15">
+        <div className="recovery-codes mb-15">
             <SecretReveal
                 secret={text}
                 testId="recovery-codes"

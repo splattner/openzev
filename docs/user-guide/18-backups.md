@@ -229,6 +229,20 @@ Regenerating an invoice cannot change an already delivered PDF. If the older
 version cannot read the new QR, give the participant a separate replacement
 and send fresh email links as needed.
 
+**MFA recovery codes.** Restore a backup made before `accounts.0036_wrap_recovery_codes`
+on a separate installation of the release that made it. Follow the
+[maintenance procedure](../credential-provenance-upgrade.md) to upgrade that installation.
+Do not downgrade the current database to load the archive. A restored snapshot can
+make codes used or replaced since the backup valid again. Reconcile those changes
+and [retire affected codes](../credential-provenance-upgrade.md#rollback-after-traffic-has-resumed)
+before opening access.
+
+For **one community**, first restore a matching instance backup on the isolated
+installation or provide the required accounts and price sources there. Check the
+community preview for missing links before restoring it. Upgrade the isolated
+installation, make a new community backup and preview it on the live version
+before restoring. An empty installation can lose optional account links.
+
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename
 still ends in `.zip.enc`. openZEV can also verify and restore older **OZBK1**
@@ -558,6 +572,7 @@ Take a backup of the current state first if there is any chance you want it.
 | *Cannot read stored provider or link credentials* | A credential is damaged or a key is missing | Check the original `CREDENTIAL_ENCRYPTION_KEYS` and [test recovery](#protecting-oauth-and-reusable-links) |
 | *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
 | *schema is newer than the backup* | The database structure is newer than the backup's | Prefer an isolated installation of the matching release. For Compose see below. |
+| *predates the MFA recovery code upgrade* or *remove MFA recovery code storage* | The archive and database cannot safely use the same recovery code schema | [Restore with the original release](#upgrading-and-rolling-back), then upgrade during maintenance. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
 | *encrypted under a key this instance does not have* | `BACKUP_ENCRYPTION_KEYS` lacks the key | Add the key (its fingerprint is in the message) |
 | *failed verification* | The file is damaged or incomplete | Use another copy; the problems are listed |

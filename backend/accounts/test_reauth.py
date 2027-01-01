@@ -70,7 +70,9 @@ class ReauthenticationTests(TestCase):
         proof = verified.data["proof"]
         self.assertEqual(self.client.post(TOTP, HTTP_X_REAUTH_TOKEN=proof).status_code, 403)
         self.assertFalse(TotpDevice.objects.exists())
-        created = self.issue(proof)
+        with self.captureOnCommitCallbacks(execute=True):
+            created = self.issue(proof)
+            self.assertFalse(mail.outbox)
         self.assertEqual(created.status_code, 201)
         self.assertEqual(self.issue(proof).status_code, 403)
         self.assertEqual(ApiKey.objects.count(), 1)
@@ -344,9 +346,11 @@ class ReauthenticationTests(TestCase):
         self.assertEqual(verify(self.client, challenge, code=codes[0], password="wrong").status_code, 400)
         self.assertEqual(verify(self.client, challenge, code=codes[0]).status_code, 200)
         self.assertEqual(verify(self.client, challenge, code=codes[0]).status_code, 400)
-        next_code = totp.at(timezone.now() + timedelta(seconds=30))
-        self.assertEqual(verify(self.client, challenge, code=next_code).status_code, 200)
-        self.assertEqual(verify(self.client, challenge, code=next_code).status_code, 400)
+        next_step = timezone.now() + timedelta(seconds=30)
+        next_code = totp.at(next_step)
+        with patch("accounts.models.timezone.now", return_value=next_step):
+            self.assertEqual(verify(self.client, challenge, code=next_code).status_code, 200)
+            self.assertEqual(verify(self.client, challenge, code=next_code).status_code, 400)
         with override_settings(MFA_ENCRYPTION_KEYS=[]):
             self.assertEqual(verify(self.client, challenge, code=next_code).status_code, 503)
         reasons = AuditEvent.objects.filter(action_type="auth.reauthenticate", status="failed").values_list(

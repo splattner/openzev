@@ -680,9 +680,11 @@ nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoi
 
 > **Wartungsfenster erforderlich.** Stoppen Sie alte Schreibprozesse und Worker
 > vor der automatischen Compose-Migration. Folgen Sie statt des normalen Neustarts
-> für `accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md)
+> für `accounts.0028`, `0029`, `0034` und `0035`–`0036` (MFA-Wiederherstellungscodes) der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md)
 > und für `accounts.0037_protect_login_credentials` der
 > [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
+> Behalten Sie die PostgreSQL-Hauptversion bei. Der Wechsel von 18 auf 19 erfordert ein separates
+> [Datenbank-Upgrade](https://www.postgresql.org/docs/current/upgrading.html).
 
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
   bevor Sie echte Teilnehmer abrechnen — siehe [Sicherungen](18-backups.md).
@@ -906,7 +908,7 @@ Prüfen Sie vor dem Upgrade einer bestehenden Installation die [einmalige Umstel
 Prüfen Sie vor einem Upgrade die [Signaturschlüssel](#signaturschlüssel-wechseln).
 Stoppen Sie vor den Migrationen die alten Pods. Bei einem rollenden
 Upgrade können sie auf umbenannte Spalten zugreifen. Folgen Sie für
-`accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md).
+`accounts.0028`, `0029`, `0034` und `0035`–`0036` (MFA-Wiederherstellungscodes) der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md).
 Setzen Sie für `accounts.0037_protect_login_credentials` dasselbe Secret für
 Migration, Backend und Worker und folgen Sie der
 [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).

@@ -133,7 +133,9 @@ kann jede Person mit dem aufgedruckten QR-Code diese eine Rechnung öffnen. Das 
 nicht an. Verwaltung oder Admin können den
 [Link widerrufen](09-invoice-management.md#zugangslinks-für-teilnehmer).
 
-**Anmeldelink senden** fordert einen Einmal-Link an die hinterlegte Adresse an. Konten, die eine
+**Anmeldelink senden** fordert einen Einmal-Link an die hinterlegte Adresse an. Öffnen Sie ihn
+innerhalb von 10 Minuten nach der Anfrage. Ist er abgelaufen, fordern Sie einen neuen Link an.
+Konten, die eine
 [eigenständige Anmeldung erfordern](#einem-teilnehmer-eigenständigen-zugriff-erteilen), müssen ihre
 normale Anmeldemethode nutzen.
 
@@ -465,8 +467,21 @@ Falls Sie den letzten Faktor entfernen dürfen, werden dadurch die
 Wiederherstellungscodes gelöscht, alle Sitzungen beendet und die nach einer
 Zwei-Faktor-Anmeldung erstellten API-Schlüssel und Analyse-Tokens widerrufen.
 
-**Codes neu generieren** unter **Wiederherstellungscodes** bittet zuerst um Bestätigung: Ihre
-bisherigen Codes werden sofort ungültig, und die neuen werden nur einmal angezeigt.
+Wird ein neuer Code direkt nach dem Wechsel abgelehnt, warten Sie einige Sekunden und
+geben Sie den angezeigten Code ein. Lassen Sie die Uhrzeit auf Ihrem Telefon automatisch
+einstellen. Bei weiteren Problemen bitten Sie die Administration, die Serverzeit zu prüfen.
+
+Neue Wiederherstellungscodes bestehen aus vier Gruppen mit je fünf Zeichen. Geben Sie den
+ganzen Code einschliesslich der ersten beiden Ziffern ein. Die Bindestriche können Sie weglassen.
+Unbenutzte ältere Codes mit zwei Gruppen funktionieren weiterhin. Wenn der Reiter
+**Sicherheit** auf eine ältere Liste hinweist, ersetzen Sie diese über
+**Codes neu generieren** unter **Wiederherstellungscodes**. Sobald Sie bestätigen, werden alle
+bisherigen Codes ungültig. Speichern Sie die neue Liste an einem sicheren Ort. Sie wird nur
+einmal angezeigt.
+
+Standardmässig haben Sie insgesamt zehn Versuche pro Stunde, um eine Authenticator-App zu
+bestätigen, einen Passkey fertig einzurichten oder Wiederherstellungscodes neu zu generieren.
+Während der Wartezeit können Sie sich mit Ihren bestehenden Faktoren weiterhin anmelden.
 
 > **Hinweis:** Sobald Sie einen Passkey hinzufügen, verlangt openZEV bei der Anmeldung mit
 > Passwort oder E-Mail-Link einen zweiten Schritt. Wenn Sie ausschliesslich Passkeys eingerichtet
@@ -559,6 +574,11 @@ Unter **Mein Konto → Sicherheit → Sitzungen** beendet **Andere Geräte abmel
 der aktuellen. Nutzen Sie dies nach Geräteverlust oder bei Verdacht auf fremden Zugriff. Es gibt
 keine Liste einzelner Geräte — die Aktion umfasst immer alle anderen.
 
+Nach einer Anmeldung mit Wiederherstellungscode teilt Ihnen openZEV per E-Mail mit, wie viele
+Codes übrig sind. Falls Sie sich nicht selbst angemeldet haben, melden Sie andere Geräte
+ab, ändern Sie Ihr Passwort, sofern vorhanden, ersetzen Sie die Liste und informieren Sie
+Ihren Administrator.
+
 openZEV mailt Ihnen ausserdem bei jeder Änderung Ihrer Kontosicherheit — Passkey oder
 Authenticator-App hinzugefügt/entfernt, Wiederherstellungscodes neu generiert,
 API-Schlüssel erstellt, externes Konto verknüpft oder getrennt, Passwort geändert
@@ -567,7 +587,8 @@ geht immer an Ihre eigene Adresse, nennt Ereignis und Zeitpunkt und lässt sich 
 Wenn eine eintrifft, die Sie nicht ausgelöst haben, ändern Sie Ihr Passwort und informieren Sie
 Ihren Administrator.
 
-Bei eigenen Änderungen enthält die Nachricht Ihre IP-Adresse, sofern diese bekannt ist.
+Bei eigenen Änderungen und Anmeldungen mit einem Wiederherstellungscode enthält die
+Nachricht die IP-Adresse, sofern sie bekannt ist.
 Bei Änderungen durch einen Administrator wird dessen IP-Adresse weggelassen.
 
 Sitzungen auf anderen Geräten enden auch automatisch, wenn:

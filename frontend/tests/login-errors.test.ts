@@ -168,11 +168,12 @@ it('explains an unreadable authenticator and takes a recovery code on the same c
         .find((button) => button.textContent === i18n.t('auth.mfa.useRecoveryCodeInstead'))!
     act(() => useRecoveryCode.click())
     expect(container.querySelector('[role="alert"]')).toBeNull()
-    act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, 'a1b2c-3d4e5'))
+    const recovery = container.querySelector<HTMLInputElement>('form input')!
+    act(() => setInputValue(recovery, '01abc-12345-def67-89abc'))
     mock.onGet('/auth/me/').reply(200, { must_change_password: false })
     await submit(container)
     expect(mock.history.post.filter(({ url }) => url === '/auth/token/mfa/').map(({ data }) => JSON.parse(data)))
-        .toEqual([{ mfa_token: 'signed', code: '123456' }, { mfa_token: 'signed', code: 'a1b2c-3d4e5' }])
+        .toEqual([{ mfa_token: 'signed', code: '123456' }, { mfa_token: 'signed', code: '01abc-12345-def67-89abc' }])
     expect(container.querySelector('[role="alert"]')).toBeNull()
 })
 
@@ -321,8 +322,11 @@ it.each(links)('replaces a rejected recovery code with the throttle on %s', asyn
     mock.onPost('/auth/token/mfa/').reply(429, throttle)
     const { container } = await mountPublicPage(path, entry, Page)
     await waitForCondition(() => !!container.querySelector('form input'), 'recovery form')
-    act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, 'example'))
+    const recovery = container.querySelector<HTMLInputElement>('form input')!
+    act(() => setInputValue(recovery, '01abc-12345-def67-89abc'))
     await submit(container)
+    const payload = mock.history.post.find(({ url }) => url === '/auth/token/mfa/')!.data
+    expect(JSON.parse(payload).code).toBe('01abc-12345-def67-89abc')
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('auth.mfa.invalidRecoveryCode'))
     await submit(container)
     expect(container.querySelector('[role="alert"]')?.textContent)

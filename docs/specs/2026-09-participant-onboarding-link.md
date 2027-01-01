@@ -139,8 +139,16 @@ an immortal link. Migration `0029` adds a partial unique constraint (one
 unrevoked link per participant) after revoking older duplicates, so rows
 minted by the earlier race-prone implementation cannot fail the upgrade.
 
+**Standards exception.** This revocable 30-day invitation is an explicit exception
+to the single-use and ten-minute out-of-band limits in
+[ASVS 5.0.0 §§6.5.1 and 6.5.5](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x15-V6-Authentication.md).
+It supports repeat access before a participant has a password or an invoice.
+Issuance and redemption refuse accounts for which `requires_independent_login`
+is true. Enrolled second factors still apply. The separate on-demand invoice
+sign-in link is single-use and expires ten minutes from issue.
+
 Shaped after `invoices.InvoiceAccessToken`, not `accounts.MagicLinkToken`:
-**reusable within its lifetime**, rather than one-shot and 15 minutes. A one-shot
+**reusable within its lifetime**, rather than one-shot and 10 minutes. A one-shot
 token solves "get the participant in once" and reopens "get them in the
 second time" a step later — on their next visit they have no password and no
 invoice to scan, exactly where they started. A reusable link, killed by

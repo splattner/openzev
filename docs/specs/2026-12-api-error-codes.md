@@ -39,8 +39,11 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 | `users/{user_id}/impersonate/` · `ImpersonateParticipantView` | `IsAuthenticated`, `IsAdmin` | empty | 403 `initial_password_required` during rollout |
 | `users/stop-impersonation/` · `StopImpersonationView` | `IsAuthenticated` | parked refresh cookie | 400 `impersonation_session_expired` |
 | `token/mfa/` · `TokenMfaView` | `SignInCsrf` | `mfa_token`, `code` | 403 `csrf_failed`, 429 `throttled`, 503 `totp_unavailable` |
-| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | empty | 403 `privileged_mfa_required`, 503 `totp_not_configured` |
-| `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
+| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | empty | 403 `privileged_mfa_required`, 429 `throttled`, 503 `totp_not_configured` |
+| `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 429 `throttled`, 503 `totp_setup_unavailable` |
+| `me/mfa/recovery-codes/` · `MfaRecoveryCodesView` | `IsAuthenticated` | None | 429 `throttled` |
+| `me/passkeys/register/begin/` · `PasskeyRegisterBeginView` | `IsAuthenticated` | None | 429 `throttled` |
+| `me/passkeys/register/complete/` · `PasskeyRegisterCompleteView` | `IsAuthenticated` | `credential`, optional `name` | 429 `throttled` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
 Refresh and impersonation use `SessionRejectionSerializer` with optional
@@ -90,6 +93,9 @@ Invoice routes are not in the OpenAPI contract yet.
   Sign-in returns it only for a valid challenge, so after the first factor.
 - `totp_not_configured` means that setup cannot start because the MFA keys are missing or malformed.
   Its English `detail` names the setting for API clients. The translated message does not.
+- The five setup POSTs share the [MFA setup limit](2026-09-two-factor-authentication.md#52-self-service-enrolment).
+  Both starts check the budget without spending it. Confirmation, registration completion
+  and regeneration consume an attempt. A 429 includes the retry delay as above.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
   throttle, mail reservation or encrypted job cache fails. Success responses stay unchanged.
 

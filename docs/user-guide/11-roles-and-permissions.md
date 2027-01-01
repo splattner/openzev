@@ -134,6 +134,7 @@ Scanning it does not sign them in. A manager or admin can
 [revoke the link](09-invoice-management.md#participant-access-links).
 
 **Send me a sign-in link** requests a one-time link to the address on file.
+Open it within 10 minutes of your request. If it expires, request a new link.
 Accounts that [require independent sign-in](#giving-a-participant-independent-access)
 must use their own sign-in method.
 
@@ -447,8 +448,20 @@ additional check at the provider.
 If you can remove your last factor, doing so deletes the recovery codes,
 signs you out everywhere and revokes API keys and analytics tokens created after two-factor sign-in.
 
-**Regenerate codes** under **Recovery codes** asks you to confirm first: your current codes stop
-working immediately, and the new ones are shown only once.
+If a code fails just after it changes, wait a few seconds and try the code on screen.
+Use automatic time on your phone. If failures continue, ask your administrator to
+check the server clock.
+
+New recovery codes have four groups of five characters. Enter the whole code, including
+the first two digits. Hyphens are optional. Unused older codes with two groups still work.
+If the Security tab flags an older list, replace it with
+**Regenerate codes** under **Recovery codes**. Once you confirm,
+all previous codes stop working. Save the new list somewhere safe while it is on screen.
+You can only see it once.
+
+By default, you have ten attempts per hour to confirm an authenticator app, finish adding
+a passkey or regenerate recovery codes. These actions share a limit. You can still sign
+in with your existing factors while you wait.
 
 > **Note:** Adding a passkey protects your password too. Signing in with your password (or an
 > emailed link) then asks for a second step: a recovery code if you only have a passkey, or the
@@ -530,6 +543,10 @@ Under **My Account → Security → Sessions**, **Sign out other devices** ends 
 one you are using. Do it if you lost a device or suspect someone else has access. There is no list
 of individual devices — the action always covers all of them.
 
+After a recovery code is used to sign in, openZEV emails you the number of unused codes
+left. If you did not sign in, sign out other devices, change your password if you have
+one, replace the list and contact your administrator.
+
 openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
 app added or removed, recovery codes regenerated, an API key created, an external
 account linked or unlinked, your password changed, or an administrator
@@ -538,7 +555,8 @@ address, says what happened and when, and cannot be turned off — think of it a
 your account. If one of these arrives and you did not do it, change your password and check with
 your administrator.
 
-For changes you make yourself, the notice includes your IP address when known.
+For changes you make yourself and sign-ins with a recovery code, the notice includes
+the IP address when known.
 For changes by an administrator, it omits the administrator’s IP address.
 
 Sessions on other devices also end automatically when you:

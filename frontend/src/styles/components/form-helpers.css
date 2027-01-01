@@ -97,6 +97,17 @@
   justify-items: start;
 }
 
+/* Move the controls below the list before splitting a recovery code. */
+.recovery-codes .copy-row {
+  flex-wrap: wrap;
+}
+
+.recovery-codes .copy-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .grid-span-full {
   grid-column: 1 / -1;
 }

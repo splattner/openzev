@@ -878,11 +878,12 @@ class LoginProtectionTests(TestCase):
         self.account.refresh_from_db()
         owner = APIClient()
         authenticate(owner, self.account)
-        self.assertEqual(sensitive(
-            owner, "/api/v1/auth/me/mfa/recovery-codes/", password="IndependentPassword42!", code=pyotp.TOTP(secret).at(
-                timezone.now() + timedelta(seconds=30),
-            ),
-        ).status_code, 200)
+        next_step = timezone.now() + timedelta(seconds=30)
+        with patch("accounts.models.timezone.now", return_value=next_step):
+            self.assertEqual(sensitive(
+                owner, "/api/v1/auth/me/mfa/recovery-codes/",
+                password="IndependentPassword42!", code=pyotp.TOTP(secret).at(next_step),
+            ).status_code, 200)
         self.assertEqual(self.account.mfa_recovery_codes.filter(from_participant_link=False).count(), 10)
 
     @override_settings(MFA_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])

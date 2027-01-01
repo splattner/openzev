@@ -1,5 +1,7 @@
 """Resolve curated template fields and examples from preview sample contexts."""
 
+from accounts.models import MAGIC_LINK_LIFETIME
+
 from .email_context import (
     build_invoice_email_context,
     build_sample_document_email_context,
@@ -69,7 +71,7 @@ def build_sample_magic_link_email_context() -> dict:
         participant_name="Hans Beispiel",
         zev_name="Solar Community Example",
         link_url="https://app.example.com/signin/#token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
-        valid_minutes=15,
+        valid_minutes=int(MAGIC_LINK_LIFETIME.total_seconds() // 60),
     )
 
 

@@ -6,8 +6,8 @@ import { formatApiError, onAuthError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
-import type { Passkey } from '../../types/api'
-import { Notice } from '../../components/Notice'
+import type { MfaStatus, Passkey } from '../../types/api'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { PasskeysBlock } from './PasskeysBlock'
 import { RecoveryCodesNotice } from './RecoveryCodesNotice'
@@ -39,7 +39,13 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
         mutationFn: regenerateRecoveryCodes,
         onSuccess: ({ recovery_codes }) => {
             setFreshCodes(recovery_codes)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
+            const queryKey = queryKeys.auth.mfa()
+            queryClient.setQueryData<MfaStatus>(queryKey, (status) => status && ({
+                ...status,
+                has_legacy_recovery_codes: false,
+                recovery_codes_remaining: recovery_codes.length,
+            }))
+            void queryClient.invalidateQueries({ queryKey })
         },
         onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
@@ -49,9 +55,7 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
             <div className="card">
                 <h2>{t('account.mfa.section')}</h2>
                 {statusQuery.isError ? (
-                    <Notice tone="error" onRetry={() => void statusQuery.refetch()} isRetrying={statusQuery.isFetching}>
-                        {t('account.mfa.loadError')}
-                    </Notice>
+                    <QueryErrorNotice query={statusQuery} messageKey="account.mfa.loadError" />
                 ) : (
                     <PageSkeleton variant="lines" />
                 )}
@@ -69,6 +73,7 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
             <div className="card">
                 <h2>{t('account.mfa.section')}</h2>
 
+                {statusQuery.isRefetchError && <QueryErrorNotice query={statusQuery} messageKey="account.mfa.loadError" />}
                 {status.required && !protectedAccount && (
                     <div className="warning-banner mb-1" role="status">
                         {status.grace_until
@@ -94,6 +99,9 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
                 {protectedAccount && (
                     <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
                         <strong>{t('account.mfa.recoveryCodesTitle')}</strong>
+                        {status.has_legacy_recovery_codes && !freshCodes && (
+                            <Notice tone="warning">{t('account.mfa.replaceLegacyCodes')}</Notice>
+                        )}
                         <p className="muted">
                             {t('account.mfa.recoveryCodesRemaining', { count: status.recovery_codes_remaining })}
                         </p>

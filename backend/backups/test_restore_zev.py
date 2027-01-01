@@ -567,6 +567,19 @@ class ConflictTests(ZevRestoreTestCase):
 
 
 class DryRunTests(ZevRestoreTestCase):
+    def test_pre_upgrade_community_archive_requires_the_matching_release(self):
+        def before_recovery_upgrade(members, manifest):
+            for name in ("0035_recovery_code_slots", "0036_wrap_recovery_codes"):
+                manifest["migrations"]["accounts"].remove(name)
+
+        raw, _ = build("zev", self.world.alpha)
+        old = tamper(raw, before_recovery_upgrade)
+        self.damage_alpha()
+        damaged = zev_rows(self.alpha_id)
+        with self.assertRaisesMessage(restore.RestoreError, "MFA recovery code upgrade"):
+            restore_from(old, self.alpha_id, dry_run=True)
+        self.assertEqual(zev_rows(self.alpha_id), damaged)
+
     def test_a_dry_run_returns_the_plan_and_writes_nothing(self):
         self.damage_alpha()
         damaged = zev_rows(self.alpha_id)

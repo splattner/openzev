@@ -26,7 +26,7 @@ from config.logging import SafeFormatter
 from testing.factories import ParticipantFactory
 from testing.helpers import authenticate as auth, bind_oauth_exchange, make_user
 
-from .mfa import LocalMfa
+from .mfa import LocalMfa, verify_mfa_code
 from .models import EmailVerificationToken, MfaRecoveryCode, OAuthExchangeCode, TotpDevice, User, UserRole
 from .sign_in import SignInMethod, complete_sign_in
 from .throttling import AuthMfaThrottle
@@ -72,6 +72,7 @@ class TotpEnrolmentTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertIn("provisioning_uri", resp.data)
+        self.assertIn("no-store", resp["Cache-Control"])
         self.assertIn("secret", resp.data)
         self.assertIn("qr_svg", resp.data)
         device = TotpDevice.objects.get(user=self.user)
@@ -93,6 +94,7 @@ class TotpEnrolmentTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.data["recovery_codes"]), 10)
+        self.assertIn("no-store", resp["Cache-Control"])
         device = TotpDevice.objects.get(user=self.user)
         self.assertIsNotNone(device.confirmed_at)
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
@@ -166,8 +168,11 @@ class TotpEnrolmentTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         second = resp.data["recovery_codes"]
         self.assertEqual(len(second), 10)
-        self.assertNotEqual(set(first), set(second))
+        self.assertIn("no-store", resp["Cache-Control"])
+        self.assertTrue(set(first).isdisjoint(second))
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
+        self.assertFalse(verify_mfa_code(self.user, first[0])[0])
+        self.assertTrue(verify_mfa_code(self.user, second[0])[0])
 
     def test_regenerate_refused_without_an_active_device(self):
         resp = self.client.post(RECOVERY_CODES_URL)

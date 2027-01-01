@@ -28,7 +28,7 @@ from testing.passkeys import (
 )
 
 from .models import AppSettings, MfaRecoveryCode, TotpDevice, UserRole, WebAuthnCredential
-from .throttling import AuthPasskeyThrottle
+from .throttling import AuthPasskeyThrottle, MfaSetupThrottle
 
 MFA_STATUS_URL = "/api/v1/auth/me/mfa/"
 APP_SETTINGS_URL = "/api/v1/auth/app-settings/"
@@ -56,6 +56,17 @@ class PasskeyRegistrationTests(TestCase):
         excluded = [c["id"] for c in options["excludeCredentials"]]
         self.assertEqual(excluded, [bytes_to_base64url(self.authenticator.credential_id)])
 
+    @mock.patch.object(MfaSetupThrottle, "THROTTLE_RATES", {"mfa_setup": "1/hour"})
+    def test_registration_checks_the_budget_before_device_creation_and_charges_once(self):
+        self.addCleanup(cache.clear)
+        self.assertEqual(register_passkey(self.client, self.authenticator).status_code, 201)
+        with mock.patch("accounts.passkeys.begin_registration") as begin:
+            self.assertEqual(self.client.post(REGISTER_BEGIN_URL).status_code, 429)
+            begin.assert_not_called()
+        self.assertEqual(self.client.post("/api/v1/auth/me/mfa/totp/").status_code, 429)
+        url = f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/"
+        self.assertEqual(sensitive(self.client, url, method="delete").status_code, 204)
+
     def test_registration_stores_credential_and_audits(self):
         resp = register_passkey(self.client, self.authenticator, name="MacBook Touch ID")
 
@@ -74,6 +85,7 @@ class PasskeyRegistrationTests(TestCase):
         second = register_passkey(self.client, SoftAuthenticator(), name="Second")
 
         self.assertEqual(len(first.data["recovery_codes"]), 10)
+        self.assertIn("no-store", first["Cache-Control"])
         self.assertEqual(second.data["recovery_codes"], [])
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
 
@@ -439,6 +451,15 @@ class PasskeyGatesThePasswordRouteTests(TestCase):
         self.assertTrue(resp.data["mfa_required"])
         self.assertEqual(resp.data["methods"], ["recovery_code"])
         self.assertNotIn("openzev_access", resp.cookies)
+
+        completed = self.client.post("/api/v1/auth/token/mfa/", {
+            "mfa_token": resp.data["mfa_token"], "code": self.recovery_codes[0],
+        }, format="json")
+        self.assertEqual(completed.status_code, 200)
+        self.assertIn("openzev_access", completed.cookies)
+        login = AuditEvent.objects.get(action_type="auth.login")
+        self.assertEqual(login.metadata_json["first_factor"], "invoice_link")
+        self.assertEqual(login.metadata_json["second_factor"], "recovery_code")
 
     def test_removing_the_last_passkey_restores_password_only_login(self):
         owner = APIClient()

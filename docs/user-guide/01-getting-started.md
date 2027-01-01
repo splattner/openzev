@@ -670,9 +670,11 @@ to find invoices that may need [replacement PDFs](09-invoice-management.md#revok
 
 > **Maintenance required.** Stop old writers and workers before automatic
 > Compose migration. Follow the [credential provenance steps](../credential-provenance-upgrade.md)
-> for `accounts.0028`, `0029` and `0034` and the
+> for `accounts.0028`, `0029`, `0034` and `0035`–`0036` (MFA recovery codes) and the
 > [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links)
 > for `accounts.0037_protect_login_credentials`. Skip the ordinary restart below.
+> Keep PostgreSQL on its current major version.
+> Switching from 18 to 19 requires a separate [database upgrade](https://www.postgresql.org/docs/current/upgrading.html).
 
 - Set up backups of the database **and** the `backend_media` volume (invoice
   PDFs) before billing real participants — see [Backups](18-backups.md).
@@ -901,7 +903,7 @@ before deploying.
 Stop old pods before migrating across these credential changes. Rolling
 updates can leave old pods reading renamed columns. Follow the
 [credential provenance rollout](../credential-provenance-upgrade.md) for
-`accounts.0028`, `0029` and `0034`. For `accounts.0037_protect_login_credentials`,
+`accounts.0028`, `0029`, `0034` and `0035`–`0036` (MFA recovery codes). For `accounts.0037_protect_login_credentials`,
 configure the same Secret for migration, backend and worker and follow
 the [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links).
 

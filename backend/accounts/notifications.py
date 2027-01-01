@@ -11,6 +11,7 @@ from datetime import datetime, timezone as dt_timezone
 
 from django.conf import settings
 from django.core.mail import EmailMessage
+from django.db import transaction
 from django.utils import timezone
 
 from .emails import request_language
@@ -20,8 +21,12 @@ logger = logging.getLogger(__name__)
 # The person's own doing, or an administrator's: what to do about it differs.
 SELF = "self"
 ADMIN = "admin"
+RECOVERY = "recovery"
+_AUDIENCES_WITH_IP = (SELF, RECOVERY)
 
-# Event → (subject, what happened, who to turn to). Detail is a display name only.
+# Event → (subject, what happened, who to turn to). ``{detail}`` carries a
+# passkey, provider or key name or the remaining recovery code count, never a
+# credential.
 EVENTS: dict[str, tuple[str, str, str]] = {
     "api_key_created": (
         "An API key was created for your openZEV account",
@@ -63,6 +68,11 @@ EVENTS: dict[str, tuple[str, str, str]] = {
         "New recovery codes were generated. The previous ones no longer work.",
         SELF,
     ),
+    "recovery_code_used": (
+        "A recovery code was used to sign in to your openZEV account",
+        "Unused codes remaining: {detail}.",
+        RECOVERY,
+    ),
     "password_changed": (
         "Your openZEV password was changed",
         "The password of your account was changed. Your other devices were signed out.",
@@ -102,6 +112,10 @@ _EVENTS_IT = {
     "login_unlinked": (
         "Rimosso un metodo di accesso dal suo account openZEV",
         "Il provider di accesso «{detail}» è stato scollegato dal suo account.",
+    ),
+    "recovery_code_used": (
+        "Accesso al suo account openZEV con un codice di recupero",
+        "Codici di recupero inutilizzati rimasti: {detail}.",
     ),
     "passkey_added": (
         "Aggiunta una passkey al suo account openZEV",
@@ -147,6 +161,11 @@ _EVENTS_IT = {
 }
 
 _ADVICE_IT = {
+    RECOVERY: (
+        "Se non ha effettuato lei l’accesso, disconnetta gli altri dispositivi, cambi la password "
+        "se ne ha una e contatti il suo amministratore. In questo caso, o se restano pochi codici, "
+        "rigeneri i codici in Account → Sicurezza e conservi il nuovo elenco in un luogo sicuro."
+    ),
     SELF: (
         "Se ha effettuato lei la modifica, non deve fare nulla. In caso contrario, acceda a openZEV, "
         "cambi la password, controlli le passkey e l’app di autenticazione in Account → Sicurezza "
@@ -162,6 +181,11 @@ _ADVICE = {
         "and contact your administrator."
     ),
     ADMIN: "If you did not expect this, contact your administrator.",
+    RECOVERY: (
+        "If you did not sign in, sign out other devices, change your password if you have one "
+        "and contact your administrator. In that case, or when few codes remain, "
+        "regenerate your codes under My Account → Security and save the new list somewhere safe."
+    ),
 }
 
 
@@ -173,12 +197,12 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         subject, what = _EVENTS_IT[event]
         greeting, time_label, origin_label = "Buongiorno", "Data e ora", "Indirizzo IP"
         advice = _ADVICE_IT[audience]
-        explanation = "Riceve questo avviso a ogni modifica della sicurezza del suo account. Non può disattivarlo."
+        explanation = "Riceve questo avviso per proteggere il suo account. Non può disattivarlo."
         closing = "Cordiali saluti"
     else:
         greeting, time_label, origin_label = "Hello", "When", "From"
         advice = _ADVICE[audience]
-        explanation = "You receive this notice for every change to how your account is secured; it cannot be turned off."
+        explanation = "This notice helps protect your account and cannot be turned off."
         closing = "Best regards,"
     moment = _format_when(when)
     lines = [
@@ -189,7 +213,7 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         f"{time_label}: {moment}",
     ]
     # Older queued notices may still contain an administrator's IP.
-    if ip and audience == SELF:
+    if ip and audience in _AUDIENCES_WITH_IP:
         lines.append(f"{origin_label}: {ip}")
     lines += [
         "",
@@ -214,9 +238,8 @@ def _format_when(value: str | None) -> str:
 def notify(user, event: str, *, request=None, detail: str = "") -> None:
     """Tell ``user`` about a security-relevant change to their account.
 
-    Call it as the last step of the action, once it has succeeded. Never raises:
-    the action it reports has already happened, so a mail or broker problem must
-    not turn it into an error response.
+    Queue the notice only after commit. A mail or broker problem must not
+    turn a successful action into an error response.
     """
     if event not in EVENTS:
         raise ValueError(f"Unknown security event: {event}")
@@ -229,14 +252,18 @@ def notify(user, event: str, *, request=None, detail: str = "") -> None:
         "detail": detail,
         "when": timezone.now().isoformat(),
     }
-    if EVENTS[event][2] == SELF:
+    if EVENTS[event][2] in _AUDIENCES_WITH_IP:
         context["ip"] = getattr(request, "audit_ip_address", None)
-    try:
-        if request is not None:
-            context["language"] = request_language(request)
-        send_security_notification.delay(user.pk, event, context)
-    except Exception:
-        logger.exception("Could not queue the %s notification for user %s", event, user.pk)
+    user_id = user.pk
+
+    @transaction.on_commit
+    def enqueue():
+        try:
+            if request is not None:
+                context["language"] = request_language(request)
+            send_security_notification.delay(user_id, event, context)
+        except Exception:
+            logger.exception("Could not queue the %s notification for user %s", event, user_id)
 
 
 def send(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None,

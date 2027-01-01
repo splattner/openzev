@@ -245,6 +245,22 @@ Das erneute Erstellen einer Rechnung ändert kein bereits zugestelltes PDF. Kann
 den neuen QR-Code nicht lesen, stellen Sie dem Teilnehmer separat Ersatz zu und senden Sie bei Bedarf
 neue Links per E-Mail.
 
+**MFA-Wiederherstellungscodes.** Stellen Sie Sicherungen aus der Zeit vor
+`accounts.0036_wrap_recovery_codes` in einer separaten Installation der ursprünglichen
+Version wieder her. Aktualisieren Sie diese gemäss dem
+[Wartungsverfahren](../../credential-provenance-upgrade.md). Setzen Sie die aktuelle
+Datenbank dafür nicht zurück. Seit der Sicherung verwendete oder ersetzte Codes können
+wieder gültig werden. Gleichen Sie diese Änderungen ab und
+[machen Sie die betroffenen Codes ungültig](../../credential-provenance-upgrade.md#rollback-after-traffic-has-resumed),
+bevor Sie den Zugriff freigeben.
+
+Für **eine einzelne Gemeinschaft** benötigen Sie in der separaten Installation zuerst
+eine passende Instanzsicherung oder die erforderlichen Konten und Preisquellen.
+Prüfen Sie die Vorschau vor der Wiederherstellung auf fehlende Verknüpfungen.
+Aktualisieren Sie die separate Installation, sichern Sie die Gemeinschaft erneut
+und prüfen Sie die Vorschau auf dem Zielsystem. In einer leeren Installation
+können optionale Kontoverknüpfungen verloren gehen.
+
 Neue verschlüsselte Sicherungen, auch Sicherheitssicherungen, verwenden **OZBK2**. Jede Sicherung
 erhält einen eigenen Schlüssel, der aus Ihrem bestehenden Sicherungsschlüssel abgeleitet wird. Der
 Dateiname endet weiterhin auf `.zip.enc`. openZEV kann auch ältere **OZBK1**-Sicherungen mit ihren
@@ -585,6 +601,7 @@ Der Befehl gibt seine Meldungen auf Englisch aus.
 | *lacks migrations required by stored credential protection* | Eine Migration zum Schutz der Zugangsdaten oder eine Voraussetzung fehlt | Stellen Sie die Sicherung isoliert mit der bisherigen Version wieder her, aktualisieren Sie diese und sichern Sie erneut |
 | *Cannot read stored provider or link credentials* | Ein Eintrag ist beschädigt oder ein Schlüssel fehlt | Prüfen Sie die ursprünglichen `CREDENTIAL_ENCRYPTION_KEYS` und [testen Sie die Wiederherstellung](#oauth-und-wiederverwendbare-links-schützen) |
 | *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Stellen Sie die Sicherung mit der passenden Version auf separaten Volumes wieder her. |
+| *predates the MFA recovery code upgrade* oder *remove MFA recovery code storage* | Die Strukturen für Wiederherstellungscodes lassen sich nicht sicher abgleichen | [Mit der ursprünglichen Version wiederherstellen](#upgrade-und-rückkehr-zur-früheren-version) und im Wartungsfenster aktualisieren. |
 | *already has data* | Die Installation ist nicht leer | Stellen Sie in eine neue wieder her oder ergänzen Sie bewusst `--force` |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` fehlt der Schlüssel | Fügen Sie den Schlüssel hinzu (sein Fingerabdruck steht in der Meldung) |
 | *failed verification* | Die Datei ist beschädigt oder unvollständig | Verwenden Sie eine andere Kopie; die Probleme sind aufgelistet |

@@ -258,7 +258,6 @@ export function LoginPage() {
                                     autoFocus
                                     value={mfaCode}
                                     onChange={(e) => setMfaCode(e.target.value)}
-                                    placeholder="a1b2c-3d4e5"
                                     required
                                 />
                             ) : (

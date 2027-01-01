@@ -464,6 +464,7 @@ export interface MfaStatus {
     totp: TotpDevice | null
     passkeys: Passkey[]
     recovery_codes_remaining: number
+    has_legacy_recovery_codes: boolean
     /** Whether AppSettings.mfa_required is on. */
     required: boolean
     /** ISO datetime after which enrolment is no longer optional; null when

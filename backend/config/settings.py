@@ -294,6 +294,7 @@ REST_FRAMEWORK = {
         # Per-ACCOUNT (not per-IP) budget on the MFA challenge exchange —
         # see accounts.throttling.AuthMfaThrottle.
         "auth_mfa": env("AUTH_MFA_THROTTLE_RATE", default="10/hour"),
+        "mfa_setup": env("MFA_SETUP_THROTTLE_RATE", default="10/hour"),
         # Shared by credential confirmation and the current-password check.
         "auth_reauth": env("AUTH_REAUTH_THROTTLE_RATE", default="20/hour"),
         # Per-account budget on requesting an email-address change (checks the password).

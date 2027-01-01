@@ -53,8 +53,11 @@ def test_openapi_documents_coded_auth_errors(db):
     for path, success, errors in [
         ("token/", "200", ["401", "429", "503"]),
         ("token/mfa/", "200", ["429", "503"]),
-        ("me/mfa/totp/", "200", ["403", "503"]),
-        ("me/mfa/totp/confirm/", "200", ["503"]),
+        ("me/mfa/totp/", "200", ["403", "429", "503"]),
+        ("me/mfa/totp/confirm/", "200", ["429", "503"]),
+        ("me/mfa/recovery-codes/", "200", ["429"]),
+        ("me/passkeys/register/begin/", "200", ["429"]),
+        ("me/passkeys/register/complete/", "201", ["429"]),
         ("register/", "201", ["429", "503"]),
     ]:
         responses = schema["paths"]["/api/v1/auth/" + path]["post"]["responses"]
