@@ -220,6 +220,9 @@ design system, extracted verbatim from the invoice template:
   `design/tokens.json`; regenerate via `scripts/generate-tokens.mjs`
   (see `2026-08-ui-redesign-pdf-style.md`).
 - **Base** — `*` reset, `body` font stack (`var(--font-print)`: Inter, ADR 0032; 9.5 pt, `--ink`).
+- **Print captions** follow the
+  [shared print rules](2026-08-ui-redesign-pdf-style.md#8-shared-pdf-design-language-binding-reference).
+  The tariff and retention tables use `.doc-table`.
 - **Utilities** — `.eyebrow`, `.visually-hidden`.
 - **Document header anatomy** — `.document-header` (flex, bottom border,
   brand accent underline via `::after`), `.brand-row` (the issuer's
@@ -356,13 +359,17 @@ deliberate: WeasyPrint's flexbox shrinks the text item and mis-aligns the
 rule on two-line translations. Binding clause numbers 1–11 are hardcoded
 `.clause-num` inside the mask so all locales share the same numbering.
 
-Content flows naturally (`break-inside: avoid` on cards/blocks); only
-`.sig-section`/`.appendix-part { break-before: page; }` force page breaks.
+The dark tariff card uses `--brand-light` for its label, hint and unit.
+The hint can wrap long tariff names. The rate and unit stay on one line.
+
+Clause headings and field labels avoid a break before the content they introduce.
+The signature section moves together with `break-inside: avoid`. Only the
+appendices force a new page (`.appendix-part { break-before: page; }`).
 
 | Block | Keys | Layout |
 |---|---|---|
 | Page-1 document header | `contract_title`, `contract_date_label`; `document-number`/`document-status` markup | Brand row + ZEV name + owner address left (VAT number line when set); document label, `document_id`, issue date right |
-| Summary band | `participation_start_label`, `billing_interval_label`, `payment_terms_label` (unit resolved at render, §4.1), `vat_label`/`vat_required`/`vat_not_required`, `local_tariff_label`, `tariff_rp_unit`, `tariff_pct_line`, `tariff_none` | `.contract-summary`: `.facts-grid` 2×2 (participation start, billing interval, payment terms, VAT when liable) + dark `.tariff-card` with the first local tariff rate and exactly one tariff-type-aware hint line (percentage: `tariff_pct_line`; flat: tariff name); `—` when no local tariffs. No participant identity (lives only in clause 1), no `Details: Ziff. 5` pointer — clause 5's table carries the full tariff |
+| Summary band | `participation_start_label`, `billing_interval_label`, `payment_terms_label` (unit resolved at render, §4.1), `vat_label`/`vat_required`/`vat_not_required`, `local_tariff_label`, `tariff_rp_unit`, `tariff_pct_line`, `tariff_none` | `.contract-summary` pairs a 2×2 `.facts-grid` (participation start, billing interval, payment terms, VAT status) with a dark `.tariff-card`. The card shows the first local rate and one hint (`tariff_pct_line` or the tariff name). Without a local tariff it shows `—`. Clause 1 identifies the participant and clause 5 lists the full tariff. |
 | Clause 1 — parties | `parties_title`, `participant_label`, `owner_label`, `field_address`/`field_phone`/`field_email`, `field_meter`/`field_meter_pv`, `meter_hint`, `meter_none` | Two `.party-card`s in `.parties-grid`; `.party-name` + `.party-fact` rows; metering points as monospace `.meter-chip`s (neutral `meter_none` when none); all system-known values pre-filled |
 | Clause 2 — purpose/scope | `subject_title`, `subject_text` | Swiss energy legislation, internal/external split and bilateral manager–participant agreements forming the vZEV framework |
 | Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list`. The Italian RCPv definition cites Art. 16–18 LEne and Art. 14–18 OEn. Appendix A identifies Art. 16 para. 1 LEne and Art. 14 para. 3 OEn for connection lines and local infrastructure. |

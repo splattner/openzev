@@ -1470,10 +1470,12 @@ class PdfLabelLayoutTests(SimpleTestCase):
     def _text(self, box):
         return " ".join(b.text for b in box.descendants() if hasattr(b, "text"))
 
-    def _assert_text_fits(self, card):
-        right = card.content_box_x() + card.width
-        for box in card.descendants():
+    def _assert_text_fits(self, container):
+        left = container.content_box_x()
+        right = left + container.width
+        for box in container.descendants():
             if hasattr(box, "text"):
+                self.assertGreaterEqual(box.position_x, left - 0.1, box.text)
                 self.assertLessEqual(box.position_x + box.width, right + 0.1, box.text)
 
     def _assert_chf_columns(self, block):
@@ -1500,6 +1502,110 @@ class PdfLabelLayoutTests(SimpleTestCase):
                 totals = _boxes_with_class(page._page_box, block)[0]
                 self._assert_text_fits(totals)
                 self._assert_chf_columns(totals)
+
+    def _assert_print_layout(self, pages):
+        from weasyprint.formatting_structure.boxes import TableCellBox
+
+        # WeasyPrint reports computed font sizes in CSS pixels (96 px per 72 pt).
+        for page in pages:
+            for box in page._page_box.descendants():
+                if isinstance(box, TableCellBox):
+                    self._assert_text_fits(box)
+                elif hasattr(box, "text") and box.text.strip():
+                    self.assertGreaterEqual(box.style["font_size"], 7.5 * 96 / 72, box.text)
+
+    def test_contract_caption_size_and_rate_fit(self):
+        from .contract_pdf import CONTRACT_TEMPLATE_NAME
+        from .contract_translations import CONTRACT_TRANSLATIONS
+        from .template_context import build_sample_contract_context
+
+        for lang, tr in CONTRACT_TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                context = build_sample_contract_context()
+                retention = zip(tr["privacy_retention_categories"], tr["privacy_retention_periods"], strict=True)
+                context.update(lang=lang, tariff_pct_line=None, tariff_rule=tr["clause_tariff_rule_flat"])
+                context["tr"] = dict(tr, payment_terms_unit=tr["payment_terms_unit_pl"], privacy_retention_rows=retention)
+                row = context["local_tariff_rows"][0]
+                row.update(unit=tr["tariff_rp_unit"], rate_note=tr["tariff_dynamic_average_note"])
+                flat = dict(row, name="Solar" * 24, pct=None, rate_description=tr["tariff_flat"], rate_note="")
+                context["local_tariff_rows"].insert(0, flat)
+                pages = self._pages(CONTRACT_TEMPLATE_NAME, context)
+                self._assert_print_layout(pages)
+                card = _boxes_with_class(pages[0]._page_box, "tariff-card")[0]
+                self._assert_text_fits(card)
+                self.assertIn(flat["name"], "".join(self._text(card).split()))
+                amount = _boxes_with_class(card, "amount")[0]
+                self.assertEqual(len(amount.children), 1, "The rate and its unit must share a line")
+                self.assertEqual(self._text(amount).split(), [flat["rate_rp"], flat["unit"]])
+                text = " ".join(self._text(page._page_box) for page in pages)
+                self.assertIn("".join(row["rate_note"].split()), "".join(text.split()))
+
+    def test_tariff_overview_caption_size_and_wrapping(self):
+        from .tariff_overview import TARIFF_OVERVIEW_TEMPLATE
+        from .tariff_overview_translations import TARIFF_OVERVIEW_TRANSLATIONS
+
+        for lang, tr in TARIFF_OVERVIEW_TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                tariff = {
+                    "name": "Solar" * 24, "is_current": True,
+                    "notes": "Sonnenhof " + "A" * 120,  # Unbroken product reference.
+                    "billing_mode_label": tr["billing_modes"]["percentage_of_energy"],
+                    "validity": tr["valid_open"].format(date="01.01.2026"),
+                    "inline_price": {
+                        "label": f"80.00\u00a0% × 22.50 {tr['unit_rp']}", "footnote_index": 1,
+                        "recurrence": "06:00–22:00",
+                        "amount": "18.00", "unit": tr["unit_rp"],
+                    },
+                }
+                price = tariff["inline_price"]
+                bands = dict(tariff, inline_price=None, notes="", price_rows=[
+                    dict(price, label="Peak" * 24),
+                    dict(price, label="Off-peak", recurrence="22:00–06:00"),
+                ])
+                pages = self._pages(TARIFF_OVERVIEW_TEMPLATE, {
+                    "zev": {"name": "Sonnenhof", "invoice_language": lang},
+                    "tr": tr, "scope": "all", "as_of_display": "01.06.2026",
+                    "vat_display": tr["vat_inclusive"], "vat_note": tr["vat_note_inclusive"],
+                    "groups": [{"label": INVOICE_TRANSLATIONS[lang]["cat_energy"], "tariffs": [tariff, bands]}],
+                    "footnotes": [(1, tr["footnote_dynamic_average"])],
+                })
+                self.assertEqual(len(pages), 1)
+                self._assert_print_layout(pages)
+                first = pages[0]._page_box
+                self.assertTrue(_boxes_with_class(first, "footnote-marker"))
+                label = _boxes_with_class(first, "inline-price-label")[0]
+                self.assertEqual(len(label.children), 1, "The short formula and its marker should share a line")
+                self.assertIn(price["label"], self._text(label))
+                text = "".join(self._text(first).split())
+                self.assertIn("".join(tr["footnote_dynamic_average"].split()), text)
+                self.assertIn("A" * 120, text)
+                self._assert_text_fits(_boxes_with_class(first, "overview-page")[0])
+                schedules = [b for b in _boxes_with_class(first, "price-recurrence") if hasattr(b, "text")]
+                self.assertEqual([b.text for b in schedules], ["06:00–22:00", "06:00–22:00", "22:00–06:00"])
+                unit = next(b for b in _boxes_with_class(first, "numeric") if getattr(b, "text", "") == price["unit"])
+                for schedule in schedules:
+                    self.assertAlmostEqual(schedule.style["font_size"], 8.2 * 96 / 72)
+                    self.assertEqual(schedule.style["color"], unit.style["color"])
+
+    def test_overview_keeps_notes_and_bands_with_their_tariff(self):
+        from .tariff_overview import TARIFF_OVERVIEW_TEMPLATE
+        from .tariff_overview_translations import TARIFF_OVERVIEW_TRANSLATIONS
+
+        tariffs = [{
+            "name": f"Solar {i:02}", "notes": f"Reference {i:02}", "is_current": True,
+            "price_rows": [{"label": f"Peak {i:02}"}, {"label": f"Off-peak {i:02}"}],
+        } for i in range(24)]
+        pages = self._pages(TARIFF_OVERVIEW_TEMPLATE, {
+            "zev": {"name": "Sonnenhof"}, "tr": TARIFF_OVERVIEW_TRANSLATIONS["en"],
+            "groups": [{"label": "Energy", "tariffs": tariffs}],
+        })
+        self.assertGreater(len(pages), 1)
+        texts = [self._text(page._page_box) for page in pages]
+        for tariff in tariffs:
+            [text] = [page for page in texts if tariff["name"] in page]
+            self.assertIn(tariff["notes"], text)
+            for band in tariff["price_rows"]:
+                self.assertIn(band["label"], text)
 
     def test_savings_labels_leave_room_for_the_whole_chf_value(self):
         for lang, tr in INVOICE_TRANSLATIONS.items():

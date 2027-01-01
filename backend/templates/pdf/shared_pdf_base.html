@@ -22,6 +22,11 @@ How to use:
     /* ══ 1. Tokens & base ════════════════════════════════════ */
     {% include "pdf/_tokens.css" %}
 
+    :root {
+        /* Shared captions. The QR payment slip sets its own type. */
+        --print-caption-size: 7.5pt;
+    }
+
     * {
         box-sizing: border-box;
         margin: 0;
@@ -38,13 +43,26 @@ How to use:
     /* ══ 2. Utilities ════════════════════════════════════════ */
     .eyebrow,
     .document-label,
-    .kpi-card .kpi-label {
+    .document-status,
+    .kpi-card .kpi-label,
+    .fact dt,
+    .party-fact dt,
+    .party-role,
+    .field-label,
+    .overview-meta dt {
         color: var(--ink-soft);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         font-weight: 700;
         letter-spacing: 0.03em;
         line-height: 1.25;
         text-transform: uppercase;
+    }
+
+    .fact dt,
+    .party-fact dt,
+    .field-label,
+    .overview-meta dt {
+        color: var(--muted);
     }
 
     /* Visually hidden but screen-reader accessible. */
@@ -132,10 +150,6 @@ How to use:
     .document-status {
         display: inline-block;
         color: var(--brand-mid);
-        font-size: 7pt;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
         text-align: right;
         margin-top: 2mm;
         padding: 0.8mm 2.2mm;
@@ -183,7 +197,7 @@ How to use:
 
     .recipient-email {
         color: var(--muted);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         margin-top: 1.5mm;
     }
 
@@ -201,10 +215,6 @@ How to use:
     }
 
     .facts .fact dt {
-        font-size: 7.5pt;
-        line-height: 1.25;
-        text-transform: uppercase;
-        color: var(--muted);
         font-weight: 600;
         letter-spacing: 0.05em;
     }
@@ -229,7 +239,7 @@ How to use:
         padding: 0;
         box-sizing: border-box;
         color: var(--ink-soft);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         line-height: 1.2;
         font-family: var(--font-print);
     }
@@ -330,7 +340,7 @@ How to use:
 
     .kpi-card .kpi-hint {
         color: var(--ink-soft);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         line-height: 1.3;
         margin-top: 1mm;
     }
@@ -376,7 +386,7 @@ How to use:
 
     .chart-description {
         color: var(--muted);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         margin-bottom: 2mm;
         line-height: 1.35;
     }
@@ -412,7 +422,7 @@ How to use:
     .line-items thead th {
         background: var(--brand-deep);
         color: var(--white);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         font-weight: 700;
         padding: 1.5mm 2.5mm;
         text-align: left;
@@ -558,7 +568,7 @@ How to use:
 
     .summary-note {
         color: var(--muted);
-        font-size: 7.5pt;
+        font-size: var(--print-caption-size);
         line-height: 1.4;
         margin-top: 1.5mm;
     }
