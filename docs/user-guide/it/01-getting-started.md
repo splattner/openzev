@@ -972,9 +972,11 @@ Dopo la creazione dell’account proceda come segue.
 
 Prima di aprire l’accesso verifichi che un secondo amministratore possa accedere.
 Se ha perso le credenziali segua la [procedura di recupero](11-roles-and-permissions.md#accesso-bloccato).
-La configurazione vale anche per gli account demo con privilegi.
 
 ## Account demo
+
+Nella demo su localhost scelga **Configura più tardi** per accedere con la sola
+password. Non renda pubblica la demo.
 
 Per provare questi account, esegua `scripts/start-demo-environment.sh` o [ricarichi i dati
 demo](#ripristinare-i-dati-demo). Il primo RCP è **ZEV STWEG Sonnenhof**, il secondo **ZEV

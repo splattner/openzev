@@ -97,7 +97,7 @@ See [bounded proxy diagnostics](2026-09-observability-logging-and-metrics.md#5-h
   on all host interfaces by default.
 - The demo launcher
   adds `docker/compose.demo.yml` to the split stack to set zero hops and
-  clear the proxy list for the backend, worker and beat.
+  clear the proxy list for the backend, migrate, worker and beat.
 
 Both entrypoints load `/app/gunicorn.conf.py`, which disables Gunicorn's
 independent scheme inference with `secure_scheme_headers = {}`. Django alone
