@@ -12,7 +12,7 @@ import pytest
 from django.db import DatabaseError
 from django.utils import timezone
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import RefreshToken
+from accounts.jwt_utils import make_jwt_for_user
 
 from accounts.models import OAuthExchangeCode
 from audit.models import AuditEvent
@@ -34,9 +34,9 @@ def test_token_refresh_requires_refresh_cookie():
 
 def test_token_refresh_sets_cookies_without_returning_tokens():
     user = ParticipantUserFactory()
-    refresh = RefreshToken.for_user(user)
+    tokens = make_jwt_for_user(user)
     client = APIClient()
-    client.cookies["openzev_refresh"] = str(refresh)
+    client.cookies["openzev_refresh"] = tokens["refresh"]
 
     response = client.post("/api/v1/auth/token/refresh/")
 

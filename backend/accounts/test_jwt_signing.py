@@ -67,5 +67,6 @@ class JwtSigningTests(TestCase):
                 self.assertEqual(client.get("/api/v1/auth/registration-enabled/").status_code, 200)
                 response = client.post(REFRESH)
                 self.assertEqual(response.status_code, 401)
-                self.assertEqual(response.cookies[ACCESS_COOKIE].value, "")
-                self.assertEqual(response.cookies[REFRESH_COOKIE].value, "")
+                # A late rejection must leave a newer login in another tab untouched.
+                self.assertNotIn(ACCESS_COOKIE, response.cookies)
+                self.assertNotIn(REFRESH_COOKIE, response.cookies)

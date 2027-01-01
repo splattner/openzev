@@ -56,12 +56,14 @@ class PasswordRecoveryTests(TestCase):
         self.assertTrue(self.user.check_password("Meadow-kite-sunrise42!"))
 
     def test_participant_session_policy_has_bounded_query_cost(self):
-        token = {"sv": self.user.session_version, "src": "participant_link"}
-        with self.assertNumQueries(2):
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        token = AccessToken(make_jwt_for_user(self.user, participant_link=True)["access"])
+        with self.assertNumQueries(3):
             self.assertTrue(is_session_current(token, self.user))
         self.user.independent_login_required = True
         self.user.save(update_fields=["independent_login_required"])
-        with self.assertNumQueries(0):
+        with self.assertNumQueries(1):
             self.assertFalse(is_session_current(token, self.user))
 
     def test_empty_profile_patch_is_a_noop(self):

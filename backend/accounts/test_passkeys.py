@@ -791,12 +791,12 @@ class PasskeyImpersonationTests(TestCase):
     """A passkey is a passwordless login: an impersonation session must not add one."""
 
     def test_registration_ceremonies_are_refused_while_impersonating(self):
-        from .jwt_utils import make_jwt_for_user
+        from testing.helpers import impersonation_tokens
 
         admin = make_user("pk_imp_admin", UserRole.ADMIN)
         target = make_user("pk_imp_target", UserRole.USER)
         client = APIClient()
-        token = make_jwt_for_user(target, impersonator=(admin.pk, admin.session_version))["access"]
+        token = impersonation_tokens(target, admin)["access"]
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
         for path in (REGISTER_BEGIN_URL, REGISTER_COMPLETE_URL):

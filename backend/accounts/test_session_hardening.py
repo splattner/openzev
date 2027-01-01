@@ -158,9 +158,9 @@ class SessionRevocationTests(TestCase):
         revoke_sessions(self.user)
         self.assertEqual(_bearer(_session(self.user)["access"]).get(ME).status_code, 200)
 
-    def test_tokens_without_the_claim_stay_valid_only_until_the_first_revocation(self):
+    def test_legacy_tokens_are_refused_even_before_the_first_revocation(self):
         legacy = str(RefreshToken.for_user(self.user).access_token)
-        self.assertEqual(_bearer(legacy).get(ME).status_code, 200)
+        self.assertEqual(_bearer(legacy).get(ME).status_code, 401)
         revoke_sessions(self.user)
         self.assertEqual(_bearer(legacy).get(ME).status_code, 401)
 
@@ -171,8 +171,8 @@ class SessionRevocationTests(TestCase):
         client.cookies["openzev_refresh"] = session["refresh"]
         response = client.post(REFRESH)
         self.assertEqual(response.status_code, 401)
-        # Cookies are cleared so the browser stops presenting it.
-        self.assertEqual(response.cookies["openzev_refresh"].value, "")
+        # A delayed rejection cannot erase credentials set by another tab.
+        self.assertFalse(response.cookies)
 
     def test_a_current_refresh_token_still_refreshes_and_keeps_the_claim(self):
         revoke_sessions(self.user)
@@ -183,17 +183,16 @@ class SessionRevocationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(_bearer(response.cookies["openzev_access"].value).get(ME).status_code, 200)
 
-    def test_account_rejection_during_refresh_clears_cookies(self):
+    def test_account_rejection_during_refresh_never_overwrites_cookies(self):
         for error in (AuthenticationFailed(), User.DoesNotExist()):
             with self.subTest(error=type(error).__name__):
                 client = APIClient()
                 client.cookies["openzev_refresh"] = _session(self.user)["refresh"]
-                with mock.patch("accounts.views.TokenRefreshSerializer.is_valid", side_effect=error):
+                with mock.patch("accounts.views.rotate_refresh", side_effect=error):
                     response = client.post(REFRESH)
 
                 self.assertEqual(response.status_code, 401)
-                self.assertEqual(response.cookies["openzev_access"]["max-age"], 0)
-                self.assertEqual(response.cookies["openzev_refresh"]["max-age"], 0)
+                self.assertFalse(response.cookies)
 
     def test_a_deactivated_account_cannot_refresh_and_stays_locked_out_when_reactivated(self):
         session = _session(self.user)
@@ -388,9 +387,8 @@ class LogoutRevokesSessionsTests(TestCase):
         response = logout_client.post(self.LOGOUT)
 
         self.assertEqual(response.status_code, 200)
-        # The impersonated account is signed out everywhere, while the admin
-        # behind the impersonation keeps their sessions (this tab still loses
-        # the parked backup cookies, so it signs in again).
+        # The impersonated account is signed out everywhere. An unrelated
+        # admin login survives even when the backup cookies are garbage.
         self.assertEqual(_bearer(impersonated_access).get(ME).status_code, 401)
         self.assertEqual(_bearer(admin_session["access"]).get(ME).status_code, 200)
         self.assertEqual(response.cookies["openzev_admin_access"].value, "")
@@ -429,7 +427,9 @@ class RevokeSessionsEndpointTests(TestCase):
         self.other_device = _session(self.user)
 
     def test_own_revoke_signs_out_the_others_but_not_the_caller(self):
-        response = _bearer(self.this_device["access"]).post(REVOKE_OWN)
+        client = _bearer(self.this_device["access"])
+        proof = client.post(ME + "sessions/inspect/", {"password": "pass1234"}).data["proof"]
+        response = client.post(REVOKE_OWN, {"proof": proof})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(_bearer(self.other_device["access"]).get(ME).status_code, 401)
         self.assertEqual(_bearer(response.cookies["openzev_access"].value).get(ME).status_code, 200)

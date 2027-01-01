@@ -38,7 +38,19 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def exchange_clock():
     # The 1p6 exchange window closes in April 2027.
-    with patch("django.utils.timezone.now", return_value=datetime(2026, 12, 23, 12, tzinfo=UTC)):
+    moment = datetime(2026, 12, 23, 12, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    # Sign-in deadlines follow Django's clock, so the JWT libraries must read the same time.
+    with (
+        patch("django.utils.timezone.now", return_value=moment),
+        patch("rest_framework_simplejwt.tokens.aware_utcnow", return_value=moment),
+        patch("jwt.api_jwt.datetime", Clock),
+    ):
         yield
 
 

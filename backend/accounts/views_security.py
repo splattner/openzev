@@ -21,7 +21,7 @@ from . import email_change, emails, link_mail, magic_links, notifications, passw
 from .initial_password import validate_replacement
 from .models import User
 from .permissions import IsAdmin
-from .session_revocation import keep_current_session, lock_current_session, revoke_sessions
+from .session_revocation import lock_current_session, revoke_sessions
 from .throttling import AuthEmailChangeThrottle, AuthPasswordResetThrottle, AuthVerifyThrottle
 from .views import _password_policy_error
 
@@ -286,29 +286,6 @@ class PasswordResetConfirmView(APIView):
             )
             notifications.notify(locked, "password_reset", request=request)
         return Response({"detail": "Password updated. Sign in with the new password."})
-
-
-class RevokeOwnSessionsView(APIView):
-    """POST /me/sessions/revoke/ — sign out every *other* session.
-
-    The caller keeps the one they are using: the response carries a fresh token
-    pair under the new session version.
-    """
-
-    permission_classes = [IsAuthenticated]
-
-    @transaction.atomic
-    def post(self, request, *args, **kwargs):
-        user = lock_current_session(request)
-        revoke_sessions(user)
-        response = Response({"detail": "All other sessions were signed out."})
-        keep_current_session(request, response, user)
-        _audit(
-            request, "auth.sessions.revoked", user,
-            f"Signed out all other sessions of {user.email or user.username}.",
-            actor=user, metadata={"scope": "others"},
-        )
-        return response
 
 
 class AdminRevokeSessionsView(APIView):

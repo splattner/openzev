@@ -197,13 +197,10 @@ class MfaComplianceFieldTests(TestCase):
         TeamMembership.objects.create(user=team_admin, team=Team.objects.create(name="Team"), role="admin")
 
         # Exercise the immediate policy using a verified administrator.
-        from rest_framework_simplejwt.tokens import RefreshToken
+        from .jwt_utils import make_jwt_for_user
 
-        from .jwt_utils import MFA_VERIFIED_CLAIM
-
-        token = RefreshToken.for_user(self.admin)
-        token[MFA_VERIFIED_CLAIM] = True
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.access_token}")
+        token = make_jwt_for_user(self.admin, mfa_verified=True)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token['access']}")
         with override_settings(PRIVILEGED_MFA_ENFORCE_AT=None):
             rows = self._rows()
         for account in (owner, team_admin, self.admin):

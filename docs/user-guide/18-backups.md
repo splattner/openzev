@@ -574,6 +574,7 @@ Take a backup of the current state first if there is any chance you want it.
 | *lacks migrations required by stored credential protection* | The backup lacks a required credential migration or prerequisite | Restore it on the original release in isolation, then upgrade and take a new backup |
 | *Cannot read stored provider or link credentials* | A credential is damaged or a key is missing | Check the original `CREDENTIAL_ENCRYPTION_KEYS` and [test recovery](#protecting-oauth-and-reusable-links) |
 | *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
+| *predates migrations required by browser sessions* | Matching this backup would remove required login tables | Restore in a separate installation of the version that made the backup, then upgrade it. |
 | *schema is newer than the backup* | The database structure is newer than the backup's | Prefer an isolated installation of the matching release. For Compose see below. |
 | *predates the MFA recovery code upgrade* or *remove MFA recovery code storage* | The archive and database cannot safely use the same recovery code schema | [Restore with the original release](#upgrading-and-rolling-back), then upgrade during maintenance. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |

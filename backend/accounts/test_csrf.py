@@ -10,7 +10,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.request import Request
 from rest_framework.test import APIClient, APIRequestFactory
-from rest_framework_simplejwt.tokens import RefreshToken
+
+from accounts.jwt_utils import make_jwt_for_user
 
 from audit.models import AuditEvent
 from testing.factories import ParticipantFactory
@@ -292,9 +293,9 @@ def _cookie_client(user, csrf_token=None):
     # enforce_csrf_checks=True is load-bearing: without it APIClient sets
     # _dont_enforce_csrf_checks and our negative tests would spuriously pass.
     client = APIClient(enforce_csrf_checks=True)
-    refresh = RefreshToken.for_user(user)
-    client.cookies[ACCESS_COOKIE] = str(refresh.access_token)
-    client.cookies[REFRESH_COOKIE] = str(refresh)
+    tokens = make_jwt_for_user(user)
+    client.cookies[ACCESS_COOKIE] = tokens["access"]
+    client.cookies[REFRESH_COOKIE] = tokens["refresh"]
     if csrf_token is not None:
         client.cookies[settings.CSRF_COOKIE_NAME] = csrf_token
         client.credentials(HTTP_X_CSRFTOKEN=csrf_token)

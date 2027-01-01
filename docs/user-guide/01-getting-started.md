@@ -676,6 +676,10 @@ to find invoices that may need [replacement PDFs](09-invoice-management.md#revok
 > Keep PostgreSQL on its current major version.
 > Switching from 18 to 19 requires a separate [database upgrade](https://www.postgresql.org/docs/current/upgrading.html).
 
+> **Browser sessions.** For `accounts.0040_browser_session`, [drain all old workers
+> before upgrading and retire sessions before rollback](../browser-session-upgrade.md).
+> Everyone must sign in again.
+
 - Set up backups of the database **and** the `backend_media` volume (invoice
   PDFs) before billing real participants — see [Backups](18-backups.md).
 - For subsequent upgrades, block traffic, drain jobs and stop the application
@@ -906,6 +910,9 @@ updates can leave old pods reading renamed columns. Follow the
 `accounts.0028`, `0029`, `0034` and `0035`–`0036` (MFA recovery codes). For `accounts.0037_protect_login_credentials`,
 configure the same Secret for migration, backend and worker and follow
 the [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links).
+
+Helm also requires the [browser session maintenance procedure](../browser-session-upgrade.md)
+when crossing `accounts.0040_browser_session`.
 
 The ingress needs TLS for the same reason as above (`Secure` cookies), and the
 backend runs the same configuration check on start. For every chart value,

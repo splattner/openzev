@@ -182,6 +182,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     # than not having it.
     "accounts.EmailVerificationToken": "short-lived; a restored token would be stale or replayable",
     "accounts.MagicLinkToken": "short-lived; a restored token would be stale or replayable",
+    "accounts.BrowserSession": "temporary login state must not be restored",
     "accounts.OAuthState": "in-flight login state, valid for minutes",
     "accounts.OAuthExchangeCode": "one-time login code, valid for minutes",
     "metering.CsvConfirmation": "local retry receipt for a 30-minute preview",

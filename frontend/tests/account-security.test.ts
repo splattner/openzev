@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom'
 import {
     confirmEmailChange,
     requestEmailChange,
+    inspectSessions,
+    revokeSession,
     revokeOtherSessions,
     revokeUserSessions,
 } from '../src/lib/api/auth'
@@ -32,10 +34,14 @@ describe('account security API calls', () => {
         expect(post).toHaveBeenCalledWith('/auth/confirm-email-change/', { token: 'signed-token' })
     })
 
-    it('signs out other sessions without a body, and an admin signs an account out by id', async () => {
+    it('submits fresh proof for a selected login or all others and keeps admin revocation separate', async () => {
         const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { detail: 'ok' } })
-        await revokeOtherSessions()
-        expect(post).toHaveBeenLastCalledWith('/auth/me/sessions/revoke/')
+        await inspectSessions({ password: 'example' })
+        expect(post).toHaveBeenLastCalledWith('/auth/me/sessions/inspect/', { password: 'example' })
+        await revokeSession('selected', 'approval')
+        expect(post).toHaveBeenLastCalledWith('/auth/me/sessions/selected/revoke/', { proof: 'approval' }, { sessionWrite: 'replace' })
+        await revokeOtherSessions('fresh')
+        expect(post).toHaveBeenLastCalledWith('/auth/me/sessions/revoke/', { proof: 'fresh' }, { sessionWrite: 'replace' })
         await revokeUserSessions(42)
         expect(post).toHaveBeenLastCalledWith('/auth/users/42/revoke-sessions/')
     })

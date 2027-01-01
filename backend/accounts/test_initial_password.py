@@ -123,6 +123,7 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(self.client.get(ZEVS).status_code, 403)
         self.assertEqual(self.client.get(ME).status_code, 200)
         self.client.credentials(HTTP_AUTHORIZATION="Api-Key " + raw)
+        self.assertEqual(self.client.get(ME).status_code, 401)
         self.assertEqual(self.client.get(ZEVS).status_code, 401)
         with patch("mcp_server.views.FeatureFlag.is_enabled", return_value=True):
             self.client.credentials(HTTP_AUTHORIZATION="Bearer " + raw)
@@ -158,12 +159,12 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(self.client.post(CHANGE, {"old_password": CHOSEN, "new_password": TEMPORARY}).status_code, 400)
         self.assertEqual(self.login().status_code, 401)
 
-    def test_deadline_includes_refreshed_and_reissued_sessions_but_not_mailbox_recovery(self):
+    def test_deadline_includes_refreshed_sessions_but_not_mailbox_recovery(self):
         expiry = self.user.temporary_password_expires_at
         self.assertAlmostEqual((expiry - self.user.date_joined).total_seconds(), 86400, delta=5)
         self.assertEqual(self.login().status_code, 200)
         self.assertEqual(self.client.post(REFRESH).status_code, 200)
-        self.assertEqual(self.client.post(ME + "sessions/revoke/").status_code, 200)
+        self.assertEqual(self.client.post(ME + "sessions/revoke/").status_code, 403)
         self.user.refresh_from_db()
         legacy = APIClient()
         legacy.credentials(HTTP_AUTHORIZATION="Bearer " + make_jwt_for_user(self.user)["access"])

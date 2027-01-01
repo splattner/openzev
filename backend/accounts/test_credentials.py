@@ -142,11 +142,11 @@ class MyCredentialsTests(CredentialsTestCase):
         self.assertEqual(client_for(self.manager).get(ME).json()["can_create"]["analytics"], True)
 
     def test_impersonation_only_offers_revocation(self):
-        from accounts.jwt_utils import make_jwt_for_user
+        from testing.helpers import impersonation_tokens
 
         client = APIClient()
         client.credentials(
-            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonator=(self.admin.pk, self.admin.session_version))['access']}"
+            HTTP_AUTHORIZATION=f"Bearer {impersonation_tokens(self.holder_user, self.admin)['access']}"
         )
 
         body = client.get(ME).json()

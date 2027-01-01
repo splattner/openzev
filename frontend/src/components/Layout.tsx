@@ -5,6 +5,7 @@ import { useMediaQuery } from '@mantine/hooks'
 import { Link, NavLink, Outlet, matchPath, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../lib/auth'
+import { Notice } from './Notice'
 import { useCommunityAccess } from '../lib/communityAccess'
 import { ownParticipantIds } from '../lib/membership'
 import { useOptionalManagedZev } from '../lib/managedZev'
@@ -59,7 +60,7 @@ function SidebarLink({ to, label, icon, active, end, className, scope, collapsed
 
 export function Layout() {
     const { t } = useTranslation()
-    const { user, logout, isImpersonating, impersonator, stopImpersonation } = useAuth()
+    const { user, logout, isImpersonating, impersonator, stopImpersonation, sessionExpiring } = useAuth()
     const { shellRole, isZevScope, isParticipantScope } = useCommunityAccess()
     // A manager or viewer who also holds a flagged meter themselves sets up their own energy data there.
     const energyData = useEnergyDataEligibility()
@@ -262,12 +263,12 @@ export function Layout() {
                     <button
                         type="button"
                         className="button button-primary"
+                        data-ends-session=""
                         disabled={isStoppingImpersonation}
                         onClick={async () => {
                             try {
                                 setIsStoppingImpersonation(true)
-                                await stopImpersonation()
-                                navigate('/admin/accounts')
+                                if (await stopImpersonation()) navigate('/admin/accounts')
                             } catch (error) {
                                 const message = apiErrorPayload(error)?.code === 'impersonation_session_expired'
                                     ? 'auth.adminSessionExpired'
@@ -468,6 +469,7 @@ export function Layout() {
                                 <button
                                     type="button"
                                     className="user-menu-item"
+                                    data-ends-session=""
                                     onClick={logout}
                                 >
                                     <span className="user-menu-item-icon"><LogoutIcon /></span>
@@ -514,6 +516,9 @@ export function Layout() {
                     <NotificationBell target={bellTarget} />
                 </header>
                 <main id="main-content" ref={mainRef} className="content-main" tabIndex={-1}>
+                    {sessionExpiring && <div className="session-warning">
+                        <Notice tone="warning" role="alert">{t('account.sessions.expiring')}</Notice>
+                    </div>}
                     <NotificationBellSlot.Provider value={isMobile ? null : setNotificationSlot}>
                         <Outlet />
                     </NotificationBellSlot.Provider>

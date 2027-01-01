@@ -35,6 +35,7 @@ export function AccountProfilePage() {
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
     const oauthHandled = useRef(false)
+    const [passwordVersion, setPasswordVersion] = useState(0)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
     const [nameDraft, setNameDraft] = useState({ dirty: false, saving: false })
@@ -121,7 +122,7 @@ export function AccountProfilePage() {
                     <fieldset className="form-grid" aria-label={t('account.tabs.security')} style={{ gap: '2rem', maxWidth: '1000px', alignItems: 'start' }}>
                         <div style={{ display: 'grid', gap: '2rem' }}>
                             <fieldset className="dialog-fieldset" disabled={isImpersonating}>
-                                <PasswordCard key={user?.id} />
+                                <PasswordCard key={user?.id} onChanged={() => setPasswordVersion(value => value + 1)} />
                             </fieldset>
                             <LinkedAccountsCard
                                 readOnly={isImpersonating}
@@ -135,19 +136,7 @@ export function AccountProfilePage() {
                                     })
                                 }
                             />
-                            <fieldset className="dialog-fieldset" disabled={isImpersonating}>
-                                <SessionsCard
-                                    onRevoke={(onConfirm) =>
-                                        confirm({
-                                            title: t('account.sessions.confirmTitle'),
-                                            message: t('account.sessions.confirmMessage'),
-                                            confirmText: t('account.sessions.signOutOthers'),
-                                            isDangerous: true,
-                                            onConfirm,
-                                        })
-                                    }
-                                />
-                            </fieldset>
+                            {activeTab === 'security' && <SessionsCard key={`${user?.session_context}:${passwordVersion}`} />}
                         </div>
                         <TwoFactorSection
                             readOnly={isImpersonating}

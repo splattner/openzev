@@ -5,7 +5,6 @@ import type {
   AppSettingsInput,
   FeatureFlag,
   FeatureFlagInput,
-  ImpersonationResult,
   InstallationStatisticsPreview,
   MfaResetResult,
   MfaChallenge,
@@ -19,6 +18,7 @@ import type {
   RegisterInput,
   ReauthChallenge,
   SocialAccount,
+  SessionInspection,
   SystemHealth,
   TotpEnrolment,
   AdminUser,
@@ -75,13 +75,18 @@ export async function sendReauthCode({ challenge }: ReauthChallenge) {
   await api.post('/auth/me/reauth/', { challenge, method: 'send_email' }, { skipAuthReplay: true })
 }
 
-export async function logout(): Promise<void> {
-  await postSession('/auth/logout/')
+export async function logout(context?: string): Promise<void> {
+  // Never retry a global logout against whichever cookies happen to be present.
+  if (!context) throw new Error('Missing session context')
+  await postSession('/auth/logout/', undefined, 'complete', context)
 }
 
 export async function fetchMe(): Promise<User> {
+  const started = Date.now()
   const { data } = await api.get<User>('/auth/me/', { timeout: sessionTimeout })
-  return data
+  if (data.session_remaining_seconds === undefined) return data
+  const remaining = Math.max(0, data.session_remaining_seconds - (Date.now() - started) / 1000)
+  return { ...data, session_remaining_seconds: remaining }
 }
 
 // ── Two-factor authentication (TOTP and passkeys) ─────────────────────────
@@ -221,13 +226,14 @@ export async function createUser(payload: CreateUserInput): Promise<CreatedUser>
   return data
 }
 
-export async function impersonateParticipant(userId: number): Promise<ImpersonationResult> {
-  const { data } = await api.post<ImpersonationResult>(`/auth/users/${userId}/impersonate/`)
-  return data
+export async function impersonateParticipant(userId: number): Promise<string | undefined> {
+  const response = await api.post(`/auth/users/${userId}/impersonate/`, null, { sessionWrite: 'switch' })
+  return response.headers['x-openzev-session']
 }
 
-export async function stopImpersonation(): Promise<void> {
-  await api.post('/auth/users/stop-impersonation/')
+export async function stopImpersonation(): Promise<string | undefined> {
+  const response = await api.post('/auth/users/stop-impersonation/', null, { sessionWrite: 'switch' })
+  return response.headers['x-openzev-session']
 }
 
 export async function updateUser(userId: number, payload: Partial<UserInput>): Promise<User> {
@@ -278,10 +284,22 @@ export async function confirmPasswordReset(token: string, newPassword: string): 
   return data
 }
 
-/** Sign out every session but the one in use. */
-export async function revokeOtherSessions(): Promise<{ detail: string }> {
-  const { data } = await api.post<{ detail: string }>('/auth/me/sessions/revoke/')
+export async function inspectSessions(input: { password: string } | { credential: Record<string, unknown> }) {
+  const { data } = await api.post<SessionInspection>('/auth/me/sessions/inspect/', input)
   return data
+}
+
+export async function beginSessionPasskey() {
+  const { data } = await api.post<RequestOptionsJSON>('/auth/me/sessions/inspect/', { begin_passkey: true })
+  return data
+}
+
+export async function revokeOtherSessions(proof: string) {
+  await api.post('/auth/me/sessions/revoke/', { proof }, { sessionWrite: 'replace' })
+}
+
+export async function revokeSession(id: string, proof: string) {
+  await api.post(`/auth/me/sessions/${id}/revoke/`, { proof }, { sessionWrite: 'replace' })
 }
 
 /** Admin: sign an account out of every session it holds. */
@@ -294,12 +312,12 @@ export async function changePassword(oldPassword: string, newPassword: string): 
   const { data } = await api.post<{ detail: string }>('/auth/me/change-password/', {
     old_password: oldPassword,
     new_password: newPassword,
-  })
+  }, { sessionWrite: 'replace' })
   return data
 }
 
 export async function resetPassword(newPassword: string): Promise<void> {
-  await api.post('/auth/me/reset-password/', { new_password: newPassword })
+  await api.post('/auth/me/reset-password/', { new_password: newPassword }, { sessionWrite: 'replace' })
 }
 
 export async function register(payload: RegisterInput): Promise<{ detail: string }> {
@@ -320,7 +338,7 @@ export async function verifyEmail(token: string): Promise<VerificationResult> {
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {
-  await api.post('/auth/me/set-initial-password/', { new_password: newPassword })
+  await api.post('/auth/me/set-initial-password/', { new_password: newPassword }, { sessionWrite: 'replace' })
 }
 
 export async function fetchOAuthProviders(): Promise<OAuthProvider[]> {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EmailChangeForm } from '../src/features/account/EmailChangeForm'
 import { waitForCondition } from './helpers/waitForCondition'
 import { PasswordCard } from '../src/features/account/PasswordCard'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import { changePassword, resetPassword, setInitialPassword } from '../src/lib/api/auth'
 
 const state = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('../src/lib/api/auth', () => ({ changePassword: vi.fn(), resetPassword: vi.fn(), setInitialPassword: vi.fn(), requestEmailChange: vi.fn() }))
 
 const cleanups: (() => void)[] = []
+const clients = new WeakMap<HTMLElement, QueryClient>()
 const rerenders = new WeakMap<HTMLElement, () => void>()
 afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
@@ -37,6 +39,7 @@ function render(component = PasswordCard) {
     const root = createRoot(container)
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
     cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
+    clients.set(container, client)
     const rerender = () => root.render(createElement(QueryClientProvider, { client }, createElement(component)))
     rerenders.set(container, rerender)
     act(rerender)
@@ -66,9 +69,14 @@ function recover(container: HTMLElement) {
 describe('PasswordCard', () => {
     it('sets a first password without asking for an old one and refreshes the user', async () => {
         state.user.has_usable_password = false
-        const container = render()
+        const changed = vi.fn()
+        const container = render(() => createElement(PasswordCard, { onChanged: changed }))
         expect(container.querySelector('input[name="oldPassword"]')).toBeNull()
+        const client = clients.get(container)!
+        client.setQueryData(queryKeys.auth.mfa(), { session_verification: { password: false } })
         await submit(container)
+        expect(changed).toHaveBeenCalledOnce()
+        expect(client.getQueryState(queryKeys.auth.mfa())?.isInvalidated).toBe(true)
         expect(setInitialPassword).toHaveBeenCalledWith('Replacement-password42!')
         expect(changePassword).not.toHaveBeenCalled()
         expect(state.refreshUser).toHaveBeenCalledOnce()

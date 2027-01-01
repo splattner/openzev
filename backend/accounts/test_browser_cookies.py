@@ -122,15 +122,12 @@ class BrowserCookieTests(TestCase):
         self.admin.refresh_from_db()
         self.assertEqual(self.admin.session_version, 1)
 
-    def test_invalid_refresh_expires_only_the_main_pair(self):
+    def test_invalid_refresh_leaves_main_and_parked_pairs_untouched(self):
         self.login()
         self.client.cookies[REFRESH] = "expired"
         response = self.client.post(REFRESH_URL, secure=True)
         self.assertEqual(response.status_code, 401)
-        for key in (ACCESS, REFRESH):
-            self.assert_host_cookie(response.cookies[key])
-            self.assertEqual(response.cookies[key]["max-age"], 0)
-        for key in PARKED:
+        for key in (ACCESS, REFRESH, *PARKED):
             self.assertNotIn(key, response.cookies)
 
     def test_invalid_refresh_during_impersonation_expires_both_host_cookie_pairs(self):

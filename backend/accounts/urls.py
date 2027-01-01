@@ -38,10 +38,10 @@ from .views_security import (
     EmailChangeRequestView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
-    RevokeOwnSessionsView,
 )
 from .views_credentials import AdminCredentialsView, MyCredentialsView
 from .views_system import InstallationStatisticsPreviewView, SystemHealthView
+from .views_sessions import InspectSessionsView, RevokeOwnSessionsView, SessionActivityView
 
 urlpatterns = [
     path("csrf/", csrf_token, name="csrf-token"),
@@ -68,6 +68,9 @@ urlpatterns = [
     # a key must not be able to re-point or sign out its own owner's account.
     path("me/email-change/", EmailChangeRequestView.as_view(), name="email-change-request"),
     path("confirm-email-change/", EmailChangeConfirmView.as_view(), name="email-change-confirm"),
+    path("me/sessions/activity/", SessionActivityView.as_view(), name="session-activity"),
+    path("me/sessions/inspect/", InspectSessionsView.as_view(), name="sessions-inspect"),
+    path("me/sessions/<uuid:handle>/revoke/", RevokeOwnSessionsView.as_view(), name="session-revoke"),
     path("me/sessions/revoke/", RevokeOwnSessionsView.as_view(), name="sessions-revoke-own"),
     path("users/<int:pk>/revoke-sessions/", AdminRevokeSessionsView.as_view(), name="admin-sessions-revoke"),
     # Deliberately absent from ACCOUNTS_API_KEY_ALLOWLIST (default-deny): a key

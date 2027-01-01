@@ -1,6 +1,6 @@
 # ADR 0022: Sessions are revoked with a per-account version counter, not a token blacklist
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 0078](0078-browser-session-lifetime.md) for session state, single-device termination and logout
 - Date: 2026-09-20
 
 ## Context

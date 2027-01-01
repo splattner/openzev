@@ -35,7 +35,8 @@ export function SignInProfile({ onLoaded, onBackToLogin, failed = false, link = 
                     if (current()) user = profile
                 })
             } else {
-                user = await refreshUser({ newSession: true })
+                user = (await refreshUser('signed-in')) ?? undefined
+                if (!user) setChanged(true)
             }
         } catch {
             if (belongsToSignIn()) setError(true)

@@ -4,6 +4,13 @@ Deploy the openZEV frontend, backend, Celery worker and Beat scheduler on
 Kubernetes. See the [production install](#use-as-a-helm-repo) or the
 [one-time Beat upgrade step](#celery-beat).
 
+## Upgrading across `accounts.0040_browser_session`
+
+Follow the [session maintenance and rollback procedure](../../docs/browser-session-upgrade.md).
+Block ingress and drain old deployments before migrating. A rolling Helm update would
+leave old replicas accepting expired sessions. Before rolling back, invalidate all
+sessions and pending sign-ins with the new code while traffic is blocked.
+
 ## Included resources
 
 - Frontend `Deployment` + `Service`

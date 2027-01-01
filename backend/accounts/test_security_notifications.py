@@ -294,7 +294,8 @@ class AdminActionNotificationTests(TestCase):
 
     def test_signing_yourself_out_of_other_devices_sends_nothing(self):
         # You did it; you do not need an email about it.
-        self.assertEqual(self.client.post("/api/v1/auth/me/sessions/revoke/").status_code, 200)
+        proof = self.client.post("/api/v1/auth/me/sessions/inspect/", {"password": "pass1234"}).data["proof"]
+        self.assertEqual(self.client.post("/api/v1/auth/me/sessions/revoke/", {"proof": proof}).status_code, 200)
         self.assertEqual(mail.outbox, [])
 
 

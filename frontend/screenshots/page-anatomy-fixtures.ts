@@ -15,6 +15,7 @@ export type ApiState = {
   requireAccessCookie?: boolean
   role?: 'admin' | 'manager' | 'viewer' | 'participant' | 'former' | 'none'
   impersonating?: boolean
+  sessionSeconds?: number
   roleByZev?: Record<string, 'manager' | 'viewer' | 'participant' | 'former'>
   zevs?: Array<{ id: string; name: string; disabled_at?: string | null }>
   membershipIds?: string[]
@@ -89,6 +90,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     username: 'review', email: 'review@example.test', first_name: 'Review', last_name: 'User',
     must_change_password: false, preferred_zev: state.preferred ?? null, may_create_zev: false,
     ...(state.impersonating ? { impersonated_by: impersonator } : {}),
+    ...(state.sessionSeconds ? { session_context: 'local', session_remaining_seconds: state.sessionSeconds } : {}),
     memberships: state.role === 'none' ? [] : zevs()
       .filter(zev => !state.membershipIds || state.membershipIds.includes(zev.id))
       .map(zev => {
@@ -173,6 +175,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
       return failure(`Wrong report year: ${params.get('year')}`)
     }
     if (path.endsWith('/auth/me/mfa/')) return route.fulfill({ json: {
+      session_verification: { password: true, passkey: false },
       totp_enabled: false, passkeys: [], recovery_codes_remaining: 0, required: false, grace_until: null,
     } })
     if (path.endsWith('/auth/me/')) return route.fulfill({ json: user() })

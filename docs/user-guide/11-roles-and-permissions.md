@@ -145,6 +145,10 @@ the account and stays visible while scrolling. Select **Stop** to return to your
 admin account. If your admin session has expired, sign in again. This does not
 sign the other account out on other devices.
 
+The admin login continues to age while you act as another account. Save your work
+and stop before its remaining inactivity period ends, at most 30 minutes.
+**Logout** signs the other account out everywhere and ends this admin login.
+
 ![Impersonation while viewing participant documents](screenshots/08l-my-documents.png)
 
 While impersonating, you cannot create credentials, rotate tokens, change account security
@@ -291,7 +295,7 @@ Open **More** on an account row for:
 - **Sign out everywhere** — ends every session the account holds, on every
   browser and device, so it has to sign in again. Use it when you suspect
   someone else has access. It is recorded in the audit log and is not offered
-  on your own row (use **Sign out other devices** on your account page).
+  on your own row (use **Sign out other sessions** on your account page).
 - **Deactivate** — the account can no longer sign in, and every session it
   holds ends immediately. Its data and history are kept, and you can
   **Activate** it again later. Not offered on your own row: openZEV refuses to
@@ -356,6 +360,8 @@ login terms and your account details. Use unrelated words or generate a new
 password. You cannot keep a temporary password.
 
 ## Two-Factor Authentication
+
+If your session ends or changes in another tab during setup, sign in again.
 
 Every user can protect their account with a **passkey**, an **authenticator app**, or both. Set them
 up under **My Account → Security → Two-Factor Authentication**.
@@ -537,11 +543,23 @@ Other accounts without an independently established password also cannot change
 their email themselves. An administrator can change an account's address under
 **Platform → Accounts → Edit**.
 
-### Signing out other devices
+### Reviewing and ending sessions
 
-Under **My Account → Security → Sessions**, **Sign out other devices** ends every session except the
-one you are using. Do it if you lost a device or suspect someone else has access. There is no list
-of individual devices — the action always covers all of them.
+Open **My Account → Security → Sessions**. Enter your password and choose **Review sessions**
+or use a registered passkey. If you sign in through a provider and have neither, set one up
+under **Security**.
+
+Identify a session by its approximate browser name, start time and last activity.
+
+- **Sign out** ends that session in all its tabs. Check **This session** before confirming.
+- **Sign out other sessions** keeps only this login. Verify your identity again for each change.
+
+If sign-out fails, retry before leaving the device. If another tab switched accounts, reload
+to check which account is active.
+
+Sessions end after 30 minutes of inactivity or 12 hours in total. Background updates do not
+extend them. Save your work when the two-minute warning appears. After the upgrade, sign in
+again on each device. An external provider may still have its own session.
 
 After a recovery code is used to sign in, openZEV emails you the number of unused codes
 left. If you did not sign in, sign out other devices, change your password if you have

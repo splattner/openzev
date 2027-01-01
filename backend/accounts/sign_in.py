@@ -11,7 +11,7 @@ from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
 from . import magic_links, mfa, privileged_mfa
-from .cookies import set_auth_cookies
+from .cookies import ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, clear_auth_cookies, read_cookie, set_auth_cookies
 from .jwt_utils import make_jwt_for_user, record_login
 from .models import User
 
@@ -114,7 +114,7 @@ def complete_sign_in(
         # Other credentials (including verified email) remain recovery routes.
         deadline = user.temporary_password_expires_at if method is SignInMethod.PASSWORD else None
         tokens = make_jwt_for_user(
-            user, participant_link=participant_link, password_recovery=password_recovery,
+            user, request=request, participant_link=participant_link, password_recovery=password_recovery,
             setup_until=deadline.timestamp() if deadline else None,
             independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
             mfa_verified=verified, mfa_setup_until=setup_until,
@@ -126,6 +126,7 @@ def complete_sign_in(
             ),
         )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
+        response["X-OpenZEV-Session"] = str(request.browser_session.handle)
         record_login(user)
         record_audit_event(
             request=request,
@@ -144,4 +145,6 @@ def complete_sign_in(
         # a pending challenge or routine cookie refresh.
         rotate_token(request)
         set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
+        if read_cookie(request, ADMIN_REFRESH_COOKIE) or read_cookie(request, ADMIN_ACCESS_COOKIE):
+            clear_auth_cookies(response, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE)
     return response

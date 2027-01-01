@@ -15,11 +15,10 @@ from unittest.mock import patch
 from django.core import mail
 from django.http import HttpResponse
 from django.test import override_settings
-from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.api_keys import hash_secret
 from accounts.cookies import set_oauth_exchange_cookie
-from accounts.jwt_utils import SESSION_CLAIM
+from accounts.jwt_utils import make_jwt_for_user
 from accounts.models import User, UserRole, VatRate
 from config.client_ip import trusted_proxy_networks
 from zev.access import bump_generation, grant_manager
@@ -116,12 +115,12 @@ def authenticate(client, user) -> None:
     clients can authenticate without driving the full cookie-based login flow.
     """
     user.refresh_from_db(fields=["session_version"])
-    refresh = RefreshToken.for_user(user)
-    # As production issuance does (accounts.jwt_utils.add_custom_claims), so a
-    # test that signs the account out and authenticates again gets a token that
-    # is valid under the new session version.
-    refresh[SESSION_CLAIM] = user.session_version
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(user)['access']}")
+
+
+def impersonation_tokens(user, admin):
+    make_jwt_for_user(admin)
+    return make_jwt_for_user(user, parent=admin.browser_sessions.latest("started_at"))
 
 
 def bind_oauth_exchange(client, code: str) -> None:

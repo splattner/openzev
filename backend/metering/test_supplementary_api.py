@@ -585,11 +585,11 @@ class ImpersonationTests(SupplementaryApiTestCase):
     """A push token outlives the impersonation, so it cannot be minted there."""
 
     def _impersonating(self):
-        from accounts.jwt_utils import make_jwt_for_user
+        from testing.helpers import impersonation_tokens
 
         client = APIClient()
         client.credentials(
-            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonator=(self.admin.pk, self.admin.session_version))['access']}"
+            HTTP_AUTHORIZATION=f"Bearer {impersonation_tokens(self.holder_user, self.admin)['access']}"
         )
         return client
 

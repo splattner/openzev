@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -14,10 +14,12 @@ import {
 } from './api/auth'
 import type { User } from '../types/api'
 import { apiErrorPayload, sessionErrorCode } from './api/errors'
-import { api, captureSignIn, sessionEnded } from './api/client'
+import { api, sessionEnded as responseEnded } from './api/client'
 import { runSessionExchange } from './linkVisit'
 import { queryKeys } from './api/queryKeys'
 import { consumeOAuthDestination } from './signInDestination'
+import { captureSignIn, bindPageSession, currentPageSession, endLocalSession } from './api/client'
+import { observeSession } from './sessionActivity'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -34,6 +36,10 @@ interface AuthContextValue {
     /** Remains valid for the session that supplied this user, including after navigation. */
     isCurrentSession: () => boolean
     isAuthenticated: boolean
+    sessionEnded: boolean
+    sessionExpiring: boolean
+    sessionChanged: boolean
+    logoutFailed: boolean
     isLoading: boolean
     isImpersonating: boolean
     impersonator: User | null
@@ -44,12 +50,12 @@ interface AuthContextValue {
     loginWithPasskey: (email?: string) => Promise<User>
     /** Adopt the session returned by a public link, including its MFA step. */
     completeLinkSignIn: () => Promise<User | undefined>
-    refreshUser: (options?: { newSession?: boolean; isCurrent?: () => boolean }) => Promise<User>
+    refreshUser: (transition?: 'signed-in' | { isCurrent: () => boolean }) => Promise<User | null>
     saveProfileName: (name: Partial<Pick<User, 'first_name' | 'last_name'>>) => Promise<boolean>
     /** Persist the account's default community and refresh the cached user. */
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
-    stopImpersonation: () => Promise<void>
+    stopImpersonation: () => Promise<boolean>
     logoutStatus: 'failed' | 'pending' | 'checking' | 'confirmed' | null
     checkLogout: () => Promise<boolean>
     logout: () => void
@@ -62,9 +68,16 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     const [user, setUser] = useState<User | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const [logoutStatus, setLogoutStatus] = useState<AuthContextValue['logoutStatus']>(null)
+    const [sessionExpiring, setSessionExpiring] = useState(false)
+    const [sessionEnded, setSessionEnded] = useState(false)
+    const [sessionChanged, setSessionChanged] = useState(false)
+    const [logoutFailed, setLogoutFailed] = useState(false)
     const queryClient = useQueryClient()
     const sessionVersion = useRef(0)
     const lastNameSave = useRef<Pick<User, 'id' | 'first_name' | 'last_name'> | null>(null)
+    const switching = useRef<Promise<string | undefined> | null>(null)
+    const awaitingLogoutTarget = useRef(false)
+    const retryContext = useRef<string | undefined>(undefined)
     const [userSessionVersion, setUserSessionVersion] = useState(0)
 
     // Serializes preference saves per user: each PATCH waits for the previous
@@ -107,6 +120,11 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         const saved = lastNameSave.current
         const me = saved && saved !== snapshot && saved.id === response.id ? { ...response, ...saved } : response
         if (version === sessionVersion.current && (!isCurrent || isCurrent())) {
+            bindPageSession(me.session_context)
+            setSessionEnded(false)
+            setSessionChanged(false)
+            setLogoutFailed(false)
+            retryContext.current = undefined
             setUser(me)
             setLogoutStatus(null)
             setUserSessionVersion(version)
@@ -139,7 +157,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         if (!user || user.privileged_mfa === 'sign_in') return
         const version = userSessionVersion
         const id = api.interceptors.response.use(response => {
-            if (sessionVersion.current === version && sessionEnded(response)) {
+            if (sessionVersion.current === version && responseEnded(response)) {
                 invalidateSessionRequests()
                 setUser(null)
                 void resetQueryCache()
@@ -161,11 +179,43 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         return () => api.interceptors.response.eject(id)
     }, [user, userSessionVersion, resetQueryCache])
 
+    useEffect(() => {
+        function ended(event: Event) {
+            // The browser may already have the new cookies while the switch
+            // transport is releasing its lock. Ignore the outgoing page here.
+            if (awaitingLogoutTarget.current) return
+            invalidateSessionRequests()
+            retryContext.current = undefined
+            setLogoutFailed(false)
+            setLogoutStatus(null)
+            setSessionChanged(event instanceof CustomEvent && event.detail === 'changed')
+            setSessionEnded(true)
+            setIsLoading(false)
+            setUser(null)
+            void resetQueryCache()
+        }
+        window.addEventListener('openzev:session-ended', ended)
+        return () => window.removeEventListener('openzev:session-ended', ended)
+    }, [resetQueryCache])
+
+    // Setup can only use the deadline from /me. A policy change while the
+    // page is open must stop activity without restarting the countdown.
+    const canUseActivity = useEffectEvent(() => !user?.must_change_password && !user?.privileged_mfa)
+    useEffect(() => {
+        if (user?.session_context && user.session_remaining_seconds !== undefined) {
+            return observeSession(user.session_remaining_seconds, setSessionExpiring, () => canUseActivity())
+        }
+    }, [user?.session_context, user?.session_remaining_seconds])
+
     const value = useMemo<AuthContextValue>(
         () => ({
             user,
             isCurrentSession: () => user !== null && userSessionVersion === sessionVersion.current,
             isAuthenticated: Boolean(user),
+            sessionEnded,
+            sessionExpiring,
+            sessionChanged,
+            logoutFailed,
             isLoading,
             isImpersonating: Boolean(user?.impersonated_by),
             impersonator: user?.impersonated_by ?? null,
@@ -204,17 +254,31 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 setUser(null)
                 try {
                     await resetQueryCache()
-                    if (version === sessionVersion.current) return await loadSignedInUser()
+                    if (version !== sessionVersion.current) return
+                    const me = await loadSignedInUser()
+                    if (version === sessionVersion.current) return me
                 } finally {
                     if (version === sessionVersion.current) setIsLoading(false)
                 }
             },
-            async refreshUser(options) {
-                if (options?.newSession) {
-                    await beginSignIn()
-                    return loadSignedInUser()
+            async refreshUser(transition) {
+                if (transition === 'signed-in') {
+                    // Link, provider and invitation endpoints have installed new
+                    // cookies. Retire outstanding boot and profile requests first.
+                    invalidateSessionRequests()
+                    setUser(null)
+                    setIsLoading(false)
+                    const version = sessionVersion.current
+                    await resetQueryCache()
+                    if (version !== sessionVersion.current) return null
+                } else if (!user || userSessionVersion !== sessionVersion.current) {
+                    // Mutation callbacks can run after logout or a login switch.
+                    return null
                 }
-                return loadCurrentUser(undefined, options?.isCurrent)
+                const version = sessionVersion.current
+                const isCurrent = transition === 'signed-in' ? undefined : transition?.isCurrent
+                const me = transition === 'signed-in' ? await loadSignedInUser() : await loadCurrentUser(undefined, isCurrent)
+                return version === sessionVersion.current ? me : null
             },
             async saveProfileName(name) {
                 if (!user || userSessionVersion !== sessionVersion.current) return false
@@ -267,52 +331,66 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 invalidateSessionRequests()
                 const version = sessionVersion.current
                 await resetQueryCache()
+                if (version !== sessionVersion.current) return
+                const request = impersonateParticipantRequest(participantUserId)
+                switching.current = request
                 try {
-                    await impersonateParticipantRequest(participantUserId)
-                } finally {
-                    // Even a refused switch retired the admin's previous session guard.
-                    if (version === sessionVersion.current) {
-                        await loadCurrentUser().catch(error => {
-                            if (version === sessionVersion.current) setUser(null)
-                            throw error
-                        })
+                    try {
+                        await request
+                    } finally {
+                        // A refusal also retired the admin's previous guard.
+                        if (version === sessionVersion.current) {
+                            setIsLoading(true)
+                            setUser(null)
+                            await loadCurrentUser()
+                        }
                     }
+                } finally {
+                    if (switching.current === request) switching.current = null
+                    if (version === sessionVersion.current) setIsLoading(false)
                 }
             },
             async stopImpersonation() {
                 invalidateSessionRequests()
                 const version = sessionVersion.current
                 await resetQueryCache()
+                if (version !== sessionVersion.current) return false
+                const request = stopImpersonationRequest()
+                switching.current = request
                 try {
-                    await stopImpersonationRequest()
-                } catch (error) {
-                    if (sessionVersion.current === version) {
+                    try {
+                        await request
+                    } catch (error) {
+                        if (version !== sessionVersion.current) return false
                         if (apiErrorPayload(error)?.code === 'impersonation_session_expired') {
-                            invalidateSessionRequests()
+                            bindPageSession()
                             setUser(null)
                             await resetQueryCache()
-                        } else {
+                        } else if (currentPageSession() === user?.session_context) {
                             // A lost response may still have changed the session cookies.
                             await loadCurrentUser().catch(() => {
                                 if (sessionVersion.current === version) setUser(null)
                             })
+                        } else {
+                            setUser(null)
                         }
+                        throw error
                     }
-                    throw error
-                }
-                if (sessionVersion.current !== version) return
-                setIsLoading(true)
-                setUser(null)
-                try {
+                    if (version !== sessionVersion.current) return false
+                    setIsLoading(true)
+                    setUser(null)
                     await loadCurrentUser()
+                    return version === sessionVersion.current
                 } finally {
-                    setIsLoading(false)
+                    if (switching.current === request) switching.current = null
+                    if (version === sessionVersion.current) setIsLoading(false)
                 }
             },
             logoutStatus,
             async checkLogout() {
                 const version = sessionVersion.current
                 setLogoutStatus('checking')
+                bindPageSession()
                 try {
                     await loadCurrentUser()
                     return version === sessionVersion.current
@@ -320,26 +398,64 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                     if (version === sessionVersion.current) {
                         const signedOut = isAxiosError(error) && error.config?.url === '/auth/token/refresh/'
                             && error.response?.status === 401
+                        if (signedOut) {
+                            setLogoutFailed(false)
+                            retryContext.current = undefined
+                        }
                         setLogoutStatus(signedOut ? 'confirmed' : 'failed')
                     }
                     return false
                 }
             },
             logout() {
+                if (!user && (!logoutFailed || !retryContext.current)) return
+                const transition = switching.current
+                awaitingLogoutTarget.current = Boolean(transition)
+                let target = user?.session_context ?? retryContext.current
                 invalidateSessionRequests()
-                setIsLoading(false)
                 // An abandoned OAuth flow can leave an email link in this tab.
                 consumeOAuthDestination()
+                // Keep the protected route on the loading screen. Login-page
+                // queries must not start under the previous cookie binding.
+                setIsLoading(true)
                 setUser(null)
                 void resetQueryCache()
+                const version = sessionVersion.current
+                setLogoutFailed(false)
                 setLogoutStatus('pending')
-                void logoutRequest().then(
-                    () => setLogoutStatus(null),
-                    () => setLogoutStatus('failed'),
-                )
+                // A successful in-flight switch has replaced the cookies in this
+                // same tab. Finish it before choosing the logout handle.
+                async function finishLogout() {
+                    if (transition) {
+                        await transition.then(result => {
+                            target = result ?? target
+                        }, () => undefined)
+                        awaitingLogoutTarget.current = false
+                    }
+                    if (version !== sessionVersion.current) return
+                    try {
+                        await logoutRequest(target)
+                        if (version === sessionVersion.current) {
+                            retryContext.current = undefined
+                            setLogoutStatus(null)
+                        }
+                    } catch (error) {
+                        if (version !== sessionVersion.current) return
+                        if (apiErrorPayload(error)?.code === 'session_changed') {
+                            endLocalSession('changed')
+                            return
+                        }
+                        retryContext.current = target
+                        setLogoutFailed(true)
+                        setLogoutStatus('failed')
+                    } finally {
+                        if (version === sessionVersion.current) setIsLoading(false)
+                    }
+                }
+                void finishLogout()
             },
         }),
-        [beginSignIn, isLoading, logoutStatus, queryClient, resetQueryCache, user, userSessionVersion],
+        [beginSignIn, queryClient, isLoading, logoutStatus, logoutFailed, resetQueryCache, sessionChanged, sessionEnded, sessionExpiring, user, userSessionVersion],
     )
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

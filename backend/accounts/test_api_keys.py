@@ -860,12 +860,12 @@ class ApiKeyImpersonationTests(TestCase):
     """A key is a standing credential: an impersonation session must not mint one."""
 
     def test_an_impersonation_session_cannot_create_a_key(self):
-        from .jwt_utils import make_jwt_for_user
+        from testing.helpers import impersonation_tokens
 
         admin = make_user("ak_imp_admin", UserRole.ADMIN)
         target = make_user("ak_imp_target")
         client = APIClient()
-        token = make_jwt_for_user(target, impersonator=(admin.pk, admin.session_version))["access"]
+        token = impersonation_tokens(target, admin)["access"]
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
         response = client.post("/api/v1/auth/me/api-keys/", {"name": "planted"}, format="json")

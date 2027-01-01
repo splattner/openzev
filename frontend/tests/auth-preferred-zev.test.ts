@@ -11,6 +11,7 @@ import { queryKeys } from '../src/lib/api/queryKeys'
 import type { LoginResult } from '../src/lib/api/auth'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
 import { getPasskey, PasskeyCancelledError } from '../src/lib/webauthn'
+import { bindPageSession, endLocalSession } from '../src/lib/api/client'
 import type { User } from '../src/types/api'
 import { Layout } from '../src/components/Layout'
 import { ProtectedRoute } from '../src/components/ProtectedRoute'
@@ -425,6 +426,120 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         })
         expect(latest.current?.user?.id).toBe(1)
         expect(latest.current?.isCurrentSession()).toBe(true)
+    })
+
+    it('retires pending boot work and the previous cache on a provider sign-in', async () => {
+        let finishBoot!: (user: User) => void
+        apiAuth.fetchMe.mockReturnValueOnce(new Promise<User>(resolve => { finishBoot = resolve }))
+        const latest = renderProvider()
+        await flush()
+        queryClient.setQueryData(['private'], 'previous account')
+        apiAuth.fetchMe.mockResolvedValue(adminUser)
+        await act(async () => { await latest.current!.refreshUser('signed-in') })
+        expect(queryClient.getQueryData(['private'])).toBeUndefined()
+        await act(async () => { finishBoot(baseUser(null)) })
+        expect(latest.current!.user?.id).toBe(adminUser.id)
+        expect(latest.current!.isCurrentSession()).toBe(true)
+    })
+
+    it('warns when logout cannot be confirmed, with a retry that clears the warning', async () => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), session_context: 'original' })
+        apiAuth.logout.mockRejectedValueOnce(new Error('offline'))
+        const latest = renderProvider()
+        await flush()
+        const refreshAfterMutation = latest.current!.refreshUser
+        act(() => latest.current!.logout())
+        await flush()
+        await act(async () => { await refreshAfterMutation() })
+        expect(apiAuth.fetchMe).toHaveBeenCalledOnce()
+        expect(latest.current!.logoutFailed).toBe(true)
+        expect(latest.current!.user).toBeNull()
+        act(() => latest.current!.logout())
+        await flush()
+        expect(latest.current!.logoutFailed).toBe(false)
+        expect(apiAuth.logout.mock.calls).toEqual([['original'], ['original']])
+    })
+
+    it.each([true, false])('retires logout retry on a session switch, failed request first %s', async failureFirst => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), session_context: 'old' })
+        const request = Promise.withResolvers<void>()
+        apiAuth.logout.mockReturnValueOnce(request.promise)
+        const latest = renderProvider()
+        await flush()
+        act(() => latest.current!.logout())
+        if (failureFirst) await act(async () => request.reject(new Error('offline')))
+        const previousAction = latest.current!.logout
+        act(() => endLocalSession('changed'))
+        if (!failureFirst) await act(async () => request.reject(new Error('offline')))
+        bindPageSession('different')
+        act(() => previousAction())
+        expect(latest.current!.logoutFailed).toBe(false)
+        expect(latest.current!.sessionChanged).toBe(true)
+        expect(apiAuth.logout.mock.calls).toEqual([['old']])
+    })
+
+    it('finishes a pending stop before logout without restoring the admin page', async () => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), session_context: 'child', impersonated_by: adminUser })
+        const stop = Promise.withResolvers<string>()
+        apiAuth.stopImpersonation.mockReturnValueOnce(stop.promise)
+        const latest = renderProvider()
+        await flush()
+        const pending = latest.current!.stopImpersonation()
+        await flush()
+        const signOut = Promise.withResolvers<void>()
+        apiAuth.logout.mockReturnValueOnce(signOut.promise)
+        act(() => latest.current!.logout())
+        expect(latest.current!.user).toBeNull()
+        expect(latest.current!.isLoading).toBe(true)
+        expect(apiAuth.logout).not.toHaveBeenCalled()
+        // Cookies were installed before the IndexedDB lease was released.
+        // A late child response must not cancel the pending parent logout.
+        act(() => endLocalSession('changed'))
+        await act(async () => {
+            stop.resolve('parent')
+            expect(await pending).toBe(false)
+        })
+        expect(apiAuth.logout.mock.calls).toEqual([['parent']])
+        expect(latest.current!.isLoading).toBe(true)
+        await act(async () => signOut.resolve())
+        expect(latest.current!.isLoading).toBe(false)
+        expect(apiAuth.fetchMe).toHaveBeenCalledOnce()
+        expect(latest.current!.user).toBeNull()
+    })
+
+    it('pins logout to the new child while the impersonated identity is loading', async () => {
+        const identity = Promise.withResolvers<User>()
+        apiAuth.fetchMe.mockResolvedValueOnce({ ...adminUser, session_context: 'parent' })
+            .mockReturnValueOnce(identity.promise)
+        apiAuth.impersonateParticipant.mockResolvedValueOnce('child')
+        const latest = renderProvider()
+        await flush()
+        const logout = latest.current!.logout
+        const pending = latest.current!.startImpersonation(42)
+        await flush()
+        expect(latest.current!.user).toBeNull()
+        expect(latest.current!.isLoading).toBe(true)
+        act(logout)
+        await flush()
+        expect(apiAuth.logout.mock.calls).toEqual([['child']])
+        await act(async () => {
+            identity.resolve({ ...baseUser(null), session_context: 'child' })
+            await pending
+        })
+        expect(latest.current!.user).toBeNull()
+        expect(latest.current!.isLoading).toBe(false)
+    })
+
+    it('retires retry when logout itself reports an already detached session', async () => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), session_context: 'old' })
+        apiAuth.logout.mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 'session_changed' } } })
+        const latest = renderProvider()
+        await flush()
+        bindPageSession()
+        act(() => latest.current!.logout())
+        await flush()
+        expect(latest.current!.sessionChanged).toBe(true)
+        expect(latest.current!.logoutFailed).toBe(false)
     })
 
     it('drops cached data on logout', async () => {

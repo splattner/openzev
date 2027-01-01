@@ -5,9 +5,19 @@ export type ElcomAdvisory = OpenApi.ElcomAdvisory
 /** Platform role: an administrator, or not. Access to a community comes from `memberships` (#761). */
 export type UserRole = 'admin' | 'user'
 
-export interface ImpersonationResult {
-    impersonated_user: User
-    impersonator: User
+export interface BrowserSession {
+    id: string
+    device: string
+    current: boolean
+    impersonation: boolean
+    started_at: string
+    last_active_at: string
+    expires_at: string
+}
+
+export interface SessionInspection {
+    proof: string
+    sessions: BrowserSession[]
 }
 
 export interface User {
@@ -24,6 +34,8 @@ export interface User {
     preferred_zev: string | null
     /** From /auth/me: whether this account has a usable password. */
     has_usable_password?: boolean
+    session_context?: string
+    session_remaining_seconds?: number
     can_change_email?: boolean
     password_recovery_expires_at?: string | null
     impersonated_by?: User
@@ -461,6 +473,7 @@ export interface Passkey {
 }
 
 export interface MfaStatus {
+    session_verification: { password: boolean; passkey: boolean }
     totp: TotpDevice | null
     passkeys: Passkey[]
     recovery_codes_remaining: number

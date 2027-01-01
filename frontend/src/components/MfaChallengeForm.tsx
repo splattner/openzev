@@ -48,8 +48,10 @@ export function MfaChallengeForm({ challenge, prompt, className, children, desti
                 }
                 if (onVerified) await onVerified(current)
                 else {
-                    await completeLinkSignIn()
-                    if (current()) navigate(destination?.() ?? '/', { replace: true })
+                    const user = await completeLinkSignIn()
+                    if (!current()) return
+                    if (!user) setError(t('account.sessions.ended'))
+                    else navigate(destination?.() ?? '/', { replace: true })
                 }
             })
         } catch {

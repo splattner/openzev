@@ -136,6 +136,7 @@ describe('webauthn browser bridge', () => {
 describe('enrolment gate', () => {
     const NOW = new Date('2026-06-15T12:00:00Z').getTime()
     const base: MfaStatus = {
+        session_verification: { password: true, passkey: false },
         totp: null,
         passkeys: [],
         recovery_codes_remaining: 0,

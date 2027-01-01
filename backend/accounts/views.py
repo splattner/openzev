@@ -19,7 +19,6 @@ from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from django.utils import timezone
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
-from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
@@ -52,11 +51,10 @@ from .authentication import enforce_csrf, lock_credential_issuer
 from .initial_password import validate_replacement
 from .jwt_utils import has_initial_setup, impersonator_of, is_participant_link_session, password_recovery_deadline
 from .session_revocation import (
-    is_session_current,
+    RefreshConflict, SessionChanged, live_session, locked_users, matches_page, rotate_refresh,
     keep_current_session,
     lock_current_session,
     revoke_sessions,
-    validate_refresh_token,
 )
 from .cookies import (
     ACCESS_COOKIE,
@@ -261,18 +259,23 @@ class CookieTokenRefreshView(APIView):
         if not refresh_token:
             return _reject_refresh(request, None, parked)
 
-        serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
-        try:
-            validate_refresh_token(refresh_token)
-            serializer.is_valid(raise_exception=True)
-        except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
-            return _reject_refresh(request, refresh_token, parked)
+        with transaction.atomic():
+            try:
+                tokens = rotate_refresh(refresh_token, request=request)
+            except RefreshConflict:
+                return Response({"detail": "Session already refreshed.", "code": "refresh_conflict"}, status=409)
+            except SessionChanged:
+                return Response({"detail": "Session changed.", "code": "session_changed"}, status=401)
+            except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
+                if parked:
+                    return _reject_refresh(request, refresh_token, parked)
+                # A delayed failure must not erase a newer sign-in in another
+                # tab. Leave invalid cookies inert until expiry or sign-in.
+                return Response({"detail": "Token is invalid or expired.", "code": "session_ended"}, status=401)
+            response = Response({"detail": "Token refreshed."})
+            set_auth_cookies(request, response, **tokens)
+            return response
 
-        new_access = serializer.validated_data["access"]
-        new_refresh = serializer.validated_data.get("refresh", refresh_token)
-        response = Response({"detail": "Token refreshed."})
-        set_auth_cookies(request, response, access=new_access, refresh=new_refresh)
-        return response
 
 
 def _reject_refresh(request, raw, parked):
@@ -302,16 +305,21 @@ def _reject_refresh(request, raw, parked):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @authentication_classes([])
+@transaction.atomic
 def logout_view(request):
     """Clear auth cookies and sign the account out everywhere.
 
     Unauthenticated so expired access still clears cookies; the user is
     resolved from the refresh cookie first, then access. During impersonation
     the main cookies hold the impersonated user's tokens, so they are
-    revoked — never the admin in the backup cookies.
+    revoked account-wide. Also retire the exact parked login linked by the server,
+    without trusting backup cookies or ending unrelated admin sessions.
     """
     enforce_csrf(request)
-    user = _user_for_logout(request)
+    try:
+        user = _resolve_logout(request)
+    except SessionChanged:
+        return Response({"detail": "Session changed.", "code": "session_changed"}, status=401)
     if user is not None:
         revoke_sessions(user)
         record_audit_event(
@@ -333,8 +341,8 @@ def logout_view(request):
     return response
 
 
-def _user_for_logout(request):
-    """The user behind a currently valid cookie token, if any.
+def _resolve_logout(request):
+    """Resolve the main account and retire its exact parked login, if present.
 
     Refresh first, then access. Stale tokens resolve to ``None``: logout
     still clears cookies, it just revokes nothing.
@@ -350,8 +358,14 @@ def _user_for_logout(request):
             user_id = token[jwt_settings.USER_ID_CLAIM]
         except (TokenError, KeyError):
             continue
-        user = User.objects.filter(pk=user_id, is_active=True).first()
-        if user is not None and is_session_current(token, user):
+        user = locked_users(token).get(str(user_id))
+        session = live_session(token, user, lock=True)
+        if session:
+            if not matches_page(request, session):
+                raise SessionChanged()
+            if session.parent_id:
+                request.impersonator_id = session.parent.user_id
+                session.parent.delete()
             return user
     return None
 
@@ -468,6 +482,8 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
         self.check_permissions(self.request)
         was_active = serializer.instance.is_active
         was_pending = serializer.instance.must_change_password
+        was_admin = serializer.instance.is_admin
+        was_protected = serializer.instance.independent_login_required
         reactivating = not was_active and serializer.validated_data.get("is_active")
         if reactivating or any(
             field in serializer.validated_data and serializer.validated_data[field] != getattr(serializer.instance, field)
@@ -477,8 +493,11 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
         super().perform_update(serializer)
         # Deactivation also ends the sessions: otherwise reactivating the account
         # later would bring back whatever tokens were still unexpired.
-        if (was_active and not serializer.instance.is_active) or (
-            not was_pending and serializer.instance.must_change_password
+        # First promotion already revokes sessions in protect_account_login.
+        newly_protected = not was_protected and serializer.instance.independent_login_required
+        if not newly_protected and (
+            (was_active and not serializer.instance.is_active) or was_admin != serializer.instance.is_admin
+            or (not was_pending and serializer.instance.must_change_password)
         ):
             revoke_sessions(serializer.instance)
         # An explicit cancellation also invalidates a still-inactive signup.
@@ -619,6 +638,16 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
         )
 
 
+def _session_fields(token):
+    session = getattr(token, "browser_session", None)
+    if session is None:
+        return {}
+    return {
+        "session_context": str(session.handle),
+        "session_remaining_seconds": max(0, int((session.deadline - timezone.now()).total_seconds())),
+    }
+
+
 def _serialize_me(user, token=None):
     """Serialize the current user with what the shell needs: every community
     it relates to (``memberships``) and whether it may set up a ZEV."""
@@ -626,6 +655,7 @@ def _serialize_me(user, token=None):
     # Whether this account can re-authenticate with a password, which is what
     # the email-change form needs. Passwordless accounts cannot.
     data["has_usable_password"] = user.has_usable_password()
+    data.update(_session_fields(token))
     if user.must_change_password:
         # Keep the wire shape, but withhold community data and capabilities.
         data.update(
@@ -664,7 +694,7 @@ def me(request):
             return Response({
                 **UserSerializer(request.user).data, "preferred_zev": None,
                 "memberships": [], "has_usable_password": request.user.has_usable_password(),
-                "privileged_mfa": step,
+                "privileged_mfa": step, **_session_fields(request.auth),
             })
         data = _serialize_me(request.user, request.auth)
         token = request.auth
@@ -1112,7 +1142,8 @@ class MfaStatusView(APIView):
     def get(self, request, *args, **kwargs):
         user = request.user
         device = getattr(user, "totp_device", None)
-        passkeys = user.webauthn_credentials.all()
+        passkeys = list(user.webauthn_credentials.all())
+        participant = is_participant_link_session(request.auth)
         protected = mfa.has_any_factor(user)
         # Read the count and legacy flag from the same snapshot.
         slots = (
@@ -1127,6 +1158,10 @@ class MfaStatusView(APIView):
             "passkeys": WebAuthnCredentialSerializer(passkeys, many=True).data,
             "recovery_codes_remaining": len(slots),
             "has_legacy_recovery_codes": 0 in slots,
+            "session_verification": {
+                "password": user.has_usable_password() and (participant or not user.password_from_participant_link),
+                "passkey": any(participant or not key.from_participant_link for key in passkeys),
+            },
             # Whether the policy applies to this account; the enrolment gate
             # acts on it.
             "required": compliance is not None,

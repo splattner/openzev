@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.jwt_utils import make_jwt_for_user
+from testing.helpers import impersonation_tokens
 from accounts.models import FeatureFlag, VatRate
 from allocation.validity import period_start_dt
 from analytics.testing import Community
@@ -186,8 +186,7 @@ def test_no_other_credential_can_read_or_issue(community, feed, issued):
 
 
 def test_impersonation_cannot_issue(community):
-    admin = factories.AdminFactory()
-    jwt = make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))
+    jwt = impersonation_tokens(community.manager, factories.AdminFactory())
     response = bearer(jwt["access"]).post(TOKENS, {"name": "x", "zev": str(community.zev.pk)}, format="json")
     assert response.status_code == 403 and not PriceFeedToken.objects.exists()
 

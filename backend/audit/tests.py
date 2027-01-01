@@ -1255,11 +1255,11 @@ class ImpersonationAttributionTests(TestCase):
         return AccessToken(make_jwt_for_user(user, **kwargs)["access"])
 
     def test_an_event_written_while_impersonating_names_the_admin(self):
-        admin = make_user("attr_admin")
+        admin = make_user("attr_admin", UserRole.ADMIN)
+        make_jwt_for_user(admin)
         target = make_user("attr_target")
 
-        token = self._token(target, impersonator=(admin.pk, admin.session_version))
-        event = self._record(self._Request(token, user=target))
+        event = self._record(self._Request(self._token(target, parent=admin.browser_sessions.get()), user=target))
 
         self.assertEqual(event.metadata_json["impersonated_by"], admin.pk)
         # The actor is still the impersonated account; the marker is the only

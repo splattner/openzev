@@ -10,9 +10,10 @@ import { waitForCondition } from './helpers/waitForCondition'
 
 const consume = vi.hoisted(() => vi.fn())
 const challenge = vi.hoisted(() => vi.fn())
+const completeLinkSignIn = vi.hoisted(() => vi.fn().mockResolvedValue({ session_context: 'invited' }))
 vi.mock('../src/lib/api/auth', () => ({ submitMfaChallenge: challenge }))
 vi.mock('../src/lib/api/public', async importOriginal => ({ ...await importOriginal(), consumeOnboardingLink: consume }))
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ completeLinkSignIn: vi.fn() }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ completeLinkSignIn }) }))
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'fr-CH' } }),
 }))
@@ -89,6 +90,22 @@ describe('public privacy notice', () => {
             expect(container.textContent).toContain('pages.onboarding.errorTitle')
             expect(container.querySelector('a[href="/login"]')?.textContent).toBe('auth.oauth.backToLogin')
         }
+    })
+
+    it.each([false, true])('does not enter another account if the invitation loses its login (MFA %s)', async mfaRequired => {
+        publish()
+        consume.mockResolvedValueOnce({ mfaRequired, mfaToken: 'token', methods: ['totp'], zev_name: 'Community' })
+        completeLinkSignIn.mockResolvedValueOnce(undefined)
+        const { container, router } = await invitation()
+        if (mfaRequired) {
+            await waitForCondition(() => !!container.querySelector('input'), 'challenge')
+            act(() => setInputValue(container.querySelector('input')!, '123456'))
+            await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+        }
+        await waitForCondition(() => !!container.textContent?.includes('account.sessions.ended'), 'lost login')
+        expect(completeLinkSignIn).toHaveBeenCalledOnce()
+        expect(container.querySelector('a[href="/"]')).toBeNull()
+        expect(router.state.location.pathname).toBe('/join/abc')
     })
 
     it.each([false, true])('allows sign-in and removes the secret from history if the notice fails (MFA %s)', async mfaRequired => {

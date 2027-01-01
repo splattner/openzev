@@ -16,10 +16,12 @@ for (const expiry of ['before load', 'during entry']) {
                 id: 1, email: 'new@example.test', role: 'user', username: 'new', first_name: '', last_name: '',
                 must_change_password: true, has_usable_password: false, memberships: [],
                 privileged_mfa: expired ? 'sign_in' : 'password',
+                session_context: 'setup', session_remaining_seconds: 90,
             } })
         })
         await page.goto('/')
         if (expiry === 'during entry') {
+            await expect(page.getByText(/Your session ends soon/)).toBeVisible()
             await page.locator('input[name="newPassword"]').fill('Example-Only-2026')
             await page.locator('input[name="confirmPassword"]').fill('Example-Only-2026')
             await page.locator('form button[type="submit"]').click()
@@ -55,6 +57,7 @@ for (const width of [1360, 400]) {
             if (path === '/api/v1/auth/me/') return route.fulfill({ json: {
                 id: 1, email: 'admin@example.test', role: 'admin', username: 'admin', first_name: 'Test',
                 last_name: 'Admin', must_change_password: false, preferred_zev: null, memberships: [], privileged_mfa: 'enrol',
+                session_context: 'setup', session_remaining_seconds: 90,
             } })
             const proof = route.request().headers()['x-reauth-token']
             if (path === '/api/v1/auth/me/mfa/totp/') {
@@ -87,6 +90,7 @@ for (const width of [1360, 400]) {
         })
         await page.goto('/account?tab=security')
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up two-factor authentication')
+        await expect(page.getByText(/Your session ends soon/)).toBeVisible()
         await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Sign out on all devices' })).toBeVisible()
         await page.getByRole('button', { name: 'Set up two-factor authentication' }).click()

@@ -1,16 +1,19 @@
 import i18next from 'i18next'
 import MockAdapter from 'axios-mock-adapter'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { api } from '../src/lib/api/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api, bindPageSession } from '../src/lib/api/client'
+import { logout, oauthTokenExchange, verifyEmail } from '../src/lib/api/auth'
 
 describe('api refresh interceptor', () => {
   let apiMock: MockAdapter
 
   beforeEach(() => {
     apiMock = new MockAdapter(api)
+    apiMock.onGet('/auth/csrf/').reply(200, { csrfToken: 'masked' })
   })
 
   afterEach(() => {
+    bindPageSession()
     apiMock.restore()
   })
 
@@ -57,6 +60,79 @@ describe('api refresh interceptor', () => {
     await expect(api.post('/auth/token/refresh/', null)).rejects.toBeDefined()
     // No recursive refresh call should be made — only the initial request.
     expect(apiMock.history.post).toHaveLength(1)
+  })
+
+  it('checks the winning cookies before replaying after a tab conflict', async () => {
+    bindPageSession('same-login')
+    apiMock.onGet('/protected').replyOnce(401).onGet('/protected').reply(200)
+    apiMock.onPost('/auth/token/refresh/').reply(409, { code: 'refresh_conflict' })
+    apiMock.onGet('/auth/me/sessions/activity/').reply(200)
+    await api.get('/protected')
+    expect(apiMock.history.get.map(config => config.url)).toEqual(['/protected', '/auth/me/sessions/activity/', '/protected'])
+    expect(apiMock.history.post[0].headers?.['X-OpenZEV-Session']).toBe('same-login')
+  })
+
+  it('ends the outgoing page if a refresh collision resolves to another login', async () => {
+    bindPageSession('outgoing')
+    const ended = vi.fn()
+    window.addEventListener('openzev:session-ended', ended, { once: true })
+    apiMock.onPost('/protected').reply(401)
+    apiMock.onPost('/auth/token/refresh/').reply(409, { code: 'refresh_conflict' })
+    apiMock.onGet('/auth/me/sessions/activity/').reply(401, { code: 'session_changed' })
+    await expect(api.post('/protected')).rejects.toBeDefined()
+    expect(ended).toHaveBeenCalledWith(expect.objectContaining({ detail: 'changed' }))
+    expect(apiMock.history.get).toHaveLength(1)
+    expect(apiMock.history.post).toHaveLength(2)
+  })
+
+  it('drops a stale page locally without logging out the new account or replaying its write', async () => {
+    bindPageSession('previous')
+    let ended = false
+    window.addEventListener('openzev:session-ended', () => { ended = true }, { once: true })
+    apiMock.onPost('/protected').reply(401, { code: 'session_changed' })
+    await expect(api.post('/protected')).rejects.toBeDefined()
+    expect(ended).toBe(true)
+    expect(apiMock.history.post).toHaveLength(1)
+  })
+
+  it('pins the identity read after completing verification to the response handle', async () => {
+    bindPageSession('older')
+    apiMock.onPost('/auth/verify-email/').reply(200, {}, { 'x-openzev-session': 'verified' })
+    apiMock.onGet('/auth/me/').reply(200)
+    await verifyEmail('signed')
+    await api.get('/auth/me/')
+    expect(apiMock.history.get.at(-1)?.headers?.['X-OpenZEV-Session']).toBe('verified')
+  })
+
+  it('never replays a pending anonymous boot request after a successful identity switch', async () => {
+    let release!: () => void
+    const pending = new Promise<[number]>(resolve => { release = () => resolve([401]) })
+    apiMock.onGet('/auth/me/').reply(() => pending)
+    apiMock.onPost('/auth/oauth/token-exchange/').reply(200)
+    const boot = api.get('/auth/me/')
+    await oauthTokenExchange('code')
+    release()
+    await expect(boot).rejects.toBeDefined()
+    expect(apiMock.history.post).toHaveLength(1)
+  })
+
+  it('bounds waiting for a stalled cookie writer before attempting logout', async () => {
+    vi.useFakeTimers()
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: (_name: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+    } })
+    try {
+      const result = expect(logout('original')).rejects.toBeDefined()
+      await vi.advanceTimersByTimeAsync(15_000)
+      await result
+      expect(apiMock.history.post).toHaveLength(0)
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'locks', previous)
+      else Reflect.deleteProperty(navigator, 'locks')
+      vi.useRealTimers()
+    }
   })
 
   it('reuses one refresh request for concurrent 401 responses', async () => {

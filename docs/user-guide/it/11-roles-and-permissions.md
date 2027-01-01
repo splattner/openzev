@@ -157,6 +157,10 @@ suo account di amministratore. Se la sessione di
 amministrazione è scaduta, acceda di nuovo. Le sessioni dell’altro account sugli altri dispositivi
 restano attive.
 
+Il tempo residuo della sessione amministrativa continua a scorrere. Salvi il lavoro e termini
+l’accesso per conto di altri prima della scadenza del tempo di inattività residuo, al massimo
+30 minuti. **Esci** disconnette l’altro account ovunque e termina questa sessione amministrativa.
+
 ![Consultazione dei documenti di un partecipante a nome dell’utente](../screenshots/08l-my-documents.png)
 
 Quando opera a nome di un altro utente, non può creare credenziali, sostituire token, modificare
@@ -317,8 +321,8 @@ Nel menu **Altro** sulla riga dell’account trova le azioni seguenti.
   questo account.
 - **Disconnetti ovunque** — chiude tutte le sessioni dell’account su ogni browser e dispositivo.
   L’utente dovrà accedere di nuovo. Usi questa funzione se sospetta un accesso da parte di terzi.
-  L’operazione figura nel registro di audit. Per il proprio account usi invece **Disconnetti gli
-  altri dispositivi** nella pagina dell’account.
+  L’operazione figura nel registro di audit. Per il proprio account usi invece **Disconnetti le
+  altre sessioni** nella pagina dell’account.
 - **Disattiva** impedisce l’accesso e termina immediatamente tutte le sessioni dell’account.
   I dati e la cronologia sono conservati. Può riattivare l’account in seguito con **Attiva**.
   Non può disattivare il proprio account, perché per accedere di nuovo avrebbe bisogno
@@ -385,6 +389,8 @@ in fughe di dati, termini di accesso e dati dell’account. Scelga parole non
 correlate o generi una nuova password. Non può mantenere la password temporanea.
 
 ## Autenticazione a due fattori
+
+Se la sessione termina o cambia in un’altra scheda durante la configurazione, acceda di nuovo.
 
 Può proteggere il suo account con una **passkey**, un’**app di autenticazione** o entrambe. Le
 configuri in **Account → Sicurezza → Autenticazione a due fattori**.
@@ -574,11 +580,27 @@ anche dopo la scelta di una password. Anche gli altri account senza una password
 indipendente non possono modificare autonomamente l’indirizzo. Un amministratore può modificarlo in
 **Piattaforma → Account → Modifica**.
 
-### Chiusura delle sessioni sugli altri dispositivi
+### Verificare e chiudere le sessioni
 
-In **Account → Sicurezza → Sessioni**, **Disconnetti gli altri dispositivi** chiude tutte le
-sessioni tranne quella in uso. Usi questa funzione se ha perso un dispositivo o sospetta un accesso
-da parte di terzi. Non è possibile selezionare singoli dispositivi.
+Apra **Account → Sicurezza → Sessioni**. Inserisca la password e scelga **Verifica le sessioni**
+oppure usi una passkey registrata. Se accede tramite un fornitore e non dispone di nessuna delle
+due, ne configuri una in **Sicurezza**.
+
+Per riconoscere la sessione, controlli il nome indicativo del browser, l’ora di inizio
+e l’ultima attività.
+
+- **Disconnetti** termina la sessione in tutte le schede. Prima di confermare, controlli
+  la dicitura **Questa sessione**.
+- **Disconnetti le altre sessioni** mantiene aperta solo questa sessione. Per ogni altra
+  modifica, confermi di nuovo la sua identità.
+
+Se la disconnessione non riesce, riprovi prima di lasciare il dispositivo. Se l’account è
+cambiato in un’altra scheda, ricarichi la pagina e verifichi quale account è attivo.
+
+Le sessioni terminano dopo 30 minuti di inattività o al massimo 12 ore. Gli aggiornamenti in
+background non le prolungano. Salvi il lavoro quando appare l’avviso due minuti prima della
+scadenza. Dopo l’aggiornamento, acceda di nuovo su ogni dispositivo. La sessione presso un
+fornitore esterno potrebbe restare attiva.
 
 Dopo un accesso con un codice di recupero, openZEV le comunica per e-mail quanti codici
 inutilizzati restano. Se non ha effettuato lei l’accesso, disconnetta gli altri dispositivi,

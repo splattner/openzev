@@ -403,10 +403,12 @@ def test_admin_sees_every_token(community, other):
 
 def test_an_impersonation_session_cannot_mint_a_token(community):
     """The token outlives the impersonation and is used as the account afterwards."""
+    from testing.helpers import impersonation_tokens
+
     admin = AdminFactory()
     client = APIClient()
     client.credentials(
-        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))['access']}"
+        HTTP_AUTHORIZATION=f"Bearer {impersonation_tokens(community.manager, admin)['access']}"
     )
 
     response = client.post(TOKENS, {"name": "planted", "zev": str(community.zev.pk)}, format="json")
@@ -421,11 +423,13 @@ def test_an_impersonation_session_cannot_mint_a_token(community):
 
 
 def test_an_impersonation_session_can_revoke_a_token(community):
+    from testing.helpers import impersonation_tokens
+
     token = create(community.manager, community).json()
     admin = AdminFactory()
     client = APIClient()
     client.credentials(
-        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))['access']}"
+        HTTP_AUTHORIZATION=f"Bearer {impersonation_tokens(community.manager, admin)['access']}"
     )
 
     assert client.delete(f"{TOKENS}{token['id']}/").status_code == 204

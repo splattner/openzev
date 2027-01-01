@@ -146,6 +146,10 @@ das Konto und bleibt beim Scrollen sichtbar. Wählen Sie **Beenden**, um zu Ihre
 zurückzukehren. Ist Ihre Admin-Sitzung abgelaufen, melden Sie sich erneut an. Das andere Konto wird
 auf anderen Geräten nicht abgemeldet.
 
+Die Admin-Sitzung läuft während des Identitätswechsels weiter ab. Speichern Sie Ihre Arbeit
+und beenden Sie den Wechsel vor Ablauf der verbleibenden Inaktivitätsfrist von höchstens
+30 Minuten. **Abmelden** meldet das andere Konto überall ab und beendet diese Admin-Sitzung.
+
 ![Identitätswechsel beim Ansehen von Teilnehmer-Dokumenten](../screenshots/08l-my-documents.png)
 
 Während des Identitätswechsels können Sie keine Zugangsdaten erstellen, Tokens rotieren,
@@ -296,7 +300,7 @@ Zugangsdaten besitzt.
 - **Aktivität anzeigen** — öffnet das Plattform-Audit-Log gefiltert auf Aktionen dieses Kontos.
 - **Überall abmelden** — beendet alle Sitzungen des Kontos auf allen Geräten und in allen
   Browsern. Nutzen Sie diese Aktion bei Verdacht auf fremden Zugriff. openZEV protokolliert
-  sie im Audit-Log. Für Ihr eigenes Konto nutzen Sie **Andere Geräte abmelden** auf Ihrer
+  sie im Audit-Log. Für Ihr eigenes Konto nutzen Sie **Andere Sitzungen abmelden** auf Ihrer
   Kontoseite.
 - **Deaktivieren** — beendet sofort alle Sitzungen und verhindert weitere Anmeldungen. Daten
   und Verlauf bleiben erhalten. Mit **Aktivieren** können Sie das Konto später wieder freigeben.
@@ -361,6 +365,9 @@ Wörter oder lassen Sie ein neues Passwort erstellen. Ein vorläufiges Passwort
 können Sie nicht beibehalten.
 
 ## Zwei-Faktor-Authentifizierung
+
+Endet die Sitzung während der Einrichtung oder wechselt sie in einem anderen Tab,
+melden Sie sich erneut an.
 
 Jede Person kann ihr Konto mit einem **Passkey**, einer **Authenticator-App** oder beidem schützen.
 Einzurichten unter **Mein Konto → Sicherheit → Zwei-Faktor-Authentifizierung**.
@@ -568,11 +575,26 @@ E-Mail-Adressen reiner Teilnehmer-Konten bleiben auch nach Passwortwahl durch di
 gepflegt. Auch andere Konten ohne eigenständig eingerichtetes Passwort können ihre E-Mail nicht
 selbst ändern. Ein Administrator kann die Adresse unter **Plattform → Konten → Bearbeiten** ändern.
 
-### Andere Geräte abmelden
+### Sitzungen prüfen und beenden
 
-Unter **Mein Konto → Sicherheit → Sitzungen** beendet **Andere Geräte abmelden** jede Sitzung ausser
-der aktuellen. Nutzen Sie dies nach Geräteverlust oder bei Verdacht auf fremden Zugriff. Es gibt
-keine Liste einzelner Geräte — die Aktion umfasst immer alle anderen.
+Öffnen Sie **Mein Konto → Sicherheit → Sitzungen**. Geben Sie Ihr Passwort ein und wählen
+Sie **Sitzungen prüfen** oder verwenden Sie einen registrierten Passkey. Falls Sie sich über
+einen Anbieter anmelden und beides fehlt, richten Sie unter **Sicherheit** eine der Methoden ein.
+
+Browsername, Beginn und letzte Aktivität helfen, die Sitzung zu erkennen. Der Browsername
+ist ein Anhaltspunkt.
+
+- **Abmelden** beendet diese Sitzung in allen Tabs. Achten Sie vorher auf **Diese Sitzung**.
+- **Andere Sitzungen abmelden** lässt nur diese Sitzung offen. Bestätigen Sie für jede
+  weitere Änderung erneut Ihre Identität.
+
+Falls die Abmeldung fehlschlägt, versuchen Sie es erneut, bevor Sie das Gerät verlassen.
+Bei einem Kontowechsel in einem anderen Tab laden Sie die Seite neu und prüfen Sie das aktive Konto.
+
+Sitzungen enden nach 30 Minuten Inaktivität oder spätestens nach 12 Stunden.
+Aktualisierungen im Hintergrund verlängern sie nicht. Speichern Sie Ihre Arbeit, sobald
+die Warnung zwei Minuten vor Ablauf erscheint. Melden Sie sich nach dem Update auf jedem
+Gerät neu an. Bei einem externen Anbieter bleiben Sie möglicherweise angemeldet.
 
 Nach einer Anmeldung mit Wiederherstellungscode teilt Ihnen openZEV per E-Mail mit, wie viele
 Codes übrig sind. Falls Sie sich nicht selbst angemeldet haben, melden Sie andere Geräte

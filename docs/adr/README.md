@@ -79,6 +79,7 @@ This directory captures key architectural decisions for openZEV.
 - [0075: Sign session JWTs with an independent key](0075-independent-jwt-signing.md)
 - [0076: Queue signup and password reset requests by opaque ID](0076-account-link-delivery.md)
 - [0077: Screen new passwords offline and verify the exact input](0077-offline-password-policy.md)
+- [0078: Bound each browser login and retire used refresh tokens](0078-browser-session-lifetime.md) (amends 0022)
 - [0079: Separate PostgreSQL roles in production Compose](0079-compose-postgresql-roles.md)
 - [0080: Keep operator readings separate from participant energy](0080-physical-grid-balance.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)

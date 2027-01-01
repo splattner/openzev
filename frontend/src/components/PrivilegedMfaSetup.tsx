@@ -8,12 +8,13 @@ import { TotpBlock } from '../features/account/TotpBlock'
 import { useAuth } from '../lib/auth'
 import { focusOnMount } from '../lib/useRouteFocus'
 import type { User } from '../types/api'
+import { Notice } from './Notice'
 import { PageHeader } from './PageHeader'
 
 /** No application shell, account management or community requests during bootstrap. */
 export function PrivilegedMfaSetup({ user }: { user: User }) {
     const { t } = useTranslation()
-    const { logout } = useAuth()
+    const { logout, sessionExpiring } = useAuth()
     const [codes, setCodes] = useState<string[]>()
     const signIn = user.privileged_mfa === 'sign_in' || codes !== undefined
     const recover = signIn && user.must_change_password && user.has_usable_password === false
@@ -24,6 +25,7 @@ export function PrivilegedMfaSetup({ user }: { user: User }) {
         <main className="center-screen">
             <div className="card verify-card">
                 <div key={title} ref={focusHeading}><PageHeader title={title} /></div>
+                {sessionExpiring && <Notice tone="warning" role="alert">{t('account.sessions.expiring')}</Notice>}
                 {codes?.length ? <RecoveryCodesNotice codes={codes} onDismiss={() => setCodes([])} /> : null}
                 {recover ? (
                     <>

@@ -82,6 +82,7 @@ describe('audit event names', () => {
         const types = [...backendActionTypes(), 'invoice_link.legacy_retired']
         expect(types).toEqual(expect.arrayContaining([
             'audit.export', 'privacy.swept', 'team.create', 'participant.create', 'participant.delete',
+            'auth.refresh.reuse', 'auth.sessions.retired',
             'auth.password.recovered', 'auth.mfa.key_rotated', 'import.readings_reanchored', 'supplementary_source.key_rotated',
         ]))
         const missing: string[] = []

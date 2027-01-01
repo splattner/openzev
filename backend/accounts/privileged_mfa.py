@@ -7,6 +7,7 @@ from django.http import Http404
 from django.utils import timezone
 from django.utils.deprecation import MiddlewareMixin
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
 
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event_best_effort
@@ -16,7 +17,8 @@ from zev.models import TeamMembership
 from . import mfa
 from .jwt_utils import (
     IMPERSONATOR_CLAIM, IMPERSONATOR_SESSION_CLAIM, MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM,
-    SESSION_CLAIM, SOURCE_CLAIM, impersonator_of, is_participant_link_session,
+    INDEPENDENT_SETUP_CLAIM, SESSION_CLAIM, SESSION_ID_CLAIM, SETUP_DEADLINE_CLAIM,
+    SOURCE_CLAIM, impersonator_of, is_participant_link_session,
 )
 from .models import ApiKey, MfaRecoveryCode, TotpDevice
 
@@ -48,6 +50,10 @@ def remember_write_proof(user, token):
         user._mfa_write_proof = {"key_id": token.pk}
         return
     user._mfa_write_proof = {
+        **{key: token.get(key) for key in (
+            jwt_settings.USER_ID_CLAIM, SESSION_ID_CLAIM, "exp", SETUP_DEADLINE_CLAIM,
+            INDEPENDENT_SETUP_CLAIM, MFA_SETUP_CLAIM,
+        )},
         MFA_VERIFIED_CLAIM: verified(token),
         IMPERSONATOR_CLAIM: impersonator_of(token),
         IMPERSONATOR_SESSION_CLAIM: token.get(IMPERSONATOR_SESSION_CLAIM),
