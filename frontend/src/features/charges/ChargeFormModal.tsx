@@ -13,7 +13,7 @@ import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
 import type { Charge, Participant } from '../../types/api'
 import {
     chargeFieldErrors,
@@ -90,7 +90,7 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
     })
     const sorting = useTableSorting(preview.data?.bearers ?? [], {
         participant: row => row.name,
-        share: row => Number(row.share_chf),
+        share: row => parseChf(row.share_chf),
     })
     const showErrors = submitted
     const labels = useMemo(
@@ -112,7 +112,7 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
         })
 
     const bearerCount = preview.data?.bearers.length ?? 0
-    const unrecovered = Number(preview.data?.unrecovered_chf ?? 0)
+    const unrecovered = parseChf(preview.data?.unrecovered_chf)
 
     return (
         <form className="inline-form grid" onSubmit={handleSubmit} noValidate>
@@ -241,13 +241,13 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
                                         {sorting.rows.map((bearer) => (
                                             <tr key={bearer.participant}>
                                                 <td>{labels.get(bearer.participant) ?? bearer.name}</td>
-                                                <td className="numeric">{formatChfAmount(Number(bearer.share_chf))}</td>
+                                                <td className="numeric">{formatChfAmount(bearer.share_chf)}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
-                            {unrecovered !== 0 ? (
+                            {unrecovered !== null && unrecovered !== 0 ? (
                                 <p className="muted">
                                     {unrecovered > 0
                                         ? t('pages.charges.preview.unrecovered', { amount: formatChf(unrecovered) })

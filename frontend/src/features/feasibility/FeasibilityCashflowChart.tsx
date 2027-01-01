@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_GRIDLINE, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, ChartLegendSwatch, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatNumber } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber, parseChf } from '../../lib/numbers'
 
 type BarShapeProps = {
     x?: number
@@ -63,7 +63,7 @@ type Props = {
 export function FeasibilityCashflowChart({ cashflowByYear, paybackYears }: Props) {
     const { t } = useTranslation()
     const horizonYears = cashflowByYear.length - 1
-    const data = cashflowByYear.map((value, year) => ({ year, value: Number(value) }))
+    const data = cashflowByYear.map((value, year) => ({ year, value: parseChf(value) }))
 
     return (
         <div>

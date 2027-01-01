@@ -1,5 +1,5 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
-import { formatChfAmount, PERCENT_SUFFIX } from '../../lib/numbers'
+import { formatChfAmount, parseChf, PERCENT_SUFFIX } from '../../lib/numbers'
 import { kwhPricePrecision } from './rateLines'
 import { bandsForDisplay, MONTH_KEYS, parseMonthMask } from './recurrence'
 
@@ -84,18 +84,21 @@ export function versionDeltas(series: TariffSeries, from: TariffVersion, to: Tar
             }
             const old = before.get(key)
             const [a, b] = percentage
-                ? [old?.percentage, period.percentage]
-                : [old?.price_chf_per_kwh, period.price_chf_per_kwh]
+                ? [parseChf(old?.percentage), parseChf(period.percentage)]
+                : [parseChf(old?.price_chf_per_kwh), parseChf(period.price_chf_per_kwh)]
             if (a == null || b == null) {
                 incomplete = true
                 continue
             }
-            const change = delta(Number(a), Number(b), percentage ? 'points' : 'price')
+            const change = delta(a, b, percentage ? 'points' : 'price')
             if (change) bands.set(period.id, change)
         }
         return { version: null, bands, incomplete }
     }
-    return { version: delta(Number(from.fixed_price_chf || 0), Number(to.fixed_price_chf || 0), 'chf'), bands: none.bands }
+    const before = parseChf(from.fixed_price_chf)
+    const after = parseChf(to.fixed_price_chf)
+    if (before === null || after === null) return none
+    return { version: delta(before, after, 'chf'), bands: none.bands }
 }
 
 /**

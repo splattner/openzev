@@ -15,7 +15,7 @@ import { fetchParticipants } from '../../lib/api/zev'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
 import { useCommunityAccess } from '../../lib/communityAccess'
-import { formatChfAmount } from '../../lib/numbers'
+import { formatChfAmount, parseChf } from '../../lib/numbers'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
 import type { Charge } from '../../types/api'
@@ -165,10 +165,11 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked, onE
         },
         {
             id: 'amount_chf',
-            accessorFn: (charge) => Number(charge.amount_chf),
+            accessorFn: (charge) => parseChf(charge.amount_chf) ?? undefined,
+            sortUndefined: 'last',
             header: t('pages.charges.columns.amount'),
             meta: { numeric: true },
-            cell: ({ row }) => formatChfAmount(Number(row.original.amount_chf)),
+            cell: ({ row }) => formatChfAmount(row.original.amount_chf),
         },
         {
             id: 'bearers',

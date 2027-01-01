@@ -284,7 +284,8 @@ Both use the native `YearPicker` when a choice is available.
   includes it in workbook totals.
 - `AnnualReportKpis`: a `.kpi-row` of five `StatCard`s. The accent card is
   self-consumption rate, then self-sufficiency rate, production, consumption,
-  and savings (`formatChf`, hint `hints.savings`). The two rate cards take
+  and savings. The savings `StatCard` takes `currency="CHF"`, a value from
+  `formatChfAmount` and the hint `hints.savings`. The two rate cards take
   `hints.previousYear` (`{{year}}: {{rate}}`) when `previous_totals` has that
   rate. When `report.has_behind_meter_generation` is true, a muted note
   (`behindMeter.zevNote`) renders below the KPI row.

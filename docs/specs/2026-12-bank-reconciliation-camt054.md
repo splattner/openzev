@@ -440,6 +440,8 @@ of the billing hub, route `/billing/payments`.
   keyboard input and hide the previous rows and actions.
 - Status filter, open payments first. Each row shows payer, date, text,
   reference, reason or invoice, and amount. Cards below the table breakpoint.
+  Show the bank currency and reversal sign only for a valid amount. Missing
+  or invalid amounts display `—`.
   The filter stays in place while a list loads or is empty.
 - `ImportBankFilesDialog` takes several files, uploads them one after another
   and sums the booking, reversal, duplicate and skipped counts. Fetch the
@@ -495,8 +497,8 @@ Requests use `src/lib/api/bankPayments.ts`. Components, the focus hook and
 - `backend/zev/test_transfer.py`, `test_purge.py`, `test_participant_retention.py`,
   `backend/privacy/test_sweep.py`, `backend/exports/test_participant_data.py` and
   `backend/backups/` cover section 9.
-- `frontend/tests/bank-payments.test.ts` (33 tests) covers paging, header and card sorting,
-  choices and default amounts, several files with one failure, empty state,
+- `frontend/tests/bank-payments.test.ts` (34 tests) covers paging, header and card sorting,
+  choices, amount display and default amounts, several files with one failure, empty state,
   booking in full and in part, double click, refusal, row action visibility
   and order, focus after Escape, Cancel and row removal, warnings about
   deleting payer details, closing with a note and read-only access.

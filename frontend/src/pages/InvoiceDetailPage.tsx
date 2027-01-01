@@ -27,6 +27,7 @@ import { InvoicePaymentsCard } from '../features/invoices/InvoicePaymentsCard'
 import { InvoiceDataReviewNotice } from '../features/invoices/InvoiceDataReviewNotice'
 import { InvoiceDataReviewActions } from '../features/invoices/InvoiceDataReviewActions'
 import { InvoiceEnergyChanges } from '../features/invoices/InvoiceEnergyChanges'
+import { recalculatedTotalText } from '../features/invoices/invoiceRowText'
 import { InvoiceWorkflowAction } from '../features/invoices/InvoiceWorkflowAction'
 import { refreshInvoiceViews } from '../features/invoices/refreshInvoiceViews'
 import type { Invoice } from '../types/api'
@@ -173,9 +174,9 @@ export function InvoiceDetailPage() {
     // and, when credit was set against it, what is left to pay.
     const totalHint = [
         Number(inv.rounding_chf ?? 0) !== 0
-            ? t('pages.invoiceDetail.roundingHint', { amount: formatChf(Number(inv.rounding_chf)) })
+            ? t('pages.invoiceDetail.roundingHint', { amount: formatChf(inv.rounding_chf) })
             : null,
-        hasCreditApplied(inv) ? t('pages.invoiceDetail.amountDueHint', { amount: formatChf(amountDueChf(inv)) }) : null,
+        hasCreditApplied(inv) ? t('pages.invoiceDetail.amountDueHint', { amount: formatChf(inv.amount_due_chf) }) : null,
     ].filter(Boolean).join(' · ') || undefined
 
     return (
@@ -219,9 +220,7 @@ export function InvoiceDetailPage() {
 
             {previous && (
                 <div role="status">
-                    <p className="m-0">{t(`pages.invoices.dataReview.${Number(previous.total_chf) === Number(inv.total_chf) ? 'recalculatedUnchanged' : 'recalculatedChanged'}`, {
-                        number: previous.invoice_number, from: formatChf(Number(previous.total_chf)), to: formatChf(Number(inv.total_chf)),
-                    })}</p>
+                    <p className="m-0">{recalculatedTotalText(t, previous, inv.total_chf)}</p>
                     <InvoiceEnergyChanges before={previous} after={inv} />
                 </div>
             )}
@@ -232,12 +231,12 @@ export function InvoiceDetailPage() {
                     <StatCard
                         accent
                         label={t('pages.invoiceDetail.total')}
-                        value={formatChfAmount(Number(inv.total_chf))}
+                        value={formatChfAmount(inv.total_chf)}
                         currency="CHF"
                         hint={totalHint}
                     />
-                    <StatCard label={t('pages.invoiceDetail.subtotal')} value={inv.subtotal_chf != null ? formatChfAmount(Number(inv.subtotal_chf)) : null} currency="CHF" />
-                    <StatCard label={t('pages.invoiceDetail.vat')} value={inv.vat_chf != null ? formatChfAmount(Number(inv.vat_chf)) : null} currency="CHF" />
+                    <StatCard label={t('pages.invoiceDetail.subtotal')} value={formatChfAmount(inv.subtotal_chf)} currency="CHF" />
+                    <StatCard label={t('pages.invoiceDetail.vat')} value={formatChfAmount(inv.vat_chf)} currency="CHF" />
                 </section>
                 <section className="stat-grid" aria-label={t('pages.invoiceDetail.energyTotals')}>
                     <StatCard label={t('pages.invoiceDetail.local')} value={formatKwh(inv.total_local_kwh)} unit="kWh" />

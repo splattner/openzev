@@ -8,6 +8,7 @@ import type {
     TariffProgressionVatMode,
 } from '../../../types/api'
 import { nextIsoDate } from '../../../lib/dates'
+import { parseChf } from '../../../lib/numbers'
 import { formatSeason, formatWeekdays } from '../recurrence'
 import type { Translate } from '../../../lib/translate'
 
@@ -55,12 +56,21 @@ export function buildChartData(progression: TariffProgression, basis: PriceBasis
         const byLine = new Map(interval.slots.map((slot) => [slot.line, slot]))
         return Object.fromEntries(lines.map((line) => {
             const slot = byLine.get(line.key)
-            return [line.key, slot ? Number(valueOf(slot, basis)) : null]
+            return [line.key, slot ? parseChf(valueOf(slot, basis)) : null]
         }))
     }
 
     intervals.forEach((interval) => {
-        points.push({ t: dayMs(interval.from), ...valuesOf(interval) })
+        const current = valuesOf(interval)
+        const previous = points.at(-1)
+        const start = dayMs(interval.from)
+        // A step line stops at the last defined point, even for consecutive intervals.
+        if (previous && previous.t < start - DAY_MS && lines.some(line =>
+            previous[line.key] != null && current[line.key] === null,
+        )) {
+            points.push({ ...previous, t: start - DAY_MS })
+        }
+        points.push({ t: start, ...current })
         if (interval.slots.length === 0 || interval.missing_categories.length > 0 || interval.incomplete.length > 0) {
             flagged.push({ from: dayMs(interval.from), to: dayMs(interval.to) + DAY_MS })
         }

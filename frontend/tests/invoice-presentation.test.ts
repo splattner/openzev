@@ -19,7 +19,7 @@ vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { role: 'user', memb
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }), formatShortDate: (date: string) => date }))
 
-import { InvoicePdfCell, InvoiceStatusBadge } from '../src/components/InvoicePresentation'
+import { InvoiceAmount, InvoicePdfCell, InvoiceStatusBadge } from '../src/components/InvoicePresentation'
 import { InvoicePeriodRowsTable } from '../src/features/invoices/InvoicePeriodRowsTable'
 import { AdminInvoicesContent } from '../src/pages/AdminInvoicesPage'
 
@@ -51,6 +51,12 @@ async function mount(body: ReactNode) {
 }
 
 describe('shared invoice presentation', () => {
+    it.each([null, undefined, '  ', 'invalid'])('omits the currency for a missing total (%s)', async value => {
+        const { container } = await mount(createElement('div', { id: 'amount' }, createElement(InvoiceAmount, { value })))
+        expect(container.querySelector('#amount')?.textContent).toBe('—')
+        expect(container.querySelector('.invoice-currency-prefix')).toBeNull()
+    })
+
     it('distinguishes paid, cancelled and the icon-free review flag in the admin list', async () => {
         api.list.mockResolvedValue([
             { ...invoice, status: 'cancelled', needs_data_review: true, open_data_impact_count: 1 },

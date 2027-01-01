@@ -18,8 +18,8 @@ import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
 import { dynamicChartData, elapsedPriceGaps, missingPriceDates, missingRangeLabel, windowBounds } from './dynamicPriceGaps'
 import { Notice } from '../../components/Notice'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
-import { kwhPricePrecision } from './rateLines'
+import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
+import { kwhPriceLabel, kwhPricePrecision } from './rateLines'
 
 /** Interval rows per page in the compact (pane) table: it is for checking a value, the chart is the overview. */
 const COMPACT_PAGE_SIZE = 12
@@ -103,13 +103,14 @@ export function applyMinimumPrice(
   points: DynamicPricePoint[],
   minimumPriceChfPerKwh: string | null | undefined,
 ): DynamicPricePoint[] {
-  if (!minimumPriceChfPerKwh) return points
-  const floor = Number(minimumPriceChfPerKwh)
-  return points.map((point) => (
-    Number(point.price_chf_per_kwh) < floor
+  const floor = parseChf(minimumPriceChfPerKwh)
+  if (floor === null || minimumPriceChfPerKwh == null) return points
+  return points.map((point) => {
+    const price = parseChf(point.price_chf_per_kwh)
+    return price !== null && price < floor
       ? { ...point, price_chf_per_kwh: minimumPriceChfPerKwh }
       : point
-  ))
+  })
 }
 
 /**
@@ -119,11 +120,12 @@ export function applyMinimumPrice(
  * server response rather than recomputed.
  */
 export function statsFromPoints(points: DynamicPricePoint[], gapCount: number): DynamicPriceHistory['stats'] {
-  const prices = points.map((point) => Number(point.price_chf_per_kwh))
-  if (prices.length === 0) {
+  const prices = points.map((point) => parseChf(point.price_chf_per_kwh)).filter(price => price !== null)
+  const negativeCount = prices.filter(price => price < 0).length
+  if (prices.length === 0 || prices.length !== points.length) {
     return {
-      point_count: 0, minimum_chf_per_kwh: null, maximum_chf_per_kwh: null,
-      average_chf_per_kwh: null, negative_count: 0, gap_count: gapCount,
+      point_count: points.length, minimum_chf_per_kwh: null, maximum_chf_per_kwh: null,
+      average_chf_per_kwh: null, negative_count: negativeCount, gap_count: gapCount,
     }
   }
   const sum = prices.reduce((total, price) => total + price, 0)
@@ -132,7 +134,7 @@ export function statsFromPoints(points: DynamicPricePoint[], gapCount: number): 
     minimum_chf_per_kwh: Math.min(...prices).toFixed(5),
     maximum_chf_per_kwh: Math.max(...prices).toFixed(5),
     average_chf_per_kwh: (sum / prices.length).toFixed(5),
-    negative_count: prices.filter((price) => price < 0).length,
+    negative_count: negativeCount,
     gap_count: gapCount,
   }
 }
@@ -202,14 +204,15 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
     },
     {
       id: 'price_chf_per_kwh',
-      accessorFn: point => Number(point.price_chf_per_kwh),
+      accessorFn: point => parseChf(point.price_chf_per_kwh) ?? undefined,
+      sortUndefined: 'last',
       header: t('pages.dynamicSources.history.price'),
-      cell: ({ row }) => formatChfAmount(Number(row.original.price_chf_per_kwh), { minDecimals: 5 }),
+      cell: ({ row }) => formatChfAmount(row.original.price_chf_per_kwh, { minDecimals: 5 }),
       meta: { numeric: true },
     },
   ], [settings, t])
 
-  const hasFloor = Boolean(floor)
+  const hasFloor = parseChf(floor) !== null
   const stats = hasFloor && historyQuery.data
     ? statsFromPoints(points, historyQuery.data.stats.gap_count)
     : historyQuery.data?.stats
@@ -221,7 +224,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
       <StatCard label={t('pages.dynamicSources.history.points')} value={stats.point_count} flat />
       <StatCard
         label={t('pages.dynamicSources.history.average')}
-        value={stats.average_chf_per_kwh == null ? '—' : formatChfAmount(Number(stats.average_chf_per_kwh), { minDecimals: 5 })}
+        value={formatChfAmount(stats.average_chf_per_kwh, { minDecimals: 5 })}
         flat
       />
       <StatCard label={t('pages.dynamicSources.history.negative')} value={stats.negative_count} flat />
@@ -247,14 +250,14 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
   // The chart is a picture; this is its text equivalent, gaps included.
   const from = formatShortDate(dateFrom, settings)
   const to = formatShortDate(dateTo, settings)
-  const minimum = stats?.minimum_chf_per_kwh
-  const maximum = stats?.maximum_chf_per_kwh
+  const minimum = parseChf(stats?.minimum_chf_per_kwh)
+  const maximum = parseChf(stats?.maximum_chf_per_kwh)
   const chartLabel = minimum != null && maximum != null
     ? t('pages.dynamicSources.history.chartLabel', {
       from,
       to,
-      minimum: formatChf(Number(minimum), { minDecimals: 5 }),
-      maximum: formatChf(Number(maximum), { minDecimals: 5 }),
+      minimum: formatChf(minimum, { minDecimals: 5 }),
+      maximum: formatChf(maximum, { minDecimals: 5 }),
     })
     : `${t('pages.dynamicSources.history.sectionTitle')} ${from} – ${to}`
   const chartSummary = [
@@ -291,9 +294,9 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
             from: formatShortDate(tariff.valid_from, settings),
             to: tariff.valid_to ? formatShortDate(tariff.valid_to, settings) : t('pages.tariffs.openEnded'),
           })}
-          {Boolean(tariff.minimum_price_chf_per_kwh) && ` ${t(
+          {parseChf(tariff.minimum_price_chf_per_kwh) !== null && ` ${t(
             premium ? 'pages.dynamicSources.history.premiumNotApplied' : 'pages.dynamicSources.history.minimumApplied',
-            { price: formatChf(Number(tariff.minimum_price_chf_per_kwh), kwhPricePrecision) },
+            { price: formatChf(tariff.minimum_price_chf_per_kwh, kwhPricePrecision) },
           )}`}
         </p>
       )}
@@ -347,12 +350,12 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
                 fontSize={11}
                 minTickGap={48}
               />
-              <YAxis stroke={AXIS_COLOR} fontSize={11} width={64} tickFormatter={(value) => formatChfAmount(Number(value), { minDecimals: 3 })} />
+              <YAxis stroke={AXIS_COLOR} fontSize={11} width={64} tickFormatter={(value) => formatChfAmount(value, { minDecimals: 3 })} />
               <Tooltip
                 contentStyle={CHART_TOOLTIP_STYLE}
                 labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString(), settings)}
                 formatter={(value) => [
-                  t('pages.tariffs.pricePerKwh', { price: formatChf(Number(value), { minDecimals: 5 }) }),
+                  kwhPriceLabel(parseChf(value), t, { minDecimals: 5, maxDecimals: 5 }),
                   t('pages.dynamicSources.history.price'),
                 ]}
               />

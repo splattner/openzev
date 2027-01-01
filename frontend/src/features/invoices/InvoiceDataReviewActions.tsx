@@ -5,7 +5,7 @@ import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../com
 import { replaceInvoice, generateInvoice, previewInvoiceCalculation } from '../../lib/api/invoices'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
-import { formatChf } from '../../lib/numbers'
+import { formatChf, parseChf } from '../../lib/numbers'
 import { useOptionalAppSettings } from '../../lib/appSettings'
 import { Notice } from '../../components/Notice'
 import { useAuth } from '../../lib/auth'
@@ -90,7 +90,11 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     const tariffProblem = problem ? formatInvoiceTariffProblem(problem, t, settings ?? undefined) : null
     const recovery = tariffProblem?.action
     const previewUnavailable = preview.status !== 'success' || preview.fetchStatus !== 'idle'
-    const differenceCents = preview.data ? Math.round(Number(preview.data.total_chf) * 100) - Math.round(Number(invoice.total_chf) * 100) : 0
+    const currentTotal = parseChf(invoice.total_chf)
+    const previewTotal = parseChf(preview.data?.total_chf)
+    const differenceCents = currentTotal === null || previewTotal === null
+        ? null
+        : Math.round(previewTotal * 100) - Math.round(currentTotal * 100)
     const previewFeedback = preview.isError ? (
         <Notice tone="error" onRetry={() => void preview.refetch()} isRetrying={preview.isFetching}>
             <p className="m-0">{tariffProblem?.message ?? t('pages.invoices.dataReview.previewFailed')}</p>
@@ -105,9 +109,9 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
         <div role="status">
             <p className="m-0">
                 {t(`pages.invoices.dataReview.${differenceCents === 0 ? 'previewUnchanged' : 'previewAmount'}`)}{' '}
-                {differenceCents !== 0 && <><span className="invoice-review-amount muted">{formatChf(Number(invoice.total_chf))}</span>{' → '}</>}
-                <strong className="invoice-review-amount">{formatChf(Number(preview.data.total_chf))}</strong>
-                {differenceCents !== 0 && <> · {t('pages.invoices.dataReview.previewDifference', {
+                {differenceCents !== 0 && <><span className="invoice-review-amount muted">{formatChf(currentTotal)}</span>{' → '}</>}
+                <strong className="invoice-review-amount">{formatChf(previewTotal)}</strong>
+                {differenceCents !== null && differenceCents !== 0 && <> · {t('pages.invoices.dataReview.previewDifference', {
                     amount: `${differenceCents > 0 ? '+' : '−'}${formatChf(Math.abs(differenceCents) / 100)}`,
                 })}</>}
             </p>

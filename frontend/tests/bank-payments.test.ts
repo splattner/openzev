@@ -29,7 +29,7 @@ vi.mock('../src/lib/appSettings', () => ({
 }))
 
 import i18n, { i18nReady } from '../src/i18n'
-import { assignmentChoices, canAssign, defaultAmount, summarizeImports, type BankInvoiceChoice } from '../src/features/bankPayments/bankPayments'
+import { assignmentChoices, canAssign, defaultAmount, formatBankAmount, summarizeImports, type BankInvoiceChoice } from '../src/features/bankPayments/bankPayments'
 import { BillingPaymentsPage } from '../src/pages/BillingPaymentsPage'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -47,6 +47,13 @@ const imported = (overrides: Partial<BankImportResult> = {}): BankImportResult =
     id: 'i1', zev: 'z1', file_name: 'camt.xml', booked_count: 2, review_count: 1,
     reversed_count: 0, duplicate_count: 0, skipped_count: 0, created_by_name: 'Vera', created_at: '2026-03-03T08:00:00Z',
     other_zevs: [], ...overrides,
+})
+
+it('shows the bank currency and reversal sign only with an amount', () => {
+    expect(formatBankAmount(' ', 'CHF', true)).toBe('—')
+    expect(formatBankAmount('invalid', 'EUR')).toBe('—')
+    expect(formatBankAmount('0', 'CHF', true)).toBe('CHF 0.00')
+    expect(formatBankAmount('7.5', 'EUR', true)).toBe('EUR −7.50')
 })
 
 describe('assigning a payment', () => {

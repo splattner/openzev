@@ -9,7 +9,7 @@ import { Notice } from '../components/Notice'
 import { PageState } from '../components/PageState'
 import { ScopeGuard } from '../components/ScopeGuard'
 import { TablePaginationFooter } from '../components/TablePaginationFooter'
-import { hasRemainder } from '../features/bankPayments/bankPayments'
+import { formatBankAmount, hasRemainder } from '../features/bankPayments/bankPayments'
 import { AssignPaymentDialog } from '../features/bankPayments/AssignPaymentDialog'
 import { ImportBankFilesDialog } from '../features/bankPayments/ImportBankFilesDialog'
 import { ImportHistory } from '../features/bankPayments/ImportHistory'
@@ -24,7 +24,7 @@ import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
 import { useCommunityAccess } from '../lib/communityAccess'
 import { useManagedZev } from '../lib/managedZev'
-import { formatChf, formatChfAmount } from '../lib/numbers'
+import { formatChf } from '../lib/numbers'
 import { useToast } from '../lib/toast'
 import { useWriteScope } from '../lib/useWriteScope'
 import type { BankTransaction, BankTransactionStatus } from '../types/api'
@@ -97,7 +97,7 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
             if (updated.status !== 'open') afterRemoval()
             setAssigning(null)
             pushToast(Number(updated.remaining) > 0
-                ? t('pages.bankPayments.assign.partlyDone', { amount: formatChf(Number(updated.remaining)) })
+                ? t('pages.bankPayments.assign.partlyDone', { amount: formatChf(updated.remaining) })
                 : t('pages.bankPayments.assign.done'), 'success')
         },
         onError: (error, { submitted }) => {
@@ -124,7 +124,7 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
     const askDismiss = (payment: BankTransaction) => {
         note.current = ''
         const rest = hasRemainder(payment)
-        const amount = payment.currency + ' ' + formatChfAmount(Number(payment.remaining))
+        const amount = formatBankAmount(payment.remaining, payment.currency)
         confirm({
             title: rest ? t('pages.bankPayments.dismiss.titleRest', { amount }) : t('pages.bankPayments.dismiss.title'),
             message: rest || payment.payments.length > 0

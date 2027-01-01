@@ -6,6 +6,7 @@ import type { ActionMenuItem } from '../../components/ActionMenu'
 import { InvoiceAmount, InvoiceLink, InvoiceRowActions, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { InvoiceProgressLegend, InvoiceRowProgress } from './InvoiceRowProgress'
+import { parseChf } from '../../lib/numbers'
 import { meteringGapDays } from '../../lib/meteringLabels'
 import { invoiceStepReasonText } from './invoiceRowText'
 import { invoiceRowIssues, invoiceRowProgress, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
@@ -37,7 +38,7 @@ export function InvoicePeriodRowsTable({
   const sorting = useTableSorting(rows, {
     participant: row => row.participant_name,
     progress: row => invoiceRowProgress(row, getRowWork(row))?.filter(step => step.state === 'done').length,
-    amount: row => liveInvoice(row) ? Number(liveInvoice(row)!.total_chf) : null,
+    amount: row => parseChf(liveInvoice(row)?.total_chf),
   })
   // Preserve the order while a search temporarily excludes every row.
   if (!rows.length) return null

@@ -88,6 +88,8 @@ it('sorts multi-band prices by the lowest raw rate and leaves unknown prices mis
     expect(lowestTariffRate({ periods: [{ price_chf_per_kwh: null, percentage: '0' }], percentage_base_summary: { price_chf_per_kwh: '0.3', dynamic_status: null, reference_date: '2026-01-01' } })).toBe(0)
     expect(lowestTariffRate({ periods: [{ price_chf_per_kwh: null, percentage: '65' }] })).toBeNull()
     expect(lowestTariffRate({ periods: [{ price_chf_per_kwh: null, percentage: '65' }], percentage_base_summary: { price_chf_per_kwh: '0.3', dynamic_status: null, reference_date: '2026-01-01' } })).toBeCloseTo(0.195)
+    expect(lowestTariffRate({ periods: [{ price_chf_per_kwh: ' ' }, { price_chf_per_kwh: '0.30' }] })).toBe(0.3)
+    expect(lowestTariffRate({ periods: [{ price_chf_per_kwh: 'bad' }], fixed_price_chf: ' ' })).toBeNull()
     expect(lowestTariffRate({ periods: [] })).toBeNull()
 })
 
@@ -293,6 +295,17 @@ describe('buildRateLines', () => {
             .toBe('Morning Mon–Fri, 07:00–12:00')
     })
 
+    it('does not invent a free rate for an unavailable multiplier', () => {
+        const series = energySeries({ billing_mode: 'percentage_of_energy' })
+        const version = energyVersion([period('p1', { percentage: ' ' })], {
+            percentage_base_summary: { price_chf_per_kwh: '0.295', dynamic_status: null, reference_date: '2026-06-15' },
+        })
+        const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        expect(line.price).toBe('—')
+        expect(line.approximate).toBeFalsy()
+        expect(lowestTariffRate(version)).toBeNull()
+    })
+
     it('keeps applicability for a single restricted percentage band', () => {
         const series = energySeries({ billing_mode: 'percentage_of_energy' })
         const version = energyVersion(
@@ -432,6 +445,13 @@ describe('buildRateLines', () => {
         })
     })
 
+    it('keeps a missing or invalid fee separate from a free tariff', () => {
+        const monthly = energySeries({ billing_mode: 'monthly_fee' })
+        const prices = [null, ' ', 'bad', '0'].map(fixed_price_chf =>
+            buildRateLines(monthly, energyVersion([], { fixed_price_chf }), t, DAY_NAMES, MONTH_NAMES, formatDate)[0].price)
+        expect(prices).toEqual(['—', '—', '—', '0.00'])
+    })
+
     it('prints a negative fee (a credit) with the typographic minus of formatChf', () => {
         const credit = energyVersion([], { fixed_price_chf: '-5.00' })
         expect(buildRateLines(energySeries({ billing_mode: 'monthly_fee' }), credit, t, DAY_NAMES, MONTH_NAMES, formatDate)[0].price).toBe('\u22125.00')
@@ -517,6 +537,13 @@ describe('tariff list narrow markup', () => {
             ))
         })
     }
+
+    it('shows a missing fee alone in narrow and wide layouts', async () => {
+        await renderList({ periods: [], fixed_price_chf: null }, { billing_mode: 'monthly_fee' })
+        expect(container.querySelector('.tariff-table-band-price')?.textContent).toBe('—')
+        expect(container.querySelector('tbody td.numeric div')?.textContent).toBe('—')
+        expect(container.querySelector('tbody .tariff-table-unit')?.textContent).toBe('')
+    })
 
     it('keeps CHF in the narrow per-band markup and a tooltip on the validity', async () => {
         await renderList()
@@ -612,8 +639,12 @@ describe('dynamicPriceLabel', () => {
 
 describe('stored per-kWh price labels', () => {
     it('shows three to five decimals, a zero as a price and a missing price as a dash', () => {
-        expect(['0.29500', '0.29455', '0', null].map(price => kwhPriceLabel(price, t)))
-            .toEqual(['CHF 0.295/kWh', 'CHF 0.29455/kWh', 'CHF 0.000/kWh', '—'])
+        expect(['0.29500', '0.29455', '0', null, ' ', 'invalid'].map(price => kwhPriceLabel(price, t)))
+            .toEqual(['CHF 0.295/kWh', 'CHF 0.29455/kWh', 'CHF 0.000/kWh', '—', '—', '—'])
+    })
+    it('places the prefix on the first valid band, including a negative price', () => {
+        const bands = [' ', 'bad', '-0.08455'].map(price_chf_per_kwh => period('flat', { price_chf_per_kwh }))
+        expect(formatBandPrices(bands, t)).toBe('— / — / CHF −0.08455/kWh')
     })
     it('joins band prices under one unit and names a version without bands', () => {
         const bands = ['0.08000', '', '0.08455'].map(price_chf_per_kwh => period('flat', { price_chf_per_kwh }))

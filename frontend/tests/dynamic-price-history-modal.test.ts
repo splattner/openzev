@@ -172,6 +172,14 @@ describe('applyMinimumPrice', () => {
     expect(applyMinimumPrice(points, '0.08000')[1].price_chf_per_kwh).toBe('0.10266')
   })
 
+  it('does not turn a missing interval into a floored price or include it as zero in the average', () => {
+    const incomplete = [{ ...points[0], price_chf_per_kwh: ' ' }, points[1]]
+    const floored = applyMinimumPrice(incomplete, '0.08000')
+    expect(floored[0].price_chf_per_kwh).toBe(' ')
+    expect(statsFromPoints(floored, 0).average_chf_per_kwh).toBeNull()
+    expect(applyMinimumPrice([{ ...points[0], price_chf_per_kwh: '0' }], '0.08000')[0].price_chf_per_kwh).toBe('0.08000')
+  })
+
   it('returns the points unchanged when there is no minimum', () => {
     expect(applyMinimumPrice(points, null)).toBe(points)
     expect(applyMinimumPrice(points, '')).toBe(points)

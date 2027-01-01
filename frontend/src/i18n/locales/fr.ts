@@ -4939,6 +4939,7 @@ export const fr = {
                 removeFailed: 'Le paiement n\u2019a pas pu être supprimé.',
                 amountPositive: 'Saisissez un montant supérieur à zéro.',
                 amountTooHigh: 'Au plus le montant ouvert de {{amount}}.',
+                outstandingUnavailable: 'Solde indisponible. Rechargez la facture avant de saisir un paiement.',
                 outstandingHint: 'Ouvert : {{amount}}. Un montant inférieur laisse la facture partiellement payée.',
                 source: {
                     manual: 'Paiement saisi',

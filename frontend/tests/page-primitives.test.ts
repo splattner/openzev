@@ -321,6 +321,12 @@ describe('StatCard', () => {
         expect(heading.querySelector('.stat-unit')).toBeNull()
     })
 
+    it('leaves the currency off a missing money figure', () => {
+        const page = render(createElement(StatCard, { label: 'Total', value: '—', currency: 'CHF' }))
+        expect(page.container.querySelector('.stat-value')?.textContent).toBe('—')
+        expect(page.container.querySelector('.stat-unit')).toBeNull()
+    })
+
     it.each([
         ['05.10.2026 14:32', true],
         ['1 von 8', true],

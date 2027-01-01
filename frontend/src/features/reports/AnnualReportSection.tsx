@@ -9,7 +9,7 @@ import { useCommunityAccess } from '../../lib/communityAccess'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatMonthName } from '../../lib/dates'
-import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure, PERCENT_SUFFIX } from '../../lib/numbers'
+import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure, parseChf, PERCENT_SUFFIX } from '../../lib/numbers'
 import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
 import { IconActionButton } from '../../components/IconActionButton'
@@ -24,7 +24,6 @@ import { downloadMonthlyEnergy, downloadParticipantSavings, downloadProducerUpli
 
 // A year's energy reads in whole kWh; decimals are noise at this scale.
 const yearKwh = (value: number | string) => formatKwh(value, { maxDecimals: 0, withUnit: true })
-const chfOrDash = (value: string | null | undefined) => (value == null ? '—' : formatChfAmount(Number(value)))
 
 type AnnualReportSectionProps = {
     zevId: string
@@ -123,14 +122,14 @@ function AnnualReportKpis({ report }: { report: AnnualReport }) {
                 <StatCard label={t('pages.reports.annualReport.stats.consumed')} value={formatKwh(totals.consumed_kwh, { maxDecimals: 0 })} unit="kWh" />
                 <StatCard
                     label={t('pages.reports.annualReport.stats.savings')}
-                    value={report.savings_total_chf == null ? null : formatChfAmount(Number(report.savings_total_chf))}
+                    value={formatChfAmount(report.savings_total_chf)}
                     currency="CHF"
                     hint={t('pages.reports.annualReport.hints.savings')}
                 />
                 {report.uplift_total_chf !== null && (
                     <StatCard
                         label={t('pages.reports.annualReport.stats.uplift')}
-                        value={formatChfAmount(Number(report.uplift_total_chf))}
+                        value={formatChfAmount(report.uplift_total_chf)}
                         currency="CHF"
                         hint={t('pages.reports.annualReport.hints.uplift')}
                     />
@@ -233,9 +232,9 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
         consumption: row => row.consumed_kwh,
         fromZev: row => row.from_zev_kwh,
         selfSufficiency: participantSelfSufficiency,
-        localCost: row => row.savings ? Number(row.savings.local_chf) : null,
-        gridCost: row => row.savings ? Number(row.savings.hypothetical_chf) : null,
-        savings: row => row.savings ? Number(row.savings.saved_chf) : null,
+        localCost: row => parseChf(row.savings?.local_chf),
+        gridCost: row => parseChf(row.savings?.hypothetical_chf),
+        savings: row => parseChf(row.savings?.saved_chf),
     })
     return (
         <section className="card">
@@ -286,9 +285,9 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
                                             formatPercent(row.self_sufficiency_rate)
                                         )}
                                     </td>
-                                    <td className="numeric">{chfOrDash(row.savings?.local_chf)}</td>
-                                    <td className="numeric">{chfOrDash(row.savings?.hypothetical_chf)}</td>
-                                    <td className="numeric">{chfOrDash(row.savings?.saved_chf)}</td>
+                                    <td className="numeric">{formatChfAmount(row.savings?.local_chf)}</td>
+                                    <td className="numeric">{formatChfAmount(row.savings?.hypothetical_chf)}</td>
+                                    <td className="numeric">{formatChfAmount(row.savings?.saved_chf)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -297,7 +296,7 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
                                 <tr>
                                     <td>{t('pages.reports.annualReport.participants.total')}</td>
                                     <td colSpan={5} />
-                                    <td className="numeric">{chfOrDash(report.savings_total_chf)}</td>
+                                    <td className="numeric">{formatChfAmount(report.savings_total_chf)}</td>
                                 </tr>
                             </tfoot>
                         )}
@@ -323,9 +322,9 @@ function ProducerUpliftCard({ report, canDownload }: ReportCardProps) {
     const upliftSort = useTableSorting(producers, {
         participant: row => row.participant_name,
         sold: row => row.uplift ? Number(row.uplift.local_sold_kwh) : null,
-        zevRevenue: row => row.uplift ? Number(row.uplift.local_chf) : null,
-        feedInRevenue: row => row.uplift ? Number(row.uplift.feed_in_chf) : null,
-        uplift: row => row.uplift ? Number(row.uplift.uplift_chf) : null,
+        zevRevenue: row => parseChf(row.uplift?.local_chf),
+        feedInRevenue: row => parseChf(row.uplift?.feed_in_chf),
+        uplift: row => parseChf(row.uplift?.uplift_chf),
     })
     if (producers.length === 0) return null
     return (
@@ -351,9 +350,9 @@ function ProducerUpliftCard({ report, canDownload }: ReportCardProps) {
                             <tr key={row.participant_id}>
                                 <td>{row.participant_name || '—'}</td>
                                 <td className="numeric">{row.uplift ? yearKwh(row.uplift.local_sold_kwh) : '—'}</td>
-                                <td className="numeric">{chfOrDash(row.uplift?.local_chf)}</td>
-                                <td className="numeric">{chfOrDash(row.uplift?.feed_in_chf)}</td>
-                                <td className="numeric">{chfOrDash(row.uplift?.uplift_chf)}</td>
+                                <td className="numeric">{formatChfAmount(row.uplift?.local_chf)}</td>
+                                <td className="numeric">{formatChfAmount(row.uplift?.feed_in_chf)}</td>
+                                <td className="numeric">{formatChfAmount(row.uplift?.uplift_chf)}</td>
                             </tr>
                         ))}
                     </tbody>
@@ -362,7 +361,7 @@ function ProducerUpliftCard({ report, canDownload }: ReportCardProps) {
                             <tr>
                                 <td>{t('pages.reports.annualReport.uplift.total')}</td>
                                 <td colSpan={3} />
-                                <td className="numeric">{chfOrDash(report.uplift_total_chf)}</td>
+                                <td className="numeric">{formatChfAmount(report.uplift_total_chf)}</td>
                             </tr>
                         </tfoot>
                     )}

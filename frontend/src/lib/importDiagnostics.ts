@@ -4,7 +4,7 @@ import type { AppSettings, ApiDiagnostic } from '../types/api'
 import type { Translate } from './translate'
 import { formatShortDate } from './appSettings'
 import { apiErrorPayload, formatApiError, formatApiErrorRest, requestFailureMessage } from './api/errors'
-import { formatChf } from './numbers'
+import { CHF_PREFIX } from './numbers'
 
 export const importNoticeParameters: Record<string, string[]> = {
   price_rounded: ['value', 'rounded'], months_missing: ['count'],
@@ -59,7 +59,8 @@ export function formatImportDiagnostic(value: unknown, t: Translate, settings?: 
     } else if (typeof item !== 'string' || (!item.trim() && key !== 'months')) return ''
     if (priceParams?.includes(key)) {
       if (typeof item !== 'string' || !SOURCE_DECIMAL.test(item)) return ''
-      options[key] = formatChf(item)
+      // Quote the operator's exact digits, including short prices and exponent notation.
+      options[key] = CHF_PREFIX + item.replace(/^-/, '−')
       continue
     }
     options[key] = SOURCE_TYPE_PARAMS.includes(key)

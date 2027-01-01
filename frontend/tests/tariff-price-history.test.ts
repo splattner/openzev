@@ -119,8 +119,8 @@ describe('buildPriceHistory — energy tariffs', () => {
       version('2026-01-01', null, { periods: [period('flat', '0.24000')] }),
     ]), [], TODAY)
 
-    expect(history.points.map((point) => point.values.high)).toEqual([0.28, null, null])
-    expect(history.points.map((point) => point.values.flat)).toEqual([null, 0.24, 0.24])
+    expect(history.points.map((point) => point.values.high)).toEqual([0.28, 0.28, null, null])
+    expect(history.points.map((point) => point.values.flat)).toEqual([null, null, 0.24, 0.24])
   })
 
   it('breaks the line across a gap instead of implying the old price continued', () => {
@@ -151,6 +151,16 @@ describe('buildPriceHistory — energy tariffs', () => {
 
     const run = history.points.filter((point) => point.values.flat === 0.26)
     expect(run.map((point) => point.date)).toEqual(['2024-01-01', '2024-09-30'])
+  })
+
+  it('keeps the full preceding step when the next price is blank', () => {
+    const { points } = buildPriceHistory(series([
+      version('2025-01-01', '2025-06-30', { periods: [period('flat', '0.25000')] }),
+      version('2025-07-01', '2025-12-31', { periods: [period('flat', ' ')] }),
+    ]), [], TODAY)
+    expect(points.map(point => [point.date, point.values.flat])).toEqual([
+      ['2025-01-01', 0.25], ['2025-06-30', 0.25], ['2025-07-01', null], ['2025-12-31', null],
+    ])
   })
 
   it('adds no redundant point between contiguous versions', () => {
@@ -200,7 +210,7 @@ describe('buildPriceHistory — energy tariffs', () => {
       version('2026-01-01', null, { periods: [] }),
     ]), [], TODAY)
 
-    expect(history.points.map((point) => point.values.flat)).toEqual([0.1, null, null])
+    expect(history.points.map((point) => point.values.flat)).toEqual([0.1, 0.1, null, null])
   })
 })
 
@@ -292,6 +302,15 @@ describe('buildPriceHistory — percentage of energy', () => {
 
     // HT is used when no flat band exists: 0.28 x 50% = 0.14
     expect(history.points[0].values.flat).toBe(0.14)
+  })
+
+  it('withholds a derived rate when one active grid price is invalid, but counts a real zero', () => {
+    const other = (price: string) => series([
+      version('2025-01-01', null, { energy_type: 'grid', periods: [period('flat', price)] }),
+    ], { energy_type: 'grid' })
+    const first = (price: string) => buildPriceHistory(pctSeries, [gridSeries, other(price)], TODAY).points[0]
+    expect(first('bad').values.flat).toBeNull()
+    expect(first('0').values.flat).toBe(0.1)
   })
 
   it('yields zero rather than crashing when no grid tariff exists', () => {

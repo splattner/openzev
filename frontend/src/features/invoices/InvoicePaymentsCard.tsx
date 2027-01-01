@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
 import { useWriteScope } from '../../lib/useWriteScope'
 import type { Invoice } from '../../types/api'
 import { isAllowed, isPartlyPaid } from './invoiceStatus'
@@ -34,10 +34,9 @@ export function InvoicePaymentsCard({
     const [recording, setRecording] = useState(false)
 
     const payments = invoice.payments ?? []
-    const outstanding = Number(invoice.outstanding_chf ?? 0)
     const sorting = useTableSorting(payments, {
         paidOn: row => row.paid_on,
-        amount: row => Number(row.amount_chf),
+        amount: row => parseChf(row.amount_chf),
         note: row => row.note,
         recordedBy: row => row.created_by_name,
     })
@@ -79,10 +78,10 @@ export function InvoicePaymentsCard({
 
             <p className="muted">
                 {invoice.status === 'cancelled'
-                    ? t('pages.invoiceDetail.payments.summaryCancelled', { paid: formatChf(Number(invoice.paid_chf ?? 0)) })
+                    ? t('pages.invoiceDetail.payments.summaryCancelled', { paid: formatChf(invoice.paid_chf) })
                     : t('pages.invoiceDetail.payments.summary', {
-                        paid: formatChf(Number(invoice.paid_chf ?? 0)),
-                        outstanding: formatChf(outstanding),
+                        paid: formatChf(invoice.paid_chf),
+                        outstanding: formatChf(invoice.outstanding_chf),
                     })}
             </p>
 
@@ -104,7 +103,7 @@ export function InvoicePaymentsCard({
                             {sorting.rows.map((payment) => (
                                 <tr key={payment.id}>
                                     <td>{formatShortDate(payment.paid_on, settings)}</td>
-                                    <td className="numeric">{formatChfAmount(Number(payment.amount_chf))}</td>
+                                    <td className="numeric">{formatChfAmount(payment.amount_chf)}</td>
                                     <td>{payment.note || <span className="muted">{t(`pages.invoiceDetail.payments.source.${payment.source}`)}</span>}</td>
                                     <td>{payment.created_by_name ?? <span className="muted">—</span>}</td>
                                     {canManage ? (
@@ -117,7 +116,7 @@ export function InvoicePaymentsCard({
                                                     onClick={() => confirm({
                                                         title: t('pages.invoiceDetail.payments.removeTitle'),
                                                         message: t('pages.invoiceDetail.payments.removeMessage', {
-                                                            amount: formatChf(Number(payment.amount_chf)),
+                                                            amount: formatChf(payment.amount_chf),
                                                             date: formatShortDate(payment.paid_on, settings),
                                                         }),
                                                         confirmText: t('pages.invoiceDetail.payments.remove'),
@@ -140,7 +139,7 @@ export function InvoicePaymentsCard({
             <RecordPaymentModal
                 isOpen={recording}
                 isPending={paymentPending}
-                outstandingChf={outstanding.toFixed(2)}
+                outstandingChf={invoice.outstanding_chf}
                 onClose={() => setRecording(false)}
                 onSubmit={(values) => recordPayment(invoice.id, values, () => setRecording(false))}
             />

@@ -28,7 +28,7 @@ export type StatCardProps = {
  * a figure (a date and time, a label) may wrap; a figure does not.
  */
 function statValueParts(value: string | number | null, unit?: string, currency?: string): ReactNode {
-    if (value === null || (unit && value === '—')) return <span className="stat-figure">—</span>
+    if (value === null || ((unit || currency) && value === '—')) return <span className="stat-figure">—</span>
     if (typeof value === 'string' && !unit && !currency) {
         return <span className="stat-figure stat-figure--text">{value}</span>
     }

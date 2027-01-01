@@ -272,7 +272,10 @@ per band, using the same band keys and the same seasonal segmentation as
 energy tariffs. Each value is `base × band.percentage / 100`.
 
 This chart derives the base from each grid tariff's *representative* band price
-(flat, else high, else the first). The combined price progression
+(flat, else high, else the first). If an active grid tariff lacks a valid
+price or the multiplier is unavailable, the line breaks.
+With no grid tariff in force the base remains zero.
+The combined price progression
 (`2026-11-tariff-progression.md`) instead resolves the grid base per time-of-use
 slot on the server, so the two can differ for a multi-band grid tariff; the
 single-tariff chart was left as it is.

@@ -82,6 +82,16 @@ describe('buildChartData', () => {
         expect(points.map((point) => point.t)).toEqual([ms('2025-01-01'), ms('2025-07-01'), ms('2025-12-31')])
     })
 
+    it('closes the preceding step before a missing slot price', () => {
+        const input = progression()
+        input.intervals[1].slots[0].net = ' '
+        const { points } = buildChartData(input, 'net')
+        expect(points.map(point => [point.t, point['line-1']])).toEqual([
+            [ms('2025-01-01'), 0.25], [ms('2025-06-30'), 0.25],
+            [ms('2025-07-01'), null], [ms('2025-12-31'), null],
+        ])
+    })
+
     it('holds a line at null where it does not exist, so it breaks', () => {
         const { points } = buildChartData(progression(), 'net')
 

@@ -327,8 +327,10 @@ describe('price display', () => {
         expect(trimPrice('7.00')).toBe('7')
     })
 
-    it('leaves anything unparseable alone rather than showing NaN', () => {
-        expect(trimPrice('n/a')).toBe('n/a')
+    it('distinguishes blank and invalid prices from zero', () => {
+        expect(trimPrice(' ')).toBe('—')
+        expect(trimPrice('n/a')).toBe('—')
+        expect(trimPrice('0.00000')).toBe('0')
     })
 })
 

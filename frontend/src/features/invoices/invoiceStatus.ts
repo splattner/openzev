@@ -3,6 +3,7 @@
  * approved or sent but is not yet settled (paid/cancelled/draft).
  */
 import { todayBusinessIso } from '../../lib/dates'
+import { parseChf } from '../../lib/numbers'
 import type { Invoice } from '../../types/api'
 
 const OPEN_INVOICE_STATUSES: readonly string[] = ['approved', 'sent']
@@ -16,7 +17,7 @@ function isOpenInvoiceStatus(status: string): boolean {
  * Not a status of its own: derived from the recorded payments.
  */
 export function isPartlyPaid(invoice: { status: string; paid_chf?: string } | null | undefined): boolean {
-  return !!invoice && invoice.status === 'sent' && Number(invoice.paid_chf ?? 0) !== 0
+  return !!invoice && invoice.status === 'sent' && (parseChf(invoice.paid_chf) ?? 0) !== 0
 }
 
 /**
@@ -40,9 +41,10 @@ export function paymentState(
 ): PaymentState | null {
   if (invoice.status === 'paid') return 'paid'
   if (!isOpenInvoiceStatus(invoice.status)) return null
-  const amountDue = Number(invoice.amount_due_chf ?? invoice.total_chf ?? 0)
-  if (!(amountDue > 0)) return null
-  if (invoice.outstanding_chf !== undefined && Number(invoice.outstanding_chf) <= 0) return 'paid'
+  const amountDue = parseChf(invoice.amount_due_chf ?? invoice.total_chf)
+  if (amountDue === null || amountDue <= 0) return null
+  const outstanding = parseChf(invoice.outstanding_chf)
+  if (outstanding !== null && outstanding <= 0) return 'paid'
   return invoice.due_date && invoice.due_date < today ? 'overdue' : 'due'
 }
 

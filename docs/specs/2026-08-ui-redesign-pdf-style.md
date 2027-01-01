@@ -383,7 +383,7 @@ Plain tables (`.page-stack table`) and `frontend/src/components/DataTable.tsx`
 align across a row.
 
 - **Value** — Put `currency` before the figure and `unit` after it, separated
-  by nonbreaking spaces. A null value or an em dash from a unit formatter
+  by nonbreaking spaces. A null value or an em dash from a unit or currency formatter
   shows an em dash alone. Only strings without either affix wrap
   (`.stat-figure--text`).
 - **Interaction** — A static tile can show supplementary `info` on hover,
@@ -489,7 +489,9 @@ Invoice lists reuse `InvoicePresentation` cells and links, translated
 missing-day plurals and labelled PDF controls. The period and admin tables
 name the currency in the amount header (`Total (CHF)`) and show the bare
 amount (`114.94`); the period rows set CHF inline only in card mode, where
-that header is hidden. The documents list keeps `CHF 114.94` in each cell.
+that header is hidden. The documents list also uses bare amounts in the
+table and inline currency on cards. Missing or invalid amounts show `—`
+in both layouts.
 Row models, permissions, workflow eligibility and pagination stay with each
 list.
 
@@ -1067,8 +1069,9 @@ API contracts unchanged.
   appears directly below the list and its legend.
 - **Prices.** `buildRateLines` formats stored energy prices with three to
   five decimals, dynamic averages and percentage estimates with three, and
-  fees with two. Show an average rounded to zero as `0.000`. A catch-all
-  band reads “all other hours” once, retaining weekday and season limits
+  fees with two. Show an average rounded to zero as `0.000`. A missing
+  price or fee shows `—` without a currency prefix or approximation sign.
+  A catch-all band reads “all other hours” once, retaining weekday and season limits
   on screen and in PDFs. See the [money rule](2026-10-ui-patterns-and-component-catalog.md#104-money)
   and [tariff split view](2026-10-tariff-split-view.md) for pricing and editing.
 - **Detail pane.** `TariffDetailPane` and `AuditEventPane` use `DetailPane`.

@@ -16,7 +16,7 @@ type Props = {
 }
 
 function price(value: string): string {
-    return formatChfAmount(Number(value), kwhPricePrecision)
+    return formatChfAmount(value, kwhPricePrecision)
 }
 
 /**
@@ -84,7 +84,7 @@ export function ProgressionComposition({ progression, day, lineKey, lineNames, b
                                                 <span className="muted">
                                                     {t('pages.tariffs.progression.composition.percentageOf', {
                                                         percentage: formatNumber(Number(component.percentage), { maxDecimals: 2 }),
-                                                        base: formatChf(Number(component.base_net), kwhPricePrecision),
+                                                        base: formatChf(component.base_net, kwhPricePrecision),
                                                     })}
                                                 </span>
                                             )}

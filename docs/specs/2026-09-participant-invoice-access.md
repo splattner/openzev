@@ -509,6 +509,8 @@ paying the wrong thing is the only failure here that costs money.
   observers cannot trigger repeated zero-delay timers.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.
+- Money uses the document's Swiss locale. Missing or malformed totals and
+  line amounts show `—` alone. The currency appears only with a valid total.
 - The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.
 - **Send me a sign-in link** shows the same confirmation for every 202. After a
   network failure or rate limit, show the translated error and allow a manual retry.

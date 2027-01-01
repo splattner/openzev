@@ -954,7 +954,11 @@ positive coverage and maintenance-link permissions.
   `ReferenceArea` shades elapsed gaps, and the chart's accessible label gives
   the date window, the price range when both bounds are available, and missing
   dates. The chart tooltip shows
-  interval values at five decimals, for example `CHF 0.08450/kWh`. The pane
+  interval values at five decimals, for example `CHF 0.08450/kWh`.
+  A missing or invalid interval price shows `—` in the table and breaks
+  the chart line. A display floor applies only to valid prices, including
+  zero. If a returned point lacks a valid price, the panel withholds the
+  recomputed minimum, maximum and average for the floored series. The pane
   passes the existing `source` and tariff version (`tariff`) objects from query
   data so the memoized panel can skip rerendering when the delete confirmation
   opens.

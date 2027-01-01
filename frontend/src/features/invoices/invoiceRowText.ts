@@ -1,8 +1,18 @@
 import type { TFunction } from 'i18next'
-import type { InvoicePeriodParticipantRow } from '../../types/api'
+import { formatChf, parseChf } from '../../lib/numbers'
+import type { Invoice, InvoicePeriodParticipantRow } from '../../types/api'
 import { getLatestEmailLog } from './emailLogs'
 import { paymentErrorText } from './paymentReference'
 import type { InvoiceStepReason } from './invoiceRowState'
+
+export function recalculatedTotalText(t: TFunction, previous: Pick<Invoice, 'invoice_number' | 'total_chf'>, total: string): string {
+    const from = parseChf(previous.total_chf)
+    const to = parseChf(total)
+    const unchanged = from !== null && from === to
+    return t(`pages.invoices.dataReview.${unchanged ? 'recalculatedUnchanged' : 'recalculatedChanged'}`, {
+        number: previous.invoice_number, from: formatChf(from), to: formatChf(to),
+    })
+}
 
 export function invoiceStepReasonText(t: TFunction, reason: InvoiceStepReason, row: InvoicePeriodParticipantRow): string {
     switch (reason) {

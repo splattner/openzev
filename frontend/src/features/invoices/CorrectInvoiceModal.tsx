@@ -47,7 +47,7 @@ function CorrectInvoiceForm({ isPending, creditableChf, creditAppliedChf, canAdj
         : !(value > 0)
             ? t('pages.invoiceDetail.credits.amountPositive')
             : value > Number(creditableChf)
-                ? t('pages.invoiceDetail.credits.amountTooHigh', { amount: formatChf(Number(creditableChf)) })
+                ? t('pages.invoiceDetail.credits.amountTooHigh', { amount: formatChf(creditableChf) })
                 : null
     const reasonMissing = reason.trim() === ''
 
@@ -80,7 +80,7 @@ function CorrectInvoiceForm({ isPending, creditableChf, creditAppliedChf, canAdj
                             <small className="muted" style={{ display: 'block' }}>
                                 {option === 'reversal'
                                     ? cashCreditable
-                                        ? t('pages.invoiceDetail.credits.reversalHint', { amount: formatChf(Number(creditableChf)) })
+                                        ? t('pages.invoiceDetail.credits.reversalHint', { amount: formatChf(creditableChf) })
                                         : t('pages.invoiceDetail.credits.reversalNoCashHint')
                                     : canAdjust
                                         ? t('pages.invoiceDetail.credits.adjustmentHint')
@@ -91,7 +91,7 @@ function CorrectInvoiceForm({ isPending, creditableChf, creditAppliedChf, canAdj
                 ))}
                 {creditApplied ? (
                     <p className="muted m-0">
-                        {t('pages.invoiceDetail.credits.releasesCredit', { amount: formatChf(Number(creditAppliedChf)) })}
+                        {t('pages.invoiceDetail.credits.releasesCredit', { amount: formatChf(creditAppliedChf) })}
                     </p>
                 ) : null}
             </fieldset>
@@ -113,7 +113,7 @@ function CorrectInvoiceForm({ isPending, creditableChf, creditAppliedChf, canAdj
                     <small id="correct-invoice-amount-hint" className={amountError && amount !== '' ? 'text-error' : 'muted'}>
                         {amountError && amount !== ''
                             ? amountError
-                            : t('pages.invoiceDetail.credits.creditableHint', { amount: formatChf(Number(creditableChf)) })}
+                            : t('pages.invoiceDetail.credits.creditableHint', { amount: formatChf(creditableChf) })}
                     </small>
                 </label>
             ) : null}

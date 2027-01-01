@@ -184,6 +184,23 @@ describe('FeasibilityCalculatorPage debounce effect', () => {
     expect(calculateFeasibility.mock.lastCall?.[0].annual_production_kwh).toBe('300.0000')
   })
 
+  it('hides the computed price for an empty retail price and restores it for zero', async () => {
+    calculateFeasibility.mockResolvedValue(cannedResult)
+    await startCalculator()
+    const mode = container.querySelector<HTMLSelectElement>('select[name="internal_energy_price_mode"]')!
+    act(() => {
+      mode.value = 'percentage_of_retail'
+      mode.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    enter('internal_energy_price_pct_of_retail', '50')
+    const hint = 'pages.feasibility.form.internalEnergyPriceComputed'
+    expect(container.textContent).toContain(hint)
+    enter('retail_price_chf_per_kwh', '')
+    expect(container.textContent).not.toContain(hint)
+    enter('retail_price_chf_per_kwh', '0')
+    expect(container.textContent).toContain(hint)
+  })
+
   it('shows only the price warning when prefill makes a retained percentage exceed the limit', async () => {
     calculateFeasibility.mockResolvedValue(cannedResult)
     await startCalculator()

@@ -4939,6 +4939,7 @@ export const it = {
                 removeFailed: 'Impossibile rimuovere il pagamento.',
                 amountPositive: 'Inserisca un importo superiore a zero.',
                 amountTooHigh: 'Al massimo l\u2019importo aperto di {{amount}}.',
+                outstandingUnavailable: 'Saldo non disponibile. Ricarica la fattura prima di registrare un pagamento.',
                 outstandingHint: 'Aperto: {{amount}}. Un importo inferiore lascia la fattura pagata in parte.',
                 source: {
                     manual: 'Pagamento registrato',

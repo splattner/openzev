@@ -18,7 +18,7 @@ import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
 import { bandDisplayRows, bandPriceFigures, formatBandSchedule } from './rateLines'
-import { CHF_PREFIX, finiteDecimal, formatChf, formatPercent } from '../../lib/numbers'
+import { CHF_PREFIX, finiteDecimal, formatChf, formatPercent, parseChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState, versionBefore } from './validity'
 import { validityRange } from './datePresentation'
@@ -191,9 +191,7 @@ export function TariffDetailPane({
         // A version with a fetched price has no bands of its own (see above).
         const hasBands = (series.billing_mode === 'energy' && !version.dynamic_source) || isPercentageTariff
         const deltas = deltasFor(version)
-        const base = version.percentage_base_summary?.price_chf_per_kwh
-            ? Number(version.percentage_base_summary.price_chf_per_kwh)
-            : null
+        const base = parseChf(version.percentage_base_summary?.price_chf_per_kwh)
         // The overview row already shows its own version's notes.
         const versionNotes = version.notes?.trim() !== rowNotes ? version.notes?.trim() : undefined
         // The version in force is always open; a scheduled one is a line until asked for.

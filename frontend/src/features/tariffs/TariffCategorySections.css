@@ -124,6 +124,7 @@
 /* Desktop: each band's hours, price and unit share one baseline. */
 
 .tariff-table-lines > div {
+  min-height: 1.5rem;
   overflow: hidden;
   line-height: 1.5rem;
   text-overflow: ellipsis;

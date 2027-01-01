@@ -1,7 +1,7 @@
 import { SortableHeader, useTableSorting } from '../../../components/tableSorting'
 import { useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../../lib/appSettings'
-import { formatChfAmount } from '../../../lib/numbers'
+import { formatChfAmount, parseChf } from '../../../lib/numbers'
 import type { AppSettings, TariffProgressionFixedFee } from '../../../types/api'
 import { feeVersionOn, groupFees, valueOf, type PriceBasis } from './progression'
 
@@ -22,7 +22,7 @@ export function ProgressionFixedFees({ fees, day, basis, settings }: Props) {
         name: fee => fee.name,
         scope: fee => fee.scope,
         since: fee => feeVersionOn(fee, day).valid_from,
-        amount: fee => Number(valueOf({ net: feeVersionOn(fee, day).amount_net, gross: feeVersionOn(fee, day).amount_gross }, basis)),
+        amount: fee => parseChf(valueOf({ net: feeVersionOn(fee, day).amount_net, gross: feeVersionOn(fee, day).amount_gross }, basis)),
     })
     if (fees.length === 0) return null
     const groups = groupFees(sorting.rows)
@@ -61,7 +61,7 @@ export function ProgressionFixedFees({ fees, day, basis, settings }: Props) {
                                             )}
                                         </td>
                                         <td>{formatShortDate(version.valid_from, settings)}</td>
-                                        <td className="numeric">{formatChfAmount(Number(valueOf({ net: version.amount_net, gross: version.amount_gross }, basis)))}</td>
+                                        <td className="numeric">{formatChfAmount(valueOf({ net: version.amount_net, gross: version.amount_gross }, basis))}</td>
                                     </tr>
                                 )
                             })}

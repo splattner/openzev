@@ -718,6 +718,15 @@ unit. Align figures separately from unit and schedule text in comparison tables.
 Pass formatted values to translations. Default to two decimals, specify
 precision for rates, and preserve source precision when quoting imported prices.
 
+Pass the raw number or decimal string to the formatter. Both helpers return
+an em dash (`—`) alone for null, undefined, blank, malformed or non-finite
+input. Keep separately rendered currency prefixes and rate units off that
+placeholder. Zero is a valid figure (`0.00` by default). Use the typographic
+minus (`−`) for negative figures and drop it when rounding gives zero.
+Use `parseChf` before reversing a sign or comparing amounts and preserve
+its `null` result. Import diagnostics quote validated source prices directly
+to retain all digits and exponent notation.
+
 ## 11. Rollout
 
 Each phase is independently mergeable and has an exit criterion. The sequence is
