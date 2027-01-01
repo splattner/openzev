@@ -430,6 +430,14 @@ of the billing hub, route `/billing/payments`.
   Request 50 rows at a time. Changing status or sort restarts at page one.
   Keep the filter visible for transferred history. A history error leaves the queue usable.
   Show first-import help to managers when both history and the open queue are empty.
+- With at least two matching payments across all pages, `PaymentRows` offers
+  payer and signed amount sorting. At container widths up to 56rem the
+  [card selector](2026-04-frontend-management-page-design.md#72-information-architecture-rules)
+  replaces the header buttons. Both use `PaymentOrder` and the same server
+  query. **Default order** clears `ordering`, restoring newest booking date
+  first. Sorting returns to page one. Switching layouts preserves the order
+  and page. While a new order loads, keep the sort controls mounted for
+  keyboard input and hide the previous rows and actions.
 - Status filter, open payments first. Each row shows payer, date, text,
   reference, reason or invoice, and amount. Cards below the table breakpoint.
   The filter stays in place while a list loads or is empty.
@@ -487,7 +495,7 @@ Requests use `src/lib/api/bankPayments.ts`. Components, the focus hook and
 - `backend/zev/test_transfer.py`, `test_purge.py`, `test_participant_retention.py`,
   `backend/privacy/test_sweep.py`, `backend/exports/test_participant_data.py` and
   `backend/backups/` cover section 9.
-- `frontend/tests/bank-payments.test.ts` (32 tests) covers paging, sorting,
+- `frontend/tests/bank-payments.test.ts` (33 tests) covers paging, header and card sorting,
   choices and default amounts, several files with one failure, empty state,
   booking in full and in part, double click, refusal, row action visibility
   and order, focus after Escape, Cancel and row removal, warnings about

@@ -434,6 +434,12 @@ export const fr = {
         timeMinutes: 'Minute',
         loading: 'Chargement...',
         empty: 'Aucune donnée.',
+        sort: {
+            by: 'Trier par',
+            default: 'Ordre par défaut',
+            ascending: '{{column}} (croissant)',
+            descending: '{{column}} (décroissant)',
+        },
         pagination: {
             range: '{{from}}–{{to}} sur {{total}}',
             pageNumber: 'Numéro de page (1–{{total}})',
@@ -3001,6 +3007,8 @@ export const fr = {
                     revoked: 'Invitation révoquée, p. ex. après la définition d’un mot de passe',
                 },
             },
+            sortIssues: 'Nb de problèmes',
+            sortWeight: 'Pondération',
             weightShare: '{{percent}} — {{weight}} sur {{total}} pondérations',
             weightShareHint: 'Part actuelle selon la pondération d’attribution parmi les participants actuels. Les factures peuvent différer.',
             weightShareUnavailableHint: "Aucune part aujourd'hui : cette participation est terminée ou n'a pas commencé.",
@@ -3449,6 +3457,7 @@ export const fr = {
             col: {
             },
             rateCard: {
+                lowestRate: 'Tarif minimum',
                 sortLowestRate: "Trier selon le tarif indiqué le plus bas.",
                 applies: 'Application',
                 price: 'Prix (CHF)',
@@ -5457,6 +5466,7 @@ export const fr = {
             },
             col: {
                 payment: 'Paiement de',
+                payer: 'Payeur',
                 outcome: 'Attribution',
                 amount: 'Montant',
             },

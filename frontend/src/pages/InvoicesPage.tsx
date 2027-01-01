@@ -377,16 +377,14 @@ export function InvoicesContent() {
                         {isWaitingForPdfs ? t('pages.invoices.workPending', { count: pendingWorkCount }) : ''}
                     </p>
 
-                    {visibleRows.length > 0 && (
-                        <InvoicePeriodRowsTable
-                            rows={visibleRows}
-                            period={period}
-                            getPrimaryRowAction={primaryRowAction}
-                            getRowMenuItems={rowMenuItems}
-                            getRowWork={getRowWork}
-                            repeatedPartyIds={repeatedPartyIds}
-                        />
-                    )}
+                    <InvoicePeriodRowsTable
+                        rows={visibleRows}
+                        period={period}
+                        getPrimaryRowAction={primaryRowAction}
+                        getRowMenuItems={rowMenuItems}
+                        getRowWork={getRowWork}
+                        repeatedPartyIds={repeatedPartyIds}
+                    />
                 </>
             )}
 

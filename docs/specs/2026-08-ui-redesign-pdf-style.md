@@ -373,7 +373,7 @@ Plain tables (`.page-stack table`) and `frontend/src/components/DataTable.tsx`
   DataTable uses `0.75rem` horizontal cell padding and keeps `td code` on one line.
 - **Sheet alignment:** tables meet the sheet's sides, and its top/bottom edges when they open/close the sheet. Outer-cell text aligns with sheet headings. Corners match the sheet at its outer edges and remain square within it. A nested final table opts into bottom alignment with `.sheet-table-body`; do not infer that intent from an unclassed wrapper. Document scrollbars meet the panel's bottom above the hidden phone cards. The margin and corner rules live in `sheet.css` and `DocumentCards.css`.
 - **Scrolling:** wide tables stay inside `.table-scroll`. Its height is bounded; headers stick within that scrollport, while page scrolling moves the panel as a whole. ZEV, account, VAT and feature lists use this shared wrapper.
-- **Cards and sorting:** follow the approved [responsive-table contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules), including category-only tariff headings, retained order and focus recovery. Card dividers still span the sheet; content keeps the sheet inset.
+- **Card sorting** follows the [responsive-table contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules). A native selector replaces header buttons above the cards and preserves the active order. Tariff category headings stay visible. Card dividers span the sheet and content keeps the sheet inset.
 - Row actions (`td > .button`, `.actions-cell-content > .button`): a primary action renders as a forest outline, a destructive one quiet (paper, `--danger-700` text, red tint on hover); only the page's own primary action is solid (§15).
 
 ### 7.5 Cards and chrome
@@ -1044,9 +1044,10 @@ API contracts unchanged.
   - Empty states: no participants at all offers New participant; when the
     default tab is empty only because every participation has ended,
     "Show ended" selects the Ended tab; otherwise "Clear filters".
-  - Below 56rem a row is a card (who and share, address and validity,
-    status beside the actions); below 28rem the status icons and the
-    actions each take a full line.
+  - At up to 56rem a row is a card (who and share, address and validity,
+    status beside the actions). With two or more filtered participants, sort by name,
+    address, validity start, issue count or allocation weight. At up to 28rem
+    the status icons and the actions each take a full line.
 - Metering point list: one-line rows inside one sheet per building that open in
   place to their assignments (§15.4); Assign is `button-outline`.
 - **Tariff list.** `TariffOverview` uses `TariffCategorySections` to show

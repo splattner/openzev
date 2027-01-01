@@ -66,6 +66,8 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
     const paymentsQuery = useQuery({
         queryKey: queryKeys.bankPayments.transactions(zevId, status, page + 1, ordering),
         queryFn: () => fetchBankTransactions(zevId, status, page + 1, ordering),
+        // Keep the sort control mounted across requests, never the previous rows or actions.
+        placeholderData: previous => previous?.results[0]?.status === status ? previous : undefined,
         enabled: !!zevId,
     })
     const payments = paymentsQuery.data?.results ?? []
@@ -181,9 +183,15 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
                         <EmptyState titleKey={status === 'open' ? 'pages.bankPayments.nothingOpen' : 'pages.bankPayments.noMatches'} />
                     ) : (
                         <>
-                            <PaymentRows payments={payments} canWrite={canWrite} onAssign={setAssigning} onDismiss={askDismiss}
+                            <PaymentRows payments={paymentsQuery.isPlaceholderData ? [] : payments}
+                                canWrite={canWrite} onAssign={setAssigning} onDismiss={askDismiss}
                                 ordering={ordering} count={paymentsQuery.data?.count ?? 0}
-                                onOrder={value => { setPage(0); setOrdering(value) }} />
+                                onOrder={value => {
+                                    // An error or an empty response can remove the focused control.
+                                    expectRemoval()
+                                    setPage(0)
+                                    setOrdering(value)
+                                }} />
                             <TablePaginationFooter pageIndex={page} pageSize={BANK_PAGE_SIZE} rowCount={paymentsQuery.data?.count ?? 0}
                                 loading={paymentsQuery.isFetching} onPageChange={setPage} />
                         </>

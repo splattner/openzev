@@ -3,7 +3,8 @@ import { faBan } from '@fortawesome/free-solid-svg-icons'
 import type { MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ResponsiveTableHead, SortableHeader } from '../../components/tableSorting'
+import { PageSkeleton } from '../../components/PageSkeleton'
+import { ResponsiveTableHead, ResponsiveTableSheet, SortableHeader } from '../../components/tableSorting'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import type { PaymentOrder } from '../../lib/api/bankPayments'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
@@ -31,27 +32,29 @@ export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering,
 }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
-    const header = (key: 'payer' | 'amount') => {
+    const labels = { payer: t('pages.bankPayments.col.payer'), amount: t('pages.bankPayments.col.amount') }
+    const canSort = count > 1
+    const header = (key: keyof typeof labels) => {
         const desc = `-${key}` as const
         return {
             direction: ordering === key ? 'asc' as const : ordering === desc ? 'desc' as const : false as const,
-            onSort: count < 2 ? undefined : () => onOrder(ordering === key ? desc : ordering === desc ? undefined : key),
+            onSort: canSort ? () => onOrder(ordering === key ? desc : ordering === desc ? undefined : key) : undefined,
         }
     }
     const canAct = canWrite && payments.some((payment) => payment.status === 'open')
     return (
-        <div className="table-card invoice-rows payment-rows">
+        <ResponsiveTableSheet className="payment-rows" sort={canSort ? { labels, ordering, onOrder } : undefined}>
             {/* Explicit roles keep table semantics when narrow containers turn the table into cards. */}
             <table role="table" tabIndex={-1}>
                 <ResponsiveTableHead role="rowgroup">
                     <tr role="row">
                         <SortableHeader {...header('payer')} role="columnheader" scope="col">{t('pages.bankPayments.col.payment')}</SortableHeader>
                         <th role="columnheader" scope="col">{t('pages.bankPayments.col.outcome')}</th>
-                        <SortableHeader {...header('amount')} role="columnheader" scope="col" className="numeric">{t('pages.bankPayments.col.amount')}</SortableHeader>
+                        <SortableHeader {...header('amount')} role="columnheader" scope="col" className="numeric">{labels.amount}</SortableHeader>
                         {canAct && <th role="columnheader" scope="col" className="invoice-actions-cell">{t('common.actions')}</th>}
                     </tr>
                 </ResponsiveTableHead>
-                <tbody role="rowgroup">
+                <tbody role="rowgroup" aria-busy={!payments.length}>
                     {payments.map((payment) => (
                         <tr key={payment.id} role="row">
                             <td role="cell" className="invoice-row-who">
@@ -99,7 +102,8 @@ export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering,
                     ))}
                 </tbody>
             </table>
-        </div>
+            {!payments.length && <PageSkeleton variant="tableRows" />}
+        </ResponsiveTableSheet>
     )
 }
 

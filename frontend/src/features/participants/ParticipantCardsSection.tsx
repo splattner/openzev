@@ -1,4 +1,4 @@
-import { ResponsiveTableHead, SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { ResponsiveTableHead, ResponsiveTableSheet, SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faArrowRight,
@@ -244,16 +244,23 @@ export function ParticipantCardsSection({
         )
     }
 
+    const labels = {
+        participant: t('pages.participants.col.participant'),
+        address: t('pages.participants.col.address'),
+        validity: t('pages.participants.form.validFrom'),
+        status: t('pages.participants.sortIssues'),
+        allocationWeight: t('pages.participants.sortWeight'),
+    }
     return (
         <>
-            <div className="table-card invoice-rows participant-rows">
+            <ResponsiveTableSheet className="participant-rows" sort={sorting.cardSort(labels)}>
                 {/* Explicit roles keep table semantics when narrow containers turn
                     the table into cards with display: block. */}
                 <table role="table" tabIndex={-1}>
                     <ResponsiveTableHead role="rowgroup">
                         <tr role="row">
-                            <SortableHeader {...sorting.header('participant')} role="columnheader" scope="col">{t('pages.participants.col.participant')}</SortableHeader>
-                            <SortableHeader {...sorting.header('address')} role="columnheader" scope="col">{t('pages.participants.col.address')}</SortableHeader>
+                            <SortableHeader {...sorting.header('participant')} role="columnheader" scope="col">{labels.participant}</SortableHeader>
+                            <SortableHeader {...sorting.header('address')} role="columnheader" scope="col">{labels.address}</SortableHeader>
                             <SortableHeader {...sorting.header('validity')} role="columnheader" scope="col">{t('pages.participants.col.validity')}</SortableHeader>
                             <SortableHeader {...sorting.header('status')} role="columnheader" scope="col">{t('pages.participants.col.status')}</SortableHeader>
                             <SortableHeader {...sorting.header('allocationWeight')} role="columnheader" scope="col" className="numeric" title={t('pages.participants.weightShareHint')}>{t('pages.participants.form.allocationWeight')}</SortableHeader>
@@ -502,7 +509,7 @@ export function ParticipantCardsSection({
                         })}
                     </tbody>
                 </table>
-            </div>
+            </ResponsiveTableSheet>
             <ProgressLegend
                 steps={[
                     ...(Object.keys(STATUS_ICONS) as StatusStep[]).map((step) => ({

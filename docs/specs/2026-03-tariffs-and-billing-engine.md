@@ -1642,7 +1642,7 @@ the overlay detail drawer). The overview lists a series once, under **Current**
 the next scheduled price change, if any. A tariff opens
 beside the list when the content area is at least 62rem wide, otherwise the pane
 replaces the list (the list is `hidden`, so it leaves the tab order and the
-accessibility tree). Below a 56rem list width, the card header shows the
+accessibility tree). At list widths up to 56rem the card header shows the
 category only. Sortable headings return in table mode. Forced colours add
 a 3px inset `Highlight` outline to the selected row. Closing the pane
 restores focus to the original name, scheduled-change or validity button when

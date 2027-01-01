@@ -1278,12 +1278,13 @@ wiederherzustellen. Sortierungen verwenden die zugrundeliegenden Werte, sodass B
 geordnet werden. Ein Pfeil zeigt die gewählte Sortierrichtung. Aktionsspalten lassen sich nicht
 sortieren.
 
-Die Sortieroptionen erscheinen nur, wenn nach dem Filtern mindestens zwei Zeilen sichtbar sind.
+Die Sortieroptionen erscheinen nur, wenn nach dem Filtern mindestens zwei Zeilen übrig bleiben.
 Filtern Sie auf eine einzige Zeile, bleibt die gewählte Reihenfolge auch dann erhalten, wenn
-wieder mehr Zeilen erscheinen. In schmaleren Fenstern erscheinen Teilnehmer- und Abrechnungszeilen
-als Karten ohne Kopfzeile und Sortiersteuerungen. Tarifkarten behalten nur ihre
-Kategorienüberschrift. Die aktuelle Reihenfolge bleibt erhalten. Verbreitern Sie das Fenster,
-um erneut zu sortieren.
+wieder mehr Zeilen erscheinen.
+
+Beim Wechsel zwischen Karten und Tabelle bleibt die Sortierung erhalten. Bei Zahlungseingängen
+gilt sie für alle Seiten und führt Sie zurück auf Seite eins.
+
 Berechnungsansichten wie Rechnungspositionen und das Stunden-/Minuten-Messwertraster behalten ihre
 feste Reihenfolge.
 
