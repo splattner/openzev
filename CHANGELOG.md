@@ -1,5 +1,62 @@
 # Changelog
 
+## [1.34.0](https://github.com/splattner/openzev/compare/v1.33.0...v1.34.0) (2027-01-01)
+
+
+### Features
+
+* **admin:** preview installation statistics locally ([#1634](https://github.com/splattner/openzev/issues/1634)) ([9dd1357](https://github.com/splattner/openzev/commit/9dd1357db5e867dffba1929bc20bd13216c88316))
+* **analysis:** compare completed periods and chart hourly load duration ([#1636](https://github.com/splattner/openzev/issues/1636)) ([9b0069b](https://github.com/splattner/openzev/commit/9b0069be6fd2a2673731bfb4dcec50ddff16a278))
+* **auth:** require MFA for privileged access and credential issuance ([#1620](https://github.com/splattner/openzev/issues/1620)) ([c0b841a](https://github.com/splattner/openzev/commit/c0b841ad0c808bfe57843499f6aac6200705c758))
+* **auth:** verify identity before sign-in changes and API key creation ([#1605](https://github.com/splattner/openzev/issues/1605)) ([1ffd707](https://github.com/splattner/openzev/commit/1ffd707897fd97e0cbf008e8f017dd25d1d81003))
+* **billing:** reconcile monthly grid demand with the operator bill ([#1644](https://github.com/splattner/openzev/issues/1644)) ([dc75c7a](https://github.com/splattner/openzev/commit/dc75c7aaffd4821e0aae592a33408e7bbb6058c0)), refs [#529](https://github.com/splattner/openzev/issues/529)
+* **leg:** check C40 allocations offline and propose pilot storage ([#1608](https://github.com/splattner/openzev/issues/1608)) ([ce2639e](https://github.com/splattner/openzev/commit/ce2639ecc389487eb4792e2906f7a3ef3e6575dc)), refs [#515](https://github.com/splattner/openzev/issues/515)
+* **metering:** compare grid and internal readings for physical ZEVs ([#1595](https://github.com/splattner/openzev/issues/1595)) ([c71c0d5](https://github.com/splattner/openzev/commit/c71c0d5b7f8a9100188ab7ac907ffbb0fd4efe9a))
+* **tariffs:** add a note to a tariff overview ([#1631](https://github.com/splattner/openzev/issues/1631)) ([59d008e](https://github.com/splattner/openzev/commit/59d008ecbba30968c8b93437a142c3bdf4a7e2e9)), refs [#1628](https://github.com/splattner/openzev/issues/1628)
+* **tariffs:** compare local prices with ElCom before document issue ([#1637](https://github.com/splattner/openzev/issues/1637)) ([4b93cc1](https://github.com/splattner/openzev/commit/4b93cc1ff874b0eb3db68b721ae91c610de8aa4e))
+* **tariffs:** create a tariff overview for a chosen date ([#1629](https://github.com/splattner/openzev/issues/1629)) ([93114e5](https://github.com/splattner/openzev/commit/93114e53c4eeddfc6f807766dd3fb50e26da3265)), refs [#1627](https://github.com/splattner/openzev/issues/1627)
+
+
+### Bug Fixes
+
+* **accounts:** guide users through sign-in and community setup ([#1603](https://github.com/splattner/openzev/issues/1603)) ([2412227](https://github.com/splattner/openzev/commit/241222791e243f898c367920362faa0f093955e2))
+* **accounts:** queue signup and password reset emails uniformly ([#1619](https://github.com/splattner/openzev/issues/1619)) ([275ad1f](https://github.com/splattner/openzev/commit/275ad1f2cf5764e56bfca2803b6c18887f0078a8))
+* **admin:** protect regional settings and clarify diagnostics ([#1656](https://github.com/splattner/openzev/issues/1656)) ([95310c7](https://github.com/splattner/openzev/commit/95310c79cc980eb1df384a8314e3bb72504f3dce))
+* **auth:** bind OAuth sign-in and account linking to S256 PKCE ([#1599](https://github.com/splattner/openzev/issues/1599)) ([55593bc](https://github.com/splattner/openzev/commit/55593bc32153c68f9adf451f9879301b188a2c2b))
+* **auth:** limit password checks across sign-in aliases and networks ([#1607](https://github.com/splattner/openzev/issues/1607)) ([64e5219](https://github.com/splattner/openzev/commit/64e5219c332b34e514e3b59c903be6c1a31fe239))
+* **auth:** protect browser sign-in against CSRF ([#1604](https://github.com/splattner/openzev/issues/1604)) ([d312ec0](https://github.com/splattner/openzev/commit/d312ec00139f07365f0139e6a175f189e966c332))
+* **auth:** protect MFA recovery codes and shorten sign-in windows ([#1606](https://github.com/splattner/openzev/issues/1606)) ([1936112](https://github.com/splattner/openzev/commit/19361126f901e3e9463bb0b2a7df7acb2cbd027c))
+* **auth:** require first password setup before account access ([#1591](https://github.com/splattner/openzev/issues/1591)) ([be18dde](https://github.com/splattner/openzev/commit/be18ddea67ac55b95d946220e6950d4bcec925a2))
+* **auth:** require independent production JWT and Django signing keys ([#1594](https://github.com/splattner/openzev/issues/1594)) ([8fbbb66](https://github.com/splattner/openzev/commit/8fbbb66443bab6cdbc273005c4ca2281f2c7ed8b))
+* **auth:** validate new passwords offline and preserve exact input ([#1612](https://github.com/splattner/openzev/issues/1612)) ([c68f2b1](https://github.com/splattner/openzev/commit/c68f2b137af9399494697c2a771b66f2a9de6cfc))
+* **backups:** bind restores to previews and protect stored archives ([#1660](https://github.com/splattner/openzev/issues/1660)) ([cb012bd](https://github.com/splattner/openzev/commit/cb012bd2eea7e33c6bd57e154e275d5601b6c107))
+* **billing:** clarify viewer actions and handle invoice load errors ([#1616](https://github.com/splattner/openzev/issues/1616)) ([e927c46](https://github.com/splattner/openzev/commit/e927c464c6ed57078499343bcfa2c14a5a3844e9))
+* **billing:** flag stale charges, missing grid prices and cross-year bills ([#1664](https://github.com/splattner/openzev/issues/1664)) ([6acf80c](https://github.com/splattner/openzev/commit/6acf80cdfc9f42b458c70277d90c4d9cd300465f))
+* **delivery:** reconcile invoice PDFs, email and document withdrawals ([#1662](https://github.com/splattner/openzev/issues/1662)) ([1d0b90f](https://github.com/splattner/openzev/commit/1d0b90f0dc8671ba67bb77c8a6a620055512731e))
+* **demo:** defer privileged MFA in the localhost demo ([#1670](https://github.com/splattner/openzev/issues/1670)) ([388555b](https://github.com/splattner/openzev/commit/388555b27c6684cfe683a45bc5c70efc22d71243))
+* **deploy:** separate PostgreSQL migration and runtime roles ([#1589](https://github.com/splattner/openzev/issues/1589)) ([d47e07e](https://github.com/splattner/openzev/commit/d47e07e8268652b50d17dc5753fc0cbf9ceffa72))
+* **docs:** keep guide headings visible after navigation ([#1645](https://github.com/splattner/openzev/issues/1645)) ([dfb717c](https://github.com/splattner/openzev/commit/dfb717c6fc6b6765c9c13590ace0c585530b1fbd))
+* **documents:** open older statements and recheck recipients ([#1617](https://github.com/splattner/openzev/issues/1617)) ([cb91490](https://github.com/splattner/openzev/commit/cb91490f175519d3296f4db44b77f2b4e9c149be))
+* **energy:** protect source edits and scope readings and setup links ([#1610](https://github.com/splattner/openzev/issues/1610)) ([acf5834](https://github.com/splattner/openzev/commit/acf58340c4f5d00a401812967086fb959c82f3c6))
+* **frontend:** distinguish missing CHF amounts from zero ([#1652](https://github.com/splattner/openzev/issues/1652)) ([5c35031](https://github.com/splattner/openzev/commit/5c350318842247cf7bfea9e1ca38127cd38abbfa))
+* **frontend:** keep sorting available in card layouts ([#1650](https://github.com/splattner/openzev/issues/1650)) ([aace213](https://github.com/splattner/openzev/commit/aace21335619e11c6399d107149d7c90891fe45b))
+* **helm:** prevent Beat overlap and correct production install order ([#1653](https://github.com/splattner/openzev/issues/1653)) ([2a72f8f](https://github.com/splattner/openzev/commit/2a72f8fa63193eef5136f14813c8347c92052ac8))
+* **inbox:** validate operator PDFs before delivery ([#1618](https://github.com/splattner/openzev/issues/1618)) ([97fbba0](https://github.com/splattner/openzev/commit/97fbba0b7cb300386a51dc62ef5ac7a23577bc54))
+* **metering:** guard CSV imports and delete only reviewed batches ([#1663](https://github.com/splattner/openzev/issues/1663)) ([0de5c20](https://github.com/splattner/openzev/commit/0de5c208ccfe6dd3ba99b3083edb66153a7504bb))
+* **navigation:** preserve community links, dialog focus and profile edits ([#1657](https://github.com/splattner/openzev/issues/1657)) ([6b3e692](https://github.com/splattner/openzev/commit/6b3e692af083fbfd8090c80ff1a3becbcc67865c))
+* **participants:** keep edits and links tied to the right participation ([#1659](https://github.com/splattner/openzev/issues/1659)) ([211206b](https://github.com/splattner/openzev/commit/211206b6fc6659d113ddd8e4fdfc807aca2fc5b0))
+* **payments:** distinguish assignment from closing a bank payment ([#1647](https://github.com/splattner/openzev/issues/1647)) ([722007c](https://github.com/splattner/openzev/commit/722007cfa2c48e189adbf6234410516071153130))
+* **pdf:** set a 7.5 pt minimum for contract and tariff captions ([#1651](https://github.com/splattner/openzev/issues/1651)) ([429388f](https://github.com/splattner/openzev/commit/429388f826018f4cb6dd2e8ee9e05f406919b8c2))
+* **security:** enforce browser headers and host-only production cookies ([#1601](https://github.com/splattner/openzev/issues/1601)) ([5b5e5c2](https://github.com/splattner/openzev/commit/5b5e5c2f0902dd2d1af804aa2b75025c6ec5c8c2))
+* **security:** keep public link credentials out of HTTP request URLs ([#1600](https://github.com/splattner/openzev/issues/1600)) ([f5efd39](https://github.com/splattner/openzev/commit/f5efd39155d606c33027798149df7999c1d183b7))
+* **security:** preserve client IPs through trusted proxies ([#1611](https://github.com/splattner/openzev/issues/1611)) ([6903a39](https://github.com/splattner/openzev/commit/6903a39a138cbf33ee5ecba3f0f25d8784281597))
+* **security:** protect stored OAuth and participant link credentials ([#1615](https://github.com/splattner/openzev/issues/1615)) ([0608667](https://github.com/splattner/openzev/commit/0608667faa11ac687e6c0dbee1cf532d59eb5746))
+* **tariffs:** correct flat bands, draft edits and VSE year filters ([#1658](https://github.com/splattner/openzev/issues/1658)) ([e7d51f1](https://github.com/splattner/openzev/commit/e7d51f1ae1859da56985518d14c6ca97d6ecb3b2))
+* **templates:** protect drafts and preserve localized defaults ([#1654](https://github.com/splattner/openzev/issues/1654)) ([8b48774](https://github.com/splattner/openzev/commit/8b48774297aee4fb69028542b62618fcaf326005))
+* **ui:** align VAT labels, percentages and missing values on screen and in PDFs ([#1649](https://github.com/splattner/openzev/issues/1649)) ([326912d](https://github.com/splattner/openzev/commit/326912ddc3908617b015c7cea1299194db20753d))
+* **ui:** clarify tariff selection and translate feature switches ([#1669](https://github.com/splattner/openzev/issues/1669)) ([0e26016](https://github.com/splattner/openzev/commit/0e26016a0fbdede39e4303ba4df80805cc09a56a))
+* **ui:** improve keyboard access to tariffs and import previews ([#1635](https://github.com/splattner/openzev/issues/1635)) ([c50a201](https://github.com/splattner/openzev/commit/c50a20170118dce084f7de3c0097cb0f5ce83e25))
+
 ## [1.33.0](https://github.com/splattner/openzev/compare/v1.32.0...v1.33.0) (2026-12-29)
 
 
