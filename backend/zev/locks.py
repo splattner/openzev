@@ -11,6 +11,7 @@ METER_IDENTITY_LOCK_NAMESPACE = 1641413
 PARTICIPANT_LINK_LOCK_NAMESPACE = 1641414
 SDAT_CAPACITY_LOCK_NAMESPACE = 1641415
 BANK_ACCOUNT_LOCK_NAMESPACE = 1641416
+RESTORE_LOCK_NAMESPACE = 1641417
 
 
 def lock_zev_key_share(zev_id: UUID) -> None:
@@ -18,6 +19,11 @@ def lock_zev_key_share(zev_id: UUID) -> None:
     if connection.vendor == "postgresql":
         with connection.cursor() as cursor:
             cursor.execute('SELECT "id" FROM "zev_zev" WHERE "id" = %s FOR KEY SHARE', [zev_id])
+
+
+def lock_restore_target(zev_id: UUID | str) -> None:
+    """Serialize restore admission even if the target has already been purged."""
+    _lock_advisory(RESTORE_LOCK_NAMESPACE, _lock_key(zev_id))
 
 
 def lock_billing_inputs(zev_id: UUID) -> None:

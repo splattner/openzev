@@ -8,11 +8,14 @@ Nothing here is ZEV-scoped: a backup spans the instance, so these views use
 import logging
 
 from django.conf import settings
-from django.db import models, transaction
+from django.db import transaction
 from django.http import FileResponse
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema, extend_schema_view
+from config.api_errors import ApiErrorSerializer
 from config.http import sanitize_filename
 from config.query_params import parse_limit, parse_optional_uuid
-from rest_framework import generics, status
+from rest_framework import generics, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -29,12 +32,14 @@ from .serializers import (
     BackupJobDetailSerializer,
     BackupJobSerializer,
     BackupScheduleSerializer,
+    DestinationChanged,
     RestoreJobCreateSerializer,
     RestoreJobSerializer,
+    check_destination_change,
 )
 from . import retention, schedule
 from .health import backup_health, latest_jobs
-from .storage import DestinationError, local_archive_path, probe_destination
+from .storage import DestinationError, local_archive_path, probe_destination, storage_location
 from .tasks import (
     ACTION_FAILED,
     ACTION_RESTORE_FAILED,
@@ -55,6 +60,20 @@ DESTINATION_TRACKED_FIELDS = (
 
 _ENQUEUE_FAILED = "The backup could not be queued. Please try again."
 _RESTORE_ENQUEUE_FAILED = "The restore could not be queued. Please try again."
+
+
+def _enqueue(job: BackupJob | RestoreJob, task, message: str) -> bool:
+    """Report rejection only if the worker can no longer claim this job."""
+    try:
+        transaction.on_commit(lambda: task.delay(str(job.pk)))
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not confirm enqueue of %s %s", type(job).__name__, job.pk)
+        # The broker may have accepted the task before losing the acknowledgement.
+        failed = type(job).objects.filter(pk=job.pk, status=BackupJobStatus.QUEUED).update(
+            status=BackupJobStatus.FAILED, error_message=message, completed_at=timezone.now(),
+        )
+        return not failed
+    return True
 
 
 def _encryption_refusal() -> Response | None:
@@ -107,14 +126,26 @@ class BackupDestinationListCreateView(generics.ListCreateAPIView):
         )
 
 
+@extend_schema_view(
+    put=extend_schema(responses={200: BackupDestinationSerializer, 409: ApiErrorSerializer}),
+    patch=extend_schema(responses={200: BackupDestinationSerializer, 409: ApiErrorSerializer}),
+    delete=extend_schema(responses={204: None, 409: ApiErrorSerializer}),
+)
 class BackupDestinationDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = BackupDestination.objects.all()
     serializer_class = BackupDestinationSerializer
     permission_classes = [IsAdmin]
 
+    @transaction.atomic
     def perform_update(self, serializer):
-        before = build_instance_snapshot(self.get_object(), DESTINATION_TRACKED_FIELDS)
-        old_secret = bytes(self.get_object().secret_access_key_encrypted or b"")
+        current = generics.get_object_or_404(self.get_queryset().select_for_update(), pk=serializer.instance.pk)
+        if current.updated_at != serializer.instance.updated_at:
+            raise DestinationChanged()
+        if serializer.address_changed:
+            check_destination_change(current, serializer.verified_archives)
+        serializer.instance = current
+        before = build_instance_snapshot(serializer.instance, DESTINATION_TRACKED_FIELDS)
+        old_secret = bytes(serializer.instance.secret_access_key_encrypted or b"")
         destination = serializer.save()
         _record_destination_event(
             self.request,
@@ -127,28 +158,10 @@ class BackupDestinationDetailView(generics.RetrieveUpdateDestroyAPIView):
             metadata={"secret_changed": bytes(destination.secret_access_key_encrypted or b"") != old_secret},
         )
 
-    def destroy(self, request, *args, **kwargs):
-        # A destination is how a backup's file is found again — to restore it, verify
-        # it, download it, or delete it. Removing one that still holds files would
-        # strand them, so it is refused until they are gone (or it is only disabled).
-        instance = self.get_object()
-        holding = BackupJob.objects.filter(destination=instance).filter(
-            models.Q(status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING))
-            | models.Q(status=BackupJobStatus.COMPLETED, artifact_deleted_at__isnull=True)
-        ).count()
-        if holding:
-            return Response(
-                {
-                    "detail": (
-                        f"{holding} backup(s) are stored here or still running. Delete their files first, "
-                        "or disable this destination instead."
-                    )
-                },
-                status=status.HTTP_409_CONFLICT,
-            )
-        return super().destroy(request, *args, **kwargs)
-
+    @transaction.atomic
     def perform_destroy(self, instance):
+        instance = generics.get_object_or_404(self.get_queryset().select_for_update(), pk=instance.pk)
+        check_destination_change(instance)
         destination_id, name = str(instance.pk), instance.name
         instance.delete()
         # Only reachable once no file is stored here, so nothing is stranded.
@@ -180,6 +193,13 @@ class BackupDestinationTestView(APIView):
         return Response({"ok": True})
 
 
+def _reserve_destination(destination, field: str):
+    current = BackupDestination.objects.select_for_update().filter(pk=destination.pk, enabled=True).first()
+    if current is None or storage_location(current) != storage_location(destination):
+        raise serializers.ValidationError({field: ["The destination changed. Choose an enabled destination."]})
+    return current
+
+
 class BackupJobListCreateView(APIView):
     permission_classes = [IsAdmin]
 
@@ -202,9 +222,11 @@ class BackupJobListCreateView(APIView):
         if refusal := _encryption_refusal():
             return refusal
 
-        job = BackupJob.objects.create(
-            scope=data["scope"], zev=data["zev"], destination=data["destination"], requester=request.user,
-        )
+        with transaction.atomic():
+            destination = _reserve_destination(data["destination"], "destination_id")
+            job = BackupJob.objects.create(
+                scope=data["scope"], zev=data["zev"], destination=destination, requester=request.user,
+            )
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.SYSTEM,
@@ -219,14 +241,7 @@ class BackupJobListCreateView(APIView):
             metadata={"destination": data["destination"].name},
         )
 
-        # The row is committed (autocommit) before enqueueing. If the broker is
-        # down the task cannot be delivered: fail the job so the user sees a real
-        # error instead of a 202 for work that will never run (ADR 0017).
-        try:
-            transaction.on_commit(lambda: run_backup_job.delay(str(job.pk)))
-        except Exception:  # noqa: BLE001
-            logger.exception("Backup job %s could not be enqueued", job.pk)
-            BackupJob.objects.filter(pk=job.pk).update(status=BackupJobStatus.FAILED, error_message=_ENQUEUE_FAILED)
+        if not _enqueue(job, run_backup_job, _ENQUEUE_FAILED):
             record_audit_event(
                 request=request,
                 action_category=AuditActionCategory.SYSTEM,
@@ -307,8 +322,12 @@ class RestoreJobListCreateView(APIView):
         limit = parse_limit(request.query_params.get("limit"), default=25)
         return Response(RestoreJobSerializer(queryset[:limit], many=True).data)
 
+    @extend_schema(
+        request=RestoreJobCreateSerializer,
+        responses={202: RestoreJobSerializer, 409: ApiErrorSerializer, 503: ApiErrorSerializer},
+    )
     def post(self, request):
-        serializer = RestoreJobCreateSerializer(data=request.data)
+        serializer = RestoreJobCreateSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
@@ -316,23 +335,36 @@ class RestoreJobListCreateView(APIView):
             if refusal := _encryption_refusal():
                 return refusal
 
-        if RestoreJob.objects.filter(
-            target_zev_id=data["target_zev_id"], status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING)
-        ).exists():
-            return Response(
-                {"detail": "Another restore of this community is already queued or running."},
-                status=status.HTTP_409_CONFLICT,
+        with transaction.atomic():
+            # A sweep may have selected the archive before validation. Claim
+            # its row before registering the reader, then recheck availability.
+            if not BackupJob.objects.select_for_update().filter(
+                pk=data["backup"].pk, status=BackupJobStatus.COMPLETED, artifact_deleted_at__isnull=True,
+            ).exists():
+                return Response(
+                    {"source_backup_id": ["This backup is no longer available."]}, status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not RestoreJob.reserve_target(data["target_zev_id"]):
+                return Response(
+                    {
+                        "code": "backup_restore_active",
+                        "detail": "Another restore of this community is already queued or running.",
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            safety = data["safety_destination"]
+            if safety is not None:
+                safety = _reserve_destination(safety, "safety_destination_id")
+            job = RestoreJob.objects.create(
+                target_zev_id=data["target_zev_id"],
+                target_zev_name=data["target_name"],
+                source_backup=data["backup"],
+                dry_run=data["dry_run"],
+                force=data["force"],
+                plan_json={"preview": data["preview"]} if "preview" in data else {},
+                safety_destination=safety,
+                requester=request.user,
             )
-
-        job = RestoreJob.objects.create(
-            target_zev_id=data["target_zev_id"],
-            target_zev_name=data["target_name"],
-            source_backup=data["backup"],
-            dry_run=data["dry_run"],
-            force=data["force"],
-            safety_destination=data["safety_destination"],
-            requester=request.user,
-        )
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.SYSTEM,
@@ -344,16 +376,13 @@ class RestoreJobListCreateView(APIView):
             summary=f"{'Preview of a' if job.dry_run else 'A'} restore of {job.target_zev_name} queued.",
             status=AuditEventStatus.QUEUED,
             zev=Zev.objects.filter(pk=job.target_zev_id).first(),
-            metadata={"source_backup": str(data["backup"].pk), "dry_run": job.dry_run, "force": job.force},
+            metadata={
+                "source_backup": str(data["backup"].pk), "dry_run": job.dry_run, "force": job.force,
+                **({"preview_id": str(data["preview_id"])} if "preview_id" in data else {}),
+            },
         )
 
-        try:
-            transaction.on_commit(lambda: run_restore_job.delay(str(job.pk)))
-        except Exception:  # noqa: BLE001
-            logger.exception("Restore job %s could not be enqueued", job.pk)
-            RestoreJob.objects.filter(pk=job.pk).update(
-                status=BackupJobStatus.FAILED, error_message=_RESTORE_ENQUEUE_FAILED
-            )
+        if not _enqueue(job, run_restore_job, _RESTORE_ENQUEUE_FAILED):
             record_audit_event(
                 request=request,
                 action_category=AuditActionCategory.SYSTEM,
@@ -365,7 +394,10 @@ class RestoreJobListCreateView(APIView):
                 status=AuditEventStatus.FAILED,
                 metadata={"error": "enqueue failed"},
             )
-            return Response({"detail": _RESTORE_ENQUEUE_FAILED}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return Response(
+                {"code": "backup_restore_enqueue_failed", "detail": _RESTORE_ENQUEUE_FAILED},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         job = RestoreJob.objects.select_related("source_backup").get(pk=job.pk)
         return Response(RestoreJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
@@ -417,14 +449,16 @@ class BackupJobArtifactView(APIView):
         job = generics.get_object_or_404(BackupJob.objects.select_related("destination", "zev"), pk=pk)
         if not job.artifact_available:
             return Response({"detail": "This backup has no file to delete."}, status=status.HTTP_409_CONFLICT)
-        if retention.is_in_use(job):
-            return Response(
-                {"detail": "A restore or a check is using this backup right now."}, status=status.HTTP_409_CONFLICT,
-            )
         try:
-            retention.delete_artifact(job, reason=retention.REASON_MANUAL, source=AuditEventSource.API, user=request.user)
+            deleted = retention.delete_artifact(
+                job, reason=retention.REASON_MANUAL, source=AuditEventSource.API, user=request.user,
+            )
         except DestinationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        if deleted is None:
+            return Response(
+                {"detail": "A restore or check is using this backup, or its file has already been deleted."}, status=status.HTTP_409_CONFLICT,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

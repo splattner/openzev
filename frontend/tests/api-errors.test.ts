@@ -35,6 +35,28 @@ it.each(['en', 'de', 'fr', 'it'])('localizes import conflicts and supplementary 
 })
 
 it.each([
+    ['en', 'add a new destination'],
+    ['de', 'ein neues Ziel hinzu'],
+    ['fr', 'ajoutez une nouvelle destination'],
+    ['it', 'aggiunga una nuova destinazione'],
+])('explains destination and restore conflicts in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    expect(formatApiError(failed({ code: 'backup_destination_in_use', detail: 'Destination in use.' }))).toContain(guidance)
+    expect(formatApiError(failed({ code: 'backup_destination_busy', detail: 'Wait.' })))
+        .toBe(i18n.t('apiErrors.backupDestinationBusy'))
+    expect(formatApiError(failed({ code: 'backup_destination_unverified', detail: 'Check the endpoint.' })))
+        .toBe(i18n.t('apiErrors.backupDestinationUnverified'))
+    expect(formatApiError(failed({ code: 'backup_destination_changed', detail: 'Reload.' })))
+        .toBe(i18n.t('apiErrors.backupDestinationChanged'))
+    expect(formatApiError(failed({ code: 'backup_restore_enqueue_failed', detail: 'Rejected.' })))
+        .toBe(i18n.t('apiErrors.backupRestoreEnqueueFailed'))
+    expect(formatApiError(failed({ code: 'backup_restore_preview_stale', detail: 'Stale preview.' })))
+        .toBe(i18n.t('apiErrors.backupRestorePreviewStale'))
+    expect(formatApiError(failed({ code: 'backup_restore_active', detail: 'Active restore.' })))
+        .toBe(i18n.t('pages.backups.restore.conflict.restore_in_progress'))
+})
+
+it.each([
     ['en', 'Allow cookies'], ['de', 'Erlauben Sie Cookies'], ['fr', 'Autorisez les cookies'], ['it', 'Consenta i cookie'],
 ])('explains how to retry a failed security check in %s', async (language, guidance) => {
     await i18n.changeLanguage(language)

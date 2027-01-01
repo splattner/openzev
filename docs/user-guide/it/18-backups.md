@@ -301,7 +301,11 @@ Per le credenziali S3 vale il seguente ordine di precedenza.
    ruoli IAM per gli account di servizio su Kubernetes.
 
 Prima di affidarsi a una destinazione, usi **Verifica** per scrivervi un piccolo oggetto di prova
-ed eliminarlo. Eliminando la destinazione non elimina gli archivi già salvati.
+ed eliminarlo. Per salvare i prossimi backup altrove, aggiunga una nuova destinazione
+e disattivi quella precedente. Gli archivi restano leggibili e continuano a valere
+le regole di conservazione e scadenza. Se cambia l’endpoint o la regione S3, la nuova
+connessione deve consentire l’accesso a tutti i backup conservati. Per una nuova copia di
+sicurezza scelga una destinazione attiva.
 
 ## Creazione di un backup
 
@@ -377,6 +381,7 @@ Le modifiche hanno effetto senza riavvio.
 Per ogni destinazione può impostare **Conserva gli ultimi**. Se indica `7`, dopo ogni nuovo
 backup openZEV conserva i sette backup più recenti dell’intera istanza e i sette più recenti
 di ciascuna comunità separatamente. Elimina i file più vecchi.
+Anche le comunità eliminate definitivamente vengono conteggiate separatamente.
 
 - **Il valore predefinito `0` conserva tutti i backup.** Finché non imposta un limite, openZEV
   non elimina alcun file in base a questa regola.

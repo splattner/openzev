@@ -234,6 +234,34 @@ class FailedRestoreTests(RestoreRunnerTestCase):
         self.assertEqual(zev_rows(self.alpha_id), before)
         self.assertNoLeftovers()
 
+    def test_a_restore_timed_out_during_its_safety_backup_cannot_replace_the_community(self):
+        self.damage()
+        damaged = zev_rows(self.alpha_id)
+        job = self.restore_job()
+        run_backup = tasks.execute_backup_job
+
+        def time_out(*args, **kwargs):
+            RestoreJob.objects.filter(pk=job.pk).update(status=BackupJobStatus.FAILED, error_message="stalled")
+            return run_backup(*args, **kwargs)
+
+        with mock.patch.object(tasks, "execute_backup_job", time_out), \
+                self.assertRaisesMessage(restore.RestoreError, "no longer running"):
+            tasks.execute_restore_job(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.error_message, "stalled")
+        self.assertEqual(zev_rows(self.alpha_id), damaged)
+
+    def test_an_unpublished_safety_backup_cannot_authorize_a_restore(self):
+        self.damage()
+        damaged = zev_rows(self.alpha_id)
+        job = self.restore_job()
+        with mock.patch.object(tasks, "execute_backup_job", return_value=None):
+            with self.assertRaisesMessage(restore.RestoreError, "safety backup did not complete"):
+                tasks.execute_restore_job(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertEqual(zev_rows(self.alpha_id), damaged)
+
     def test_a_failing_safety_backup_stops_the_restore_before_any_write(self):
         self.damage()
         damaged = zev_rows(self.alpha_id)

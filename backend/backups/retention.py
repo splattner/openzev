@@ -13,8 +13,11 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from datetime import timedelta
+from uuid import UUID
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Case, F, When
 from django.utils import timezone
 
 from audit.models import AuditActionCategory, AuditEventSource
@@ -25,6 +28,7 @@ from config.logging import Event
 from .models import (
     BackupDestination,
     BackupJob,
+    BackupJobScope,
     BackupJobStatus,
     BackupJobTrigger,
     RestoreJob,
@@ -41,8 +45,8 @@ REASON_MANUAL = "manual"
 
 STEPS = ("expired", "retention", "stalled")
 
-# A job is only called stalled well past its own hard limit, so the sweep can
-# never fail one that is still legitimately running.
+# Give workers time beyond the task limit. A synchronous CLI operation
+# can still be running when the sweep withdraws its claim.
 _GRACE_S = 900
 _QUEUED_CUTOFF_S = 4 * 60 * 60
 
@@ -51,33 +55,46 @@ def hard_limit_s() -> int:
     return int(settings.BACKUP_RUNNER_TIMEOUT_S) + _GRACE_S
 
 
+def _active_restores():
+    return RestoreJob.objects.filter(status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING))
+
+
 def protected_ids() -> set:
-    """Backups something is reading right now, so they must not be deleted."""
-    used = set(
-        RestoreJob.objects.filter(status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING))
-        .exclude(source_backup__isnull=True)
-        .values_list("source_backup_id", flat=True)
-    )
+    """Protect both the restore input and the safety copy until the restore settles."""
+    used = {
+        job_id for pair in _active_restores().values_list("source_backup_id", "safety_backup_id")
+        for job_id in pair if job_id
+    }
     used |= set(BackupJob.objects.filter(verify_started_at__isnull=False).values_list("pk", flat=True))
     return used
 
 
-def is_in_use(job) -> bool:
-    return job.pk in protected_ids()
-
-
-def delete_artifact(job, *, reason: str, source: str = AuditEventSource.CELERY, user=None) -> bool:
+def delete_artifact(job, *, reason: str, source: str = AuditEventSource.CELERY, user=None, kept=None) -> bool | None:
     """Delete ``job``'s file, record it on the row, and audit it.
 
     Returns whether a file was actually removed (``False``: it was already gone,
-    which still counts as deleted). Raises ``DestinationError`` when the
-    destination cannot be reached, leaving the row untouched so the next sweep
-    tries again.
+    which still counts as deleted). Return ``None`` if no longer eligible.
+    Raises ``DestinationError`` when the destination cannot be reached, leaving
+    the row untouched so the next sweep tries again.
     """
-    existed = delete_from_destination(job.destination, job.archive_location)
-    BackupJob.objects.filter(pk=job.pk, artifact_deleted_at__isnull=True).update(
-        artifact_deleted_at=timezone.now(), artifact_deleted_reason=reason,
-    )
+    # Serialize this file with verification and restore claims. Sharing the
+    # destination lock with manual deletions also protects the retained set.
+    with transaction.atomic():
+        job = BackupJob.objects.select_for_update().defer("manifest_json").get(pk=job.pk)
+        if not job.artifact_available or job.pk in protected_ids():
+            return None
+        destination = BackupDestination.objects.select_for_update(no_key=True).filter(pk=job.destination_id).first()
+        if reason == REASON_RETENTION:
+            # Policy or survivors may have changed during an earlier deletion.
+            # Skip a stale decision and let the next sweep replan.
+            if not kept or not destination or destination.retention_count != len(kept):
+                return None
+            if destination.jobs.filter(pk__in=kept, artifact_deleted_at__isnull=True).count() != len(kept):
+                return None
+        existed = delete_from_destination(destination, job.archive_location)
+        BackupJob.objects.filter(pk=job.pk).update(
+            artifact_deleted_at=timezone.now(), artifact_deleted_reason=reason,
+        )
     try:
         record_audit_event(
             action_category=AuditActionCategory.SYSTEM,
@@ -101,7 +118,7 @@ def _expired(now, in_use):
     return [
         # A backup with no destination (written with ``--path``, or its destination
         # was deleted) is not ours to delete: nothing says where its file may live.
-        job for job in BackupJob.objects.select_related("destination", "zev").filter(
+        (job, None) for job in BackupJob.objects.only("id", "archive_name").filter(
             status=BackupJobStatus.COMPLETED, artifact_deleted_at__isnull=True, file_expires_at__lte=now,
             destination__isnull=False,
         )
@@ -109,21 +126,50 @@ def _expired(now, in_use):
     ]
 
 
+def _retention_key(job: BackupJob) -> tuple[str, UUID | None] | None:
+    """Only count identifiable community archives the restore picker can use."""
+    if job.scope == BackupJobScope.INSTANCE:
+        return job.scope, None
+    manifest = job.community_manifest
+    if not isinstance(manifest, dict) or manifest.get("kind") != "backup" or manifest.get("scope") != "zev":
+        return None
+    entries = manifest.get("zevs")
+    if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
+        return None
+    entry = entries[0]
+    try:
+        archived = UUID(str(manifest.get("zev_id")))
+    except ValueError:
+        return None
+    # The restore API looks up the exact canonical id. Purging clears only the FK.
+    if (
+        entry.get("id") != str(archived) or manifest["zev_id"] != str(archived)
+        or not isinstance(entry.get("name"), str) or (job.zev_id and job.zev_id != archived)
+    ):
+        return None
+    return job.scope, archived
+
+
 def _beyond_retention(in_use):
     doomed = []
     for destination in BackupDestination.objects.filter(retention_count__gt=0):
-        kept: dict = defaultdict(int)
+        kept = defaultdict(list)
         newest_first = (
-            BackupJob.objects.select_related("destination", "zev")
+            BackupJob.objects.only("id", "archive_name", "scope", "zev_id")
+            .annotate(community_manifest=Case(When(scope=BackupJobScope.ZEV, then=F("manifest_json"))))
             .filter(destination=destination, status=BackupJobStatus.COMPLETED, artifact_deleted_at__isnull=True)
             .exclude(trigger=BackupJobTrigger.PRE_RESTORE)
-            .order_by("-completed_at", "-created_at")
+            .order_by("-completed_at", "-created_at", "-pk")
         )
-        for job in newest_first:
-            key = (job.scope, job.zev_id)
-            kept[key] += 1
-            if kept[key] > destination.retention_count and job.pk not in in_use:
-                doomed.append(job)
+        for job in newest_first.iterator(chunk_size=16):
+            key = _retention_key(job)
+            if key is None:
+                continue
+            if len(kept[key]) < destination.retention_count:
+                kept[key].append(job.pk)
+            elif job.pk not in in_use:
+                del job.community_manifest
+                doomed.append((job, kept[key]))
     return doomed
 
 
@@ -174,13 +220,13 @@ def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.
     ):
         if step not in steps:
             continue
-        for job in jobs():
+        for job, kept in jobs():
             if dry_run:
                 report[step].append(job.archive_name)
                 continue
             try:
-                delete_artifact(job, reason=reason, source=source)
-                report[step].append(job.archive_name)
+                if delete_artifact(job, reason=reason, source=source, kept=kept) is not None:
+                    report[step].append(job.archive_name)
             except DestinationError as exc:
                 report["errors"] += 1
                 logger.warning(Event.BACKUP_SWEEP_FAILED, exc_info=exc, extra={

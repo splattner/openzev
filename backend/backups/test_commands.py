@@ -3,15 +3,17 @@
 import io
 import tempfile
 import zipfile
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource
-from backups import crypto
+from backups import crypto, retention, tasks
 from backups.fixtures import build_world
 from backups.models import BackupDestination, BackupJob, BackupJobStatus
 from testing.helpers import create_managed_zev
@@ -52,6 +54,22 @@ class BackupCommandTests(CommandTestCase):
         job = BackupJob.objects.get()
         self.assertEqual((job.status, job.destination), (BackupJobStatus.COMPLETED, None))
         self.assertEqual(job.archive_location, str(archive))
+
+    def test_a_stalled_cli_backup_never_uploads_to_a_repurposed_destination(self):
+        dest = BackupDestination.objects.create(name="nightly", kind="local", path=self.dest_dir.name)
+        digest = tasks._digest
+
+        def sweep_and_move(path):
+            BackupJob.objects.update(started_at=timezone.now() - timedelta(seconds=retention.hard_limit_s() + 1))
+            self.assertEqual(len(retention.sweep(steps=("stalled",))["stalled"]), 1)
+            BackupDestination.objects.filter(pk=dest.pk).update(path="/repurposed")
+            return digest(path)
+
+        with mock.patch.object(tasks, "_digest", sweep_and_move), mock.patch.object(tasks, "store_archive") as store:
+            with self.assertRaisesMessage(CommandError, "did not finish"):
+                run("openzev_backup", "--destination", "nightly")
+        store.assert_not_called()
+        self.assertEqual(BackupJob.objects.get().status, BackupJobStatus.FAILED)
 
     def test_backs_up_to_a_named_destination(self):
         BackupDestination.objects.create(name="nightly", kind="local", path=self.dest_dir.name)

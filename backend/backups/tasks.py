@@ -22,6 +22,7 @@ from pathlib import Path
 from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -35,7 +36,7 @@ from . import archive, crypto, retention
 from .models import BackupJob, BackupJobScope, BackupJobStatus, BackupJobTrigger, RestoreJob
 from .restore import RestoreError
 from .restore_zev import RestoreRefused, restore_zev
-from .storage import DestinationError, fetch_from_destination, store_archive
+from .storage import DestinationError, fetch_from_destination, storage_location, store_archive
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +189,8 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
         crypto.ensure_backup_creation_allowed()
         if target is None:
             raise DestinationError("This backup has no destination to write to.")
+        if not target.enabled:
+            raise DestinationError("This backup destination is disabled.")
         fingerprint = crypto.active_fingerprint()
 
         with tempfile.TemporaryDirectory(dir=settings.BACKUP_WORK_DIR or None) as work:
@@ -209,6 +212,20 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
 
             sha256, size = _digest(stored)
             name = archive_name_for(job, encrypted=bool(fingerprint))
+            # Even a CLI build can outlast the stalled-job cutoff. Never follow
+            # a destination that was freed and repurposed while we were building.
+            current = BackupJob.objects.select_related("destination").defer("manifest_json").filter(
+                pk=job.pk, status=BackupJobStatus.RUNNING, started_at=job.started_at,
+            ).first()
+            if current is None:
+                return None
+            if destination is None:
+                saved = current.destination
+                if saved is None or saved.pk != target.pk or storage_location(saved) != storage_location(target):
+                    raise DestinationError("The backup destination changed while the archive was being built.")
+                if not saved.enabled:
+                    raise DestinationError("This backup destination is disabled.")
+                target = saved
             location = store_archive(target, stored, name)
     except SoftTimeLimitExceeded:
         logger.exception(Event.BACKUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
@@ -238,7 +255,9 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
         )
         raise
 
-    published = BackupJob.objects.filter(pk=job.pk, status=BackupJobStatus.RUNNING).update(
+    published = BackupJob.objects.filter(
+        pk=job.pk, status=BackupJobStatus.RUNNING, started_at=job.started_at,
+    ).update(
         status=BackupJobStatus.COMPLETED,
         completed_at=timezone.now(),
         archive_name=name,
@@ -328,22 +347,26 @@ def _take_safety_backup(job, *, source, destination):
         raise RestoreError(
             "There is nowhere to write the safety backup. Choose a destination; the restore was not started."
         )
-    backup = BackupJob.objects.create(
-        scope=BackupJobScope.ZEV,
-        zev=Zev.objects.get(pk=job.target_zev_id),
-        trigger=BackupJobTrigger.PRE_RESTORE,
-        destination=None if destination is not None else target,
-        requester=job.requester,
-    )
-    RestoreJob.objects.filter(pk=job.pk).update(safety_backup=backup)
+    with transaction.atomic():
+        backup = BackupJob.objects.create(
+            scope=BackupJobScope.ZEV,
+            zev=Zev.objects.get(pk=job.target_zev_id),
+            trigger=BackupJobTrigger.PRE_RESTORE,
+            destination=None if destination is not None else target,
+            requester=job.requester,
+        )
+        if not RestoreJob.objects.filter(pk=job.pk, status=BackupJobStatus.RUNNING).update(safety_backup=backup):
+            raise RestoreError("The restore is no longer running.")
     try:
-        execute_backup_job(backup.pk, source=source, destination=destination)
+        completed = execute_backup_job(backup.pk, source=source, destination=destination)
     except Exception:
         backup.refresh_from_db()
         raise RestoreError(
             "The safety backup failed, so nothing was restored"
             + (f": {backup.error_message}" if backup.error_message else ".")
         ) from None
+    if completed is None:
+        raise RestoreError("The safety backup did not complete, so nothing was restored.")
     return str(backup.pk)
 
 
@@ -371,6 +394,22 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
             summary=f"Restore of {job.target_zev_name or job.target_zev_id} started.",
         )
 
+    published = False
+
+    def publish(plan):
+        nonlocal published
+        published = RestoreJob.objects.filter(
+            pk=job.pk, status=BackupJobStatus.RUNNING, started_at=job.started_at,
+        ).update(
+            status=BackupJobStatus.COMPLETED,
+            completed_at=timezone.now(),
+            plan_json=plan,
+            target_zev_name=plan["zev"]["name"] or job.target_zev_name,
+            error_message="",
+        )
+        if not published and not job.dry_run:
+            raise RestoreError("The restore is no longer running.")
+
     try:
         with tempfile.TemporaryDirectory(dir=settings.BACKUP_WORK_DIR or None) as work:
             path = Path(archive_file) if archive_file is not None else Path(work) / "backup"
@@ -384,8 +423,10 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
                     str(job.target_zev_id),
                     dry_run=job.dry_run,
                     force=job.force,
+                    preview=job.plan_json.get("preview"),
                     safety_backup=lambda: _take_safety_backup(job, source=source, destination=safety_destination),
                     exclude_job=job.pk,
+                    publish=publish,
                 )
     except SoftTimeLimitExceeded:
         logger.exception(Event.RESTORE_FAILED, extra={"job_id": job.pk, "zev_id": job.target_zev_id})
@@ -430,13 +471,8 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
         raise
 
     plan = result.plan
-    published = RestoreJob.objects.filter(pk=job.pk, status=BackupJobStatus.RUNNING).update(
-        status=BackupJobStatus.COMPLETED,
-        completed_at=timezone.now(),
-        plan_json=plan,
-        target_zev_name=plan["zev"]["name"] or job.target_zev_name,
-        error_message="",
-    )
+    if job.dry_run:
+        publish(plan)
     if not published:
         logger.warning(Event.RESTORE_STOPPED, extra={"job_id": job_id})
         return None
@@ -501,21 +537,21 @@ def enqueue_backup(job) -> bool:
 
 
 def run_scheduled_backup() -> dict:
-    """One whole-instance backup per enabled destination, skipping any that is already busy."""
+    """Queue one instance backup per enabled destination that remains available and idle."""
     from .models import BackupDestination
 
     queued, skipped, failed = [], [], []
     for destination in BackupDestination.objects.filter(enabled=True).order_by("name"):
-        busy = BackupJob.objects.filter(
-            destination=destination, scope=BackupJobScope.INSTANCE,
-            status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING),
-        ).exists()
-        if busy:
-            skipped.append(destination.name)
-            continue
-        job = BackupJob.objects.create(
-            scope=BackupJobScope.INSTANCE, trigger=BackupJobTrigger.SCHEDULED, destination=destination,
-        )
+        with transaction.atomic():
+            current = BackupDestination.objects.select_for_update().filter(pk=destination.pk, enabled=True).first()
+            if current is None or storage_location(current) != storage_location(destination) or current.jobs.filter(
+                scope=BackupJobScope.INSTANCE, status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING),
+            ).exists():
+                skipped.append(destination.name)
+                continue
+            job = BackupJob.objects.create(
+                scope=BackupJobScope.INSTANCE, trigger=BackupJobTrigger.SCHEDULED, destination=current,
+            )
         if enqueue_backup(job):
             queued.append(destination.name)
         else:

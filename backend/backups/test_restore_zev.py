@@ -465,6 +465,25 @@ class ConflictTests(ZevRestoreTestCase):
         restore_from(self.raw, self.alpha_id, force=True)
         self.assertFalse(Invoice.objects.filter(invoice_number="TRF-EXTRA").exists())
 
+    def test_force_does_not_cover_a_changed_invoice_beyond_the_display_limit(self):
+        invoices = []
+        for i in range(22):
+            extra = Invoice.objects.get(pk=self.world.alpha_invoice.pk)
+            extra.pk = None
+            extra.invoice_number = f"TRF-{i}"
+            extra.status = InvoiceStatus.SENT
+            extra.save()
+            invoices.append(extra)
+        preview = restore_from(self.raw, self.alpha_id, dry_run=True).plan
+        listed = [c["detail"] for c in preview["conflicts"]]
+        hidden = next(row for row in invoices if f"{row.invoice_number} (sent)" not in listed)
+        Invoice.objects.filter(pk=hidden.pk).update(status=InvoiceStatus.PAID)
+        safety = mock.Mock()
+        with self.assertRaisesMessage(restore_zev.RestoreRefused, "changed since the preview"):
+            restore_from(self.raw, self.alpha_id, force=True, preview=preview, safety_backup=safety)
+        safety.assert_not_called()
+        self.assertEqual(Invoice.objects.get(pk=hidden.pk).status, InvoiceStatus.PAID)
+
     def test_an_invoice_that_was_only_draft_in_the_backup_is_rolled_back_only_with_force(self):
         Invoice.objects.filter(pk=self.world.alpha_invoice.pk).update(status=InvoiceStatus.DRAFT)
         raw, _ = build()
@@ -624,6 +643,65 @@ class DryRunTests(ZevRestoreTestCase):
 
 
 class SafetyBackupTests(ZevRestoreTestCase):
+    def test_a_failure_to_publish_rolls_back_the_replacement(self):
+        self.damage_alpha()
+        damaged = zev_rows(self.alpha_id)
+        publish = mock.Mock(side_effect=restore.RestoreError("claim lost"))
+        with self.assertRaisesMessage(restore.RestoreError, "claim lost"):
+            restore_from(self.raw, self.alpha_id, publish=publish)
+        self.assertEqual(zev_rows(self.alpha_id), damaged)
+
+    def test_a_rename_during_the_safety_backup_invalidates_the_preview_under_lock(self):
+        self.damage_alpha()
+        preview = restore_from(self.raw, self.alpha_id, dry_run=True).plan
+
+        def safety():
+            Zev.objects.filter(pk=self.alpha_id).update(name="Changed during safety backup")
+            return "safety-job-id"
+
+        with self.assertRaisesMessage(restore_zev.RestoreRefused, "changed since the preview"):
+            restore_from(self.raw, self.alpha_id, preview=preview, safety_backup=safety)
+        self.assertEqual(Zev.objects.get(pk=self.alpha_id).name, "Changed during safety backup")
+
+    def test_force_does_not_cover_another_loss_during_the_safety_backup(self):
+        Invoice.objects.filter(pk=self.world.alpha_invoice.pk).update(status=InvoiceStatus.PAID)
+        preview = restore_from(self.raw, self.alpha_id, dry_run=True).plan
+        self.assertTrue(preview["conflicts"])
+
+        def safety():
+            alice = Participant.objects.get(zev_id=self.alpha_id, party__first_name="Alice")
+            ContractIssue.objects.create(
+                zev_id=self.alpha_id, participant=alice, version=2, document_number="C-LATE", language="de",
+                context_hash="c" * 64, pdf=b"%PDF-new", issued_by=self.world.owner,
+            )
+            return "safety-job-id"
+
+        with self.assertRaisesMessage(restore_zev.RestoreRefused, "changed since the preview"):
+            restore_from(self.raw, self.alpha_id, force=True, preview=preview, safety_backup=safety)
+        self.assertTrue(ContractIssue.objects.filter(document_number="C-LATE").exists())
+
+    def test_recreation_cannot_replace_a_community_that_appeared_after_planning(self):
+        self.damage_alpha()
+        damaged = zev_rows(self.alpha_id)
+        evaluate = restore_zev.evaluate
+
+        def initially_absent(*args, **kwargs):
+            plan = evaluate(*args, **kwargs)
+            if not kwargs.get("lock"):
+                plan["zev"]["exists_now"] = False
+            return plan
+
+        safety = mock.Mock()
+        with mock.patch.object(restore_zev, "evaluate", initially_absent):
+            with self.assertRaisesMessage(restore_zev.RestoreRefused, "changed since the preview"):
+                restore_from(self.raw, self.alpha_id, force=True, safety_backup=safety)
+        safety.assert_not_called()
+        self.assertEqual(zev_rows(self.alpha_id), damaged)
+
+    def test_an_existing_community_needs_the_completed_safety_backup_id(self):
+        with self.assertRaisesMessage(restore.RestoreError, "without a safety backup"):
+            restore_from(self.raw, self.alpha_id, safety_backup=lambda: None)
+
     def test_it_runs_after_the_plan_passes_and_before_the_first_write(self):
         self.damage_alpha()
         damaged = zev_rows(self.alpha_id)

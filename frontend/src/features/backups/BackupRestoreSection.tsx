@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { Stack, Switch } from '@mantine/core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
@@ -11,13 +12,13 @@ import {
     fetchRestoreJob,
     fetchRestoreJobs,
 } from '../../lib/api/backups'
-import { formatApiError } from '../../lib/api/errors'
+import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { Badge } from '../../components/Badge'
 import { DataTable, type ColumnDef } from '../../components/DataTable'
 import { useToast } from '../../lib/toast'
-import type { BackupStatus, RestoreJob } from '../../types/api'
+import type { BackupDestination, BackupStatus, RestoreJob, RestoreJobInput, RestorePlan } from '../../types/api'
 import {
     BACKUP_JOB_STATUS_RANK,
     canStartRestore,
@@ -32,16 +33,30 @@ import {
 } from './backupHelpers'
 import { RestorePlanView } from './RestorePlanView'
 import { EmptyState } from '../../components/EmptyState'
-import { Notice } from '../../components/Notice'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 
 const POLL_MS = 3000
+
+function matchesRequest(job: RestoreJob, request: RestoreJobInput) {
+    return job.source_backup_id === request.source_backup_id &&
+        job.target_zev_id === request.target_zev_id && job.dry_run === request.dry_run
+}
+
+function uncertainSubmission(error: unknown) {
+    if (apiErrorPayload(error)?.code === 'backup_restore_enqueue_failed') return false
+    const status = isAxiosError(error) ? error.response?.status : undefined
+    return !status || status >= 500 || status === 408
+}
 
 /**
  * Preview a single-community restore against live data. To proceed, type the community
  * name and confirm any losses flagged by the preview. Whole-instance restores use the CLI.
  */
-export function BackupRestoreSection({ status }: { status?: BackupStatus } = {}) {
+export function BackupRestoreSection({ status, onTrackingRestore }: {
+    status?: BackupStatus
+    onTrackingRestore?: (active: boolean) => void
+} = {}) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const queryClient = useQueryClient()
@@ -49,11 +64,6 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
 
     const [backupId, setBackupId] = useState('')
     const [zevId, setZevId] = useState('')
-    const [safetyId, setSafetyId] = useState('')
-    const [force, setForce] = useState(false)
-    const [confirmText, setConfirmText] = useState('')
-    const [jobId, setJobId] = useState<string | null>(null)
-
     const backupsQuery = useQuery({ queryKey: queryKeys.backups.jobs(), queryFn: fetchBackupJobs })
     const destinationsQuery = useQuery({ queryKey: queryKeys.backups.destinations(), queryFn: fetchBackupDestinations })
     const historyQuery = useQuery({
@@ -61,73 +71,97 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
         queryFn: fetchRestoreJobs,
         refetchInterval: (query) => (hasActiveRestore(query.state.data) ? POLL_MS : false),
     })
-    const jobQuery = useQuery({
-        queryKey: queryKeys.backups.restore(jobId ?? ''),
-        queryFn: () => fetchRestoreJob(jobId as string),
-        enabled: !!jobId,
-        refetchInterval: (query) => (hasActiveRestore(query.state.data ? [query.state.data] : []) ? POLL_MS : false),
-    })
 
     const backups = restorableBackups(backupsQuery.data)
     const backup = backups.find((job) => job.id === backupId) ?? backups[0]
     const communities = communitiesIn(backup)
     const selectedZev = communities.some((c) => c.id === zevId) ? zevId : (communities[0]?.id ?? '')
     const enabledDestinations = (destinationsQuery.data ?? []).filter((d) => d.enabled)
-    // Default to where the backup itself lives: it is known to be reachable.
-    const safetyDestination = enabledDestinations.some((d) => d.id === safetyId)
-        ? safetyId
-        : (enabledDestinations.find((d) => d.id === backup?.destination_id) ?? enabledDestinations[0])?.id ?? ''
+    // Detached previews still refresh history, even after the settings tab unmounts.
+    const start = {
+        mutationFn: (request: RestoreJobInput) => createRestoreJob(request),
+        onSettled: () => {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.backups.restores(), exact: true })
+        },
+    }
+    const preview = useMutation(start)
+    const apply = useMutation({
+        ...start,
+        onError: (error) => {
+            const uncertain = uncertainSubmission(error)
+            if (uncertain || apiErrorPayload(error)?.code === 'backup_restore_preview_stale') preview.reset()
+            if (!uncertain) pushToast(formatApiError(error), 'error')
+        },
+    })
+    const { variables: request, data: created } = apply.isSuccess ? apply : preview
+    const { reset: forgetPreview, variables: pendingPreview } = preview
+    const selected = pendingPreview?.source_backup_id === backup?.id && pendingPreview?.target_zev_id === selectedZev
+    useLayoutEffect(() => {
+        if (pendingPreview && !selected) forgetPreview()
+    }, [pendingPreview, selected, forgetPreview])
 
-    const job = jobQuery.data
+    const jobId = created && request && matchesRequest(created, request) ? created.id : ''
+    const jobQuery = useQuery({
+        queryKey: queryKeys.backups.restore(jobId),
+        queryFn: () => fetchRestoreJob(jobId),
+        enabled: !!jobId,
+        initialData: jobId ? created : undefined,
+        refetchInterval: (query) => (hasActiveRestore(query.state.data ? [query.state.data] : []) ? POLL_MS : false),
+    })
+    const result = jobQuery.data
+    const tracked = result && result.id === jobId && request && matchesRequest(result, request) ? result : null
+    // An applied restore owns its outcome even if its new safety backup
+    // pushes the source out of the recent-backups list.
+    const job = request?.dry_run && !selected ? null : tracked
     const plan = readPlan(job)
-    const previewReady = !!job && job.dry_run && job.status === 'completed' && !!plan
-    const confirmWith = plan ? confirmationName(plan) : ''
-
+    const mismatched = (created && !jobId) || (result && !tracked) || (plan && plan.zev.id !== request?.target_zev_id)
+    const previewReady = selected && !mismatched && job?.dry_run && job.status === 'completed' && !!plan
     // A finished restore changed data all over the app; nothing cached can be trusted.
-    const finishedRestore = useRef<string | null>(null)
+    const finishedJob = useRef<string | null>(null)
     useEffect(() => {
-        if (job && !job.dry_run && job.status === 'completed' && finishedRestore.current !== job.id) {
-            finishedRestore.current = job.id
+        if (!tracked || hasActiveRestore([tracked]) || finishedJob.current === tracked.id) return
+        finishedJob.current = tracked.id
+        if (!tracked.dry_run && tracked.status === 'completed') {
             void queryClient.invalidateQueries()
+        } else {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.backups.restores(), exact: true })
+            if (tracked.safety_backup_id) void queryClient.invalidateQueries({ queryKey: queryKeys.backups.jobs() })
         }
-    }, [job, queryClient])
+    }, [tracked, queryClient])
 
-    function reset(next: { backupId?: string; zevId?: string }) {
-        if (next.backupId !== undefined) setBackupId(next.backupId)
-        if (next.zevId !== undefined) setZevId(next.zevId)
-        setJobId(null)
-        setForce(false)
-        setConfirmText('')
+    const active = tracked?.status === 'queued' || tracked?.status === 'running'
+    const restoring = apply.isPending || (active && !tracked.dry_run)
+    const running = preview.isPending || apply.isPending || active
+    const uncertain = apply.isError && uncertainSubmission(apply.error)
+    const waitingForHistory = uncertain && (historyQuery.isFetching || historyQuery.isError ||
+        hasActiveRestore(historyQuery.data?.filter((entry) => entry.target_zev_id === selectedZev)))
+    const canPreview = !!backup && !!selectedZev && !running && !waitingForHistory
+
+    function submitPreview() {
+        if (!canPreview) return
+        // Pin implicit defaults so a newly completed backup cannot displace them.
+        setBackupId(backup.id)
+        setZevId(selectedZev)
+        apply.reset()
+        onTrackingRestore?.(false)
+        preview.mutate({ source_backup_id: backup.id, target_zev_id: selectedZev, dry_run: true }, {
+            onError: (error) => pushToast(formatApiError(error), 'error'),
+        })
     }
 
-    const start = useMutation({
-        mutationFn: (dryRun: boolean) =>
-            createRestoreJob({
-                source_backup_id: backup!.id,
-                target_zev_id: selectedZev,
-                dry_run: dryRun,
-                ...(dryRun ? {} : { force }),
-                ...(!dryRun && plan?.zev.exists_now && safetyDestination ? { safety_destination_id: safetyDestination } : {}),
-            }),
-        onSuccess: (created) => {
-            setJobId(created.id)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.backups.restores() })
-        },
-        onError: (error) => pushToast(formatApiError(error), 'error'),
-    })
-
-    const running = job?.status === 'queued' || job?.status === 'running'
-    const canPreview = !!backup && !!selectedZev && !start.isPending && !running
-    const restoreBlockedByEncryption = isBackupCreationBlocked(status) && (plan?.zev.exists_now ?? false)
-    const canApply =
-        previewReady &&
-        !!plan &&
-        canStartRestore(plan, force) &&
-        confirmText.trim() === confirmWith &&
-        (!plan.zev.exists_now || !!safetyDestination) &&
-        !restoreBlockedByEncryption &&
-        !start.isPending &&
-        !running
+    function submitRestore(force: boolean, safetyDestination: string) {
+        if (!previewReady || !job || !plan || running || !canStartRestore(plan, force)) return
+        // Preserve a submitted restore across tab changes until the next preview.
+        onTrackingRestore?.(true)
+        apply.mutate({
+            source_backup_id: backup.id,
+            target_zev_id: selectedZev,
+            dry_run: false,
+            preview_id: job.id,
+            force,
+            ...(plan.zev.exists_now ? { safety_destination_id: safetyDestination } : {}),
+        })
+    }
 
     return (
         <section className="card page-stack">
@@ -153,13 +187,16 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                     className="page-stack"
                     onSubmit={(event) => {
                         event.preventDefault()
-                        if (canPreview) start.mutate(true)
+                        submitPreview()
                     }}
                 >
                     <div className="form-grid form-grid--fit form-grid--fit-wide">
                         <label>
                             <span>{t('pages.backups.restore.backup')}</span>
-                            <select value={backup?.id ?? ''} onChange={(event) => reset({ backupId: event.target.value, zevId: '' })}>
+                            <select value={backup?.id ?? ''} disabled={restoring} onChange={(event) => {
+                                setBackupId(event.target.value)
+                                setZevId('')
+                            }}>
                                 {backups.map((candidate) => (
                                     <option key={candidate.id} value={candidate.id}>
                                         {t('pages.backups.restore.backupOption', {
@@ -176,7 +213,7 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                         </label>
                         <label>
                             <span>{t('pages.backups.restore.community')}</span>
-                            <select value={selectedZev} onChange={(event) => reset({ zevId: event.target.value })}>
+                            <select value={selectedZev} disabled={restoring} onChange={(event) => setZevId(event.target.value)}>
                                 {communities.map((community) => (
                                     <option key={community.id} value={community.id}>{community.name}</option>
                                 ))}
@@ -194,9 +231,19 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
             )}
 
             {running && (
-                <div className="info-banner">
-                    {job?.dry_run ? t('pages.backups.restore.previewRunning') : t('pages.backups.restore.restoreRunning')}
+                <div className="info-banner" role="status">
+                    {restoring ? t('pages.backups.restore.restoreRunning') : t('pages.backups.restore.previewRunning')}
                 </div>
+            )}
+
+            {uncertain && <Notice tone="warning">{t('pages.backups.restore.uncertain')}</Notice>}
+
+            {mismatched && <Notice tone="error">{t('pages.backups.restore.mismatch')}</Notice>}
+
+            {jobQuery.isError && (
+                <Notice tone="warning" onRetry={() => void jobQuery.refetch()} isRetrying={jobQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
             )}
 
             {job?.status === 'failed' && (
@@ -213,10 +260,12 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                 </Notice>
             )}
 
-            {plan && job && job.status !== 'queued' && job.status !== 'running' && (
+            {!mismatched && plan && job && job.status !== 'queued' && job.status !== 'running' && (
                 <div className="page-stack">
                     <h4 className="m-0">
-                        {job.dry_run ? t('pages.backups.restore.previewTitle', { name: plan.zev.name }) : t('pages.backups.restore.restoredTitle', { name: plan.zev.name })}
+                        {!job.dry_run && job.status === 'completed'
+                            ? t('pages.backups.restore.restoredTitle', { name: plan.zev.name })
+                            : t('pages.backups.restore.previewTitle', { name: plan.zev.name })}
                     </h4>
                     {!job.dry_run && job.status === 'completed' && (
                         <div className="success-banner">
@@ -232,81 +281,119 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
             )}
 
             {previewReady && plan && (
-                <div className="page-stack" style={{ borderTop: '1px solid var(--border-default)', paddingTop: '1rem' }}>
-                    {hardConflicts(plan).length > 0 ? (
-                        <Notice tone="error">{t('pages.backups.restore.blocked')}</Notice>
-                    ) : (
-                        <>
-                            {restoreBlockedByEncryption && (
-                                <Notice tone="error">{t('pages.backups.restore.blockedByEncryption')}</Notice>
-                            )}
-                            <Stack gap="xs" className="warning-banner">
-                                <div>
-                                    {plan.zev.exists_now
-                                        ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
-                                        : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
-                                </div>
-                                <div>{t('pages.backups.restore.managementWarning')}</div>
-                                <div>{t('pages.backups.restore.linkWarning')}</div>
-                            </Stack>
-
-                            {forceableConflicts(plan).length > 0 && (
-                                <Switch
-                                    checked={force}
-                                    onChange={(event) => setForce(event.currentTarget.checked)}
-                                    label={t('pages.backups.restore.force')}
-                                />
-                            )}
-
-                            {plan.zev.exists_now && (
-                                <label>
-                                    <span>{t('pages.backups.restore.safetyDestination')}</span>
-                                    <select value={safetyDestination} onChange={(event) => setSafetyId(event.target.value)}>
-                                        {enabledDestinations.length === 0 && (
-                                            <option value="">{t('pages.backups.jobs.noDestination')}</option>
-                                        )}
-                                        {enabledDestinations.map((destination) => (
-                                            <option key={destination.id} value={destination.id}>{destination.name}</option>
-                                        ))}
-                                    </select>
-                                    <span className="muted">{t('pages.backups.restore.safetyHint')}</span>
-                                </label>
-                            )}
-
-                            <label>
-                                <span>{t('pages.backups.restore.confirm', { name: confirmWith })}</span>
-                                <input
-                                    value={confirmText}
-                                    onChange={(event) => setConfirmText(event.target.value)}
-                                    autoComplete="off"
-                                    aria-label={t('pages.backups.restore.confirmLabel')}
-                                />
-                            </label>
-
-                            <div className="actions-row">
-                                <button
-                                    type="button"
-                                    className="button button-danger"
-                                    disabled={!canApply}
-                                    onClick={() => start.mutate(false)}
-                                >
-                                    <FontAwesomeIcon icon={faRotateLeft} fixedWidth />
-                                    {t('pages.backups.restore.apply')}
-                                </button>
-                            </div>
-                        </>
-                    )}
-                </div>
+                <RestoreConfirmation
+                    key={jobId}
+                    plan={plan}
+                    enabledDestinations={enabledDestinations}
+                    sourceDestinationId={backup.destination_id}
+                    restoreBlockedByEncryption={plan.zev.exists_now && isBackupCreationBlocked(status)}
+                    pending={apply.isPending}
+                    onApply={submitRestore}
+                />
             )}
 
-            {historyQuery.isError && !historyQuery.data ? (
-                <Notice tone="error" onRetry={() => void historyQuery.refetch()} isRetrying={historyQuery.isFetching}>
-                    {t('pages.backups.restore.historyLoadError')}
-                </Notice>
-            ) : (
-                <RestoreHistory jobs={historyQuery.data ?? []} loading={historyQuery.isLoading} />
+            {historyQuery.isError && (
+                <QueryErrorNotice query={historyQuery} messageKey="pages.backups.restore.historyLoadError" />
             )}
+            <RestoreHistory jobs={historyQuery.data ?? []} loading={historyQuery.isLoading} />
         </section>
+    )
+}
+
+function RestoreConfirmation({
+    plan, enabledDestinations, sourceDestinationId, restoreBlockedByEncryption, pending, onApply,
+}: {
+    plan: RestorePlan
+    enabledDestinations: BackupDestination[]
+    sourceDestinationId: string | null
+    restoreBlockedByEncryption: boolean
+    pending: boolean
+    onApply: (force: boolean, safetyId: string) => void
+}) {
+    const { t } = useTranslation()
+    const defaultId = (enabledDestinations.find((d) => d.id === sourceDestinationId) ?? enabledDestinations[0])?.id ?? ''
+    const [safetyId, setSafetyId] = useState(defaultId)
+    const [force, setForce] = useState(false)
+    const [confirmText, setConfirmText] = useState('')
+
+    // An automatic fallback needs fresh consent. An explicit change does not.
+    if (safetyId !== defaultId && !enabledDestinations.some((d) => d.id === safetyId)) {
+        setSafetyId(defaultId)
+        setConfirmText('')
+        setForce(false)
+    }
+    const confirmWith = confirmationName(plan)
+    const canApply = !pending && !restoreBlockedByEncryption && canStartRestore(plan, force) &&
+        !!confirmWith && confirmText.trim() === confirmWith && (!plan.zev.exists_now || !!safetyId)
+
+    return (
+        <div className="page-stack" style={{ borderTop: '1px solid var(--border-default)', paddingTop: '1rem' }}>
+            {hardConflicts(plan).length > 0 ? (
+                <Notice tone="error">{t('pages.backups.restore.blocked')}</Notice>
+            ) : (
+                <>
+                    {restoreBlockedByEncryption && (
+                        <Notice tone="error">{t('pages.backups.restore.blockedByEncryption')}</Notice>
+                    )}
+                    <Stack gap="xs" className="warning-banner">
+                        <div>
+                            {plan.zev.exists_now
+                                ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
+                                : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
+                        </div>
+                        <div>{t('pages.backups.restore.managementWarning')}</div>
+                        <div>{t('pages.backups.restore.linkWarning')}</div>
+                    </Stack>
+
+                    {forceableConflicts(plan).length > 0 && (
+                        <Switch
+                            disabled={pending}
+                            checked={force}
+                            onChange={(event) => setForce(event.currentTarget.checked)}
+                            label={t('pages.backups.restore.force')}
+                        />
+                    )}
+
+                    {plan.zev.exists_now && (
+                        <label>
+                            <span>{t('pages.backups.restore.safetyDestination')}</span>
+                            <select disabled={pending} value={safetyId} onChange={(event) => setSafetyId(event.target.value)}>
+                                {enabledDestinations.length === 0 && (
+                                    <option value="">{t('pages.backups.jobs.noDestination')}</option>
+                                )}
+                                {enabledDestinations.map((destination) => (
+                                    <option key={destination.id} value={destination.id}>{destination.name}</option>
+                                ))}
+                            </select>
+                            <span className="muted">{t('pages.backups.restore.safetyHint')}</span>
+                        </label>
+                    )}
+
+                    <label>
+                        <span>{t('pages.backups.restore.confirm', { name: confirmWith })}</span>
+                        <input
+                            disabled={pending}
+                            value={confirmText}
+                            onChange={(event) => setConfirmText(event.target.value)}
+                            autoComplete="off"
+                            aria-label={t('pages.backups.restore.confirmLabel')}
+                        />
+                    </label>
+
+                    <div className="actions-row">
+                        <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={!canApply}
+                            onClick={() => onApply(force, safetyId)}
+                        >
+                            <FontAwesomeIcon icon={faRotateLeft} fixedWidth />
+                            {t('pages.backups.restore.apply')}
+                        </button>
+                    </div>
+                </>
+            )}
+        </div>
     )
 }
 

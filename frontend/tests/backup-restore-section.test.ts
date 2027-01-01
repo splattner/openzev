@@ -1,9 +1,10 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { BackupRestoreSection } from '../src/features/backups/BackupRestoreSection'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import type { BackupDestination, BackupJob, BackupStatus, RestoreConflict, RestoreJob, RestorePlan } from '../src/types/api'
 
 // `t` returns the key, so assertions read as "this message is shown".
@@ -93,8 +94,15 @@ function setup({ backups = [backup()], destinations = [disk, other], history = [
 }
 
 const cleanups: (() => void)[] = []
-afterEach(() => { cleanups.splice(0).forEach((cleanup) => cleanup()); vi.clearAllMocks() })
+afterEach(() => {
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    notifyManager.setScheduler(defaultScheduler)
+    vi.useRealTimers()
+    vi.clearAllMocks()
+})
 beforeEach(() => {
+    // Deliver TanStack notifications inside act without sleeping between interactions.
+    notifyManager.setScheduler(queueMicrotask)
     Object.defineProperty(window, 'matchMedia', {
         writable: true, configurable: true,
         value: (query: string) => ({
@@ -104,21 +112,20 @@ beforeEach(() => {
     })
 })
 
-async function render(status?: BackupStatus) {
+async function render(
+    status?: BackupStatus, client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    onTrackingRestore?: (active: boolean) => void,
+) {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
     await act(async () => root.render(
         createElement(QueryClientProvider, { client },
-            createElement(MantineProvider, null, createElement(BackupRestoreSection, { status }))),
+            createElement(MantineProvider, null, createElement(BackupRestoreSection, { status, onTrackingRestore }))),
     ))
-    await settle()
     return container
 }
-
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
 
 function setValue(element: HTMLInputElement | HTMLSelectElement, value: string) {
     const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
@@ -132,7 +139,6 @@ const button = (container: Element, text: string) =>
 async function click(element: Element | undefined | null) {
     expect(element).toBeTruthy()
     await act(async () => { (element as HTMLElement).click() })
-    await settle()
 }
 
 const selects = (container: Element) => Array.from(container.querySelectorAll('select'))
@@ -143,6 +149,21 @@ async function preview(container: Element, finished: RestoreJob = job()) {
     api.createRestoreJob.mockResolvedValue({ ...finished, status: 'queued', plan_json: {} })
     api.fetchRestoreJob.mockResolvedValue(finished)
     await click(button(container, 'pages.backups.restore.preview'))
+}
+
+async function delayPreview(container: Element) {
+    const { promise, resolve } = Promise.withResolvers<RestoreJob>()
+    api.createRestoreJob.mockReturnValueOnce(promise)
+    await click(button(container, 'pages.backups.restore.preview'))
+    return resolve
+}
+
+async function confirmedPreview(onTrackingRestore?: (active: boolean) => void) {
+    setup()
+    const container = await render(undefined, undefined, onTrackingRestore)
+    await preview(container)
+    await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+    return container
 }
 
 describe('choosing what to restore', () => {
@@ -175,6 +196,100 @@ describe('choosing what to restore', () => {
 })
 
 describe('previewing', () => {
+    it('discards a delayed response even after switching away and back to the same community', async () => {
+        setup()
+        const container = await render()
+        const finish = await delayPreview(container)
+        await act(async () => setValue(selects(container)[1], 'z2'))
+        await act(async () => setValue(selects(container)[1], 'z1'))
+        const before = api.fetchRestoreJobs.mock.calls.length
+        await act(async () => finish(job()))
+        expect(api.fetchRestoreJobs.mock.calls.length).toBeGreaterThan(before)
+        expect(api.fetchRestoreJob).not.toHaveBeenCalled()
+        expect(confirmInput(container)).toBeNull()
+        expect(button(container, 'pages.backups.restore.apply')).toBeUndefined()
+    })
+
+    it('keeps only the newest preview when the previous request returns after a backup and target change', async () => {
+        setup({ backups: [backup(), backup({ id: 'b2' })] })
+        const container = await render()
+        const finish = await delayPreview(container)
+        await act(async () => setValue(selects(container)[0], 'b2'))
+        await act(async () => setValue(selects(container)[1], 'z2'))
+        const second = job({
+            id: 'r2', source_backup_id: 'b2', target_zev_id: 'z2', target_zev_name: 'Bergblick',
+            plan_json: plan({ zev: { id: 'z2', name: 'Bergblick', exists_now: true, current_name: 'Bergblick' } }),
+        })
+        await preview(container, second)
+        await act(async () => finish(job()))
+        expect(api.fetchRestoreJob).not.toHaveBeenCalledWith('r1')
+        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        expect(button(container, 'pages.backups.restore.apply')?.disabled).toBe(true)
+        await act(async () => setValue(confirmInput(container)!, 'Bergblick'))
+        api.createRestoreJob.mockResolvedValue({ ...second, id: 'r3', dry_run: false })
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(api.createRestoreJob).toHaveBeenLastCalledWith({
+            source_backup_id: 'b2', target_zev_id: 'z2', preview_id: 'r2', dry_run: false, force: false, safety_destination_id: disk.id,
+        })
+    })
+
+    it('pins the preview through a prepend and forgets it permanently on automatic fallback', async () => {
+        setup()
+        const client = new QueryClient()
+        const container = await render(undefined, client)
+        await preview(container)
+        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        const newer = backup({ id: 'b2' })
+        const refresh = async (rows: BackupJob[]) => {
+            await act(async () => { client.setQueryData(queryKeys.backups.jobs(), rows) })
+        }
+        await refresh([newer, backup()])
+        expect(selects(container)[0].value).toBe('b1')
+        expect(confirmInput(container)?.value).toBe('Sonnenhof')
+        await refresh([newer])
+        expect(selects(container)[0].value).toBe('b2')
+        expect(confirmInput(container)).toBeNull()
+        await refresh([backup()])
+        expect(button(container, 'pages.backups.restore.apply')).toBeUndefined()
+    })
+
+    it('refuses a created job that belongs to another backup', async () => {
+        setup()
+        const container = await render()
+        await preview(container, job({ source_backup_id: 'b2' }))
+        expect(api.fetchRestoreJob).not.toHaveBeenCalled()
+        expect(container.textContent).toContain('pages.backups.restore.mismatch')
+        expect(confirmInput(container)).toBeNull()
+    })
+
+    it('keeps polling a queued preview and retries only the failed read', async () => {
+        setup()
+        const container = await render()
+        api.createRestoreJob.mockResolvedValue(job({ status: 'queued', plan_json: {} }))
+        api.fetchRestoreJob.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(job())
+        await click(button(container, 'pages.backups.restore.preview'))
+        expect(container.querySelector('.warning-banner')?.textContent).toContain('common.refreshError')
+        expect(confirmInput(container)).toBeNull()
+        await click(button(container, 'common.retry'))
+        expect(api.fetchRestoreJob).toHaveBeenLastCalledWith('r1')
+        expect(api.createRestoreJob).toHaveBeenCalledTimes(1)
+        expect(confirmInput(container)).toBeTruthy()
+    })
+
+    it.each([
+        job({ id: 'other' }), job({ source_backup_id: 'b2' }), job({ target_zev_id: 'z2' }), job({ dry_run: false }),
+        job({ plan_json: plan({ zev: { ...plan().zev, id: 'z2' } }) }),
+    ])('rejects a mismatched polled job or plan %#', async (result) => {
+        setup()
+        const container = await render()
+        api.createRestoreJob.mockResolvedValue(job({ status: 'queued', plan_json: {} }))
+        api.fetchRestoreJob.mockResolvedValue(result)
+        await click(button(container, 'pages.backups.restore.preview'))
+        expect(container.textContent).toContain('pages.backups.restore.mismatch')
+        expect(button(container, 'pages.backups.restore.apply')).toBeUndefined()
+        expect(confirmInput(container)).toBeNull()
+    })
+
     it('asks the server for a dry run of the chosen community and shows the plan it returns', async () => {
         setup()
         const container = await render()
@@ -224,6 +339,37 @@ describe('previewing', () => {
 })
 
 describe('applying', () => {
+    it('clears the name, override and safety choice when previewing the same target again', async () => {
+        setup()
+        const container = await render()
+        const conflicts = plan({ conflicts: [soft] })
+        await preview(container, job({ plan_json: conflicts }))
+        await act(async () => setValue(selects(container)[2], other.id))
+        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        await click(container.querySelector('input[type="checkbox"]'))
+        expect(button(container, 'pages.backups.restore.apply')?.disabled).toBe(false)
+        await preview(container, job({ id: 'r2', plan_json: conflicts }))
+        expect(selects(container)[2].value).toBe(disk.id)
+        expect(confirmInput(container)?.value).toBe('')
+        expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false)
+        expect(button(container, 'pages.backups.restore.apply')?.disabled).toBe(true)
+    })
+
+    it('reads from a disabled source and requires an enabled destination to apply', async () => {
+        setup({ destinations: [{ ...disk, enabled: false }, other] })
+        const client = new QueryClient()
+        const container = await render(undefined, client)
+        await preview(container)
+        expect(api.createRestoreJob).toHaveBeenCalledWith({ source_backup_id: 'b1', target_zev_id: 'z1', dry_run: true })
+        expect(selects(container)[2].value).toBe(other.id)
+        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        expect(button(container, 'pages.backups.restore.apply')?.disabled).toBe(false)
+        await act(async () => { client.setQueryData(queryKeys.backups.destinations(), [{ ...disk, enabled: false }]) })
+        expect(confirmInput(container)?.value).toBe('')
+        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        expect(button(container, 'pages.backups.restore.apply')?.disabled).toBe(true)
+    })
+
     it('is not offered until the community\'s name has been typed', async () => {
         setup()
         const container = await render()
@@ -237,14 +383,11 @@ describe('applying', () => {
     })
 
     it('starts a real restore with the safety destination, and no force unless asked', async () => {
-        setup()
-        const container = await render()
-        await preview(container)
-        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        const container = await confirmedPreview()
         api.createRestoreJob.mockResolvedValue(job({ id: 'r2', dry_run: false, status: 'queued', plan_json: {} }))
         await click(button(container, 'pages.backups.restore.apply'))
         expect(api.createRestoreJob).toHaveBeenLastCalledWith({
-            source_backup_id: 'b1', target_zev_id: 'z1', dry_run: false, force: false, safety_destination_id: 'd-disk',
+            source_backup_id: 'b1', target_zev_id: 'z1', preview_id: 'r1', dry_run: false, force: false, safety_destination_id: 'd-disk',
         })
     })
 
@@ -268,12 +411,10 @@ describe('applying', () => {
     })
 
     it('lets the safety backup go somewhere else', async () => {
-        setup()
-        const container = await render()
-        await preview(container)
-        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+        const container = await confirmedPreview()
         const safety = selects(container).find((s) => Array.from(s.options).some((o) => o.textContent === 'offsite'))!
         await act(async () => setValue(safety, 'd-other'))
+        expect(confirmInput(container)?.value).toBe('Sonnenhof')
         api.createRestoreJob.mockResolvedValue(job({ id: 'r2', dry_run: false, status: 'queued', plan_json: {} }))
         await click(button(container, 'pages.backups.restore.apply'))
         expect(api.createRestoreJob.mock.calls.at(-1)![0].safety_destination_id).toBe('d-other')
@@ -317,22 +458,111 @@ describe('applying', () => {
         expect(container.querySelector('input[type="checkbox"]')).toBeNull()
     })
 
-    it('reports a finished restore and refreshes what the rest of the app has cached', async () => {
-        setup()
-        const container = await render()
-        await preview(container)
-        await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
+    it('preserves a confirmed preview when the server confirms the job was never queued', async () => {
+        const container = await confirmedPreview()
+        api.createRestoreJob.mockRejectedValueOnce({
+            isAxiosError: true, response: { status: 503, data: { code: 'backup_restore_enqueue_failed', detail: 'Rejected.' } },
+        })
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(pushToast).toHaveBeenCalledWith(expect.any(String), 'error')
+        expect(confirmInput(container)?.value).toBe('Sonnenhof')
+        api.createRestoreJob.mockResolvedValue(job({ id: 'r2', dry_run: false }))
+        api.fetchRestoreJob.mockResolvedValue(job({ id: 'r2', dry_run: false }))
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(api.createRestoreJob.mock.calls.map(([input]) => input.preview_id)).toEqual([undefined, 'r1', 'r1'])
+    })
+
+    it('checks history after a lost response and never offers to resubmit the same confirmation', async () => {
+        const tracking = vi.fn()
+        const container = await confirmedPreview(tracking)
+        const { promise, reject } = Promise.withResolvers<RestoreJob>()
+        api.createRestoreJob.mockReturnValueOnce(promise)
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(tracking).toHaveBeenLastCalledWith(true)
+        api.fetchRestoreJobs.mockRejectedValueOnce(new Error('offline'))
+        await act(async () => reject(new Error('lost response')))
+        expect(container.textContent).toContain('pages.backups.restore.uncertain')
+        expect(confirmInput(container)).toBeNull()
+        expect(button(container, 'pages.backups.restore.preview')?.disabled).toBe(true)
+        expect(tracking).toHaveBeenLastCalledWith(true)
+        await click(button(container, 'common.retry'))
+        expect(button(container, 'pages.backups.restore.preview')?.disabled).toBe(false)
+        expect(api.createRestoreJob).toHaveBeenCalledTimes(2)
+        await preview(container, job({ id: 'r3' }))
+        expect(tracking).toHaveBeenLastCalledWith(false)
+    })
+
+    it('clears the confirmation if the server rejects the preview as stale', async () => {
+        const container = await confirmedPreview()
+        api.createRestoreJob.mockRejectedValueOnce({
+            isAxiosError: true, response: { status: 409, data: { code: 'backup_restore_preview_stale', detail: 'Preview again.' } },
+        })
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(confirmInput(container)).toBeNull()
+        expect(button(container, 'pages.backups.restore.preview')?.disabled).toBe(false)
+    })
+
+    it.each(['Retry', 'poll'])('keeps an accepted restore locked after a failed status request until %s recovers it', async (via) => {
+        if (via === 'poll') vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+        const tracking = vi.fn()
+        const container = await confirmedPreview(tracking)
         const finished = job({
             id: 'r2', dry_run: false, plan_json: plan({ restored: { 'zev.Zev': 1, 'metering.MeterReading': 100 }, safety_backup_id: 's1' }),
         })
         api.createRestoreJob.mockResolvedValue({ ...finished, status: 'queued', plan_json: {} })
-        api.fetchRestoreJob.mockResolvedValue(finished)
+        api.fetchRestoreJob.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(finished)
         const before = api.fetchBackupJobs.mock.calls.length
+        // The safety copy pushes the source off the first page of recent jobs.
+        api.fetchBackupJobs.mockResolvedValue([backup({ id: 's1' })])
         await click(button(container, 'pages.backups.restore.apply'))
-        await settle()
+        expect(tracking).toHaveBeenLastCalledWith(true)
+        expect(container.textContent).toContain('pages.backups.restore.restoreRunning')
+        expect(button(container, 'pages.backups.restore.preview')?.disabled).toBe(true)
+        expect(selects(container).map(select => select.disabled)).toEqual([true, true])
+        expect(container.querySelector('.warning-banner')?.textContent).toContain('common.refreshError')
+        if (via === 'poll') {
+            await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+        } else {
+            await click(button(container, 'common.retry'))
+        }
+        expect(api.createRestoreJob).toHaveBeenCalledTimes(2)
+        expect(tracking).toHaveBeenLastCalledWith(true)
+        expect(api.fetchRestoreJob).toHaveBeenLastCalledWith('r2')
+        expect(selects(container).every(select => !select.disabled)).toBe(true)
+        expect(selects(container)[0].value).toBe('s1')
         expect(container.querySelector('.success-banner')?.textContent).toContain('pages.backups.restore.done#101')
         expect(container.querySelector('.success-banner')?.textContent).toContain('pages.backups.restore.safetyTaken')
         expect(api.fetchBackupJobs.mock.calls.length).toBeGreaterThan(before)
+    })
+
+    it('refreshes after a restore that finished before the create response even if status is unavailable', async () => {
+        const container = await confirmedPreview()
+        api.createRestoreJob.mockResolvedValue(job({
+            id: 'r2', dry_run: false, plan_json: plan({ restored: { 'zev.Zev': 1 } }),
+        }))
+        api.fetchRestoreJob.mockRejectedValue(new Error('offline'))
+        const before = api.fetchBackupJobs.mock.calls.length
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(api.fetchRestoreJob).toHaveBeenCalledWith('r2')
+        expect(container.querySelector('.success-banner')?.textContent).toContain('pages.backups.restore.done#1')
+        expect(api.fetchBackupJobs.mock.calls.length).toBeGreaterThan(before)
+    })
+
+    it('shows the refusal plan without claiming success if the real POST already failed and status is unavailable', async () => {
+        const container = await confirmedPreview()
+        const before = api.fetchBackupJobs.mock.calls.length
+        api.createRestoreJob.mockResolvedValue(job({
+            id: 'r2', dry_run: false, status: 'failed', error_message: 'Restore refused', safety_backup_id: 's1',
+            plan_json: plan({ conflicts: [hard], blocked: true }),
+        }))
+        api.fetchRestoreJob.mockRejectedValue(new Error('offline'))
+        await click(button(container, 'pages.backups.restore.apply'))
+        expect(api.fetchBackupJobs.mock.calls.length).toBeGreaterThan(before)
+        expect(container.textContent).toContain('pages.backups.restore.failed')
+        expect(container.textContent).toContain('pages.backups.restore.conflict.meter_id_owned_by_other_zev')
+        expect(container.textContent).not.toContain('pages.backups.restore.restoredTitle')
+        expect(container.querySelector('.success-banner')).toBeNull()
+        expect(confirmInput(container)).toBeNull()
     })
 
     it('goes back to the start when a different community is chosen', async () => {

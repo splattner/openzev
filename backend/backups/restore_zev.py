@@ -16,6 +16,7 @@ the operation even with ``force``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Callable
@@ -243,12 +244,17 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
                   for name in _listed(list(linked.order_by("pk").values_list("organisation_name", flat=True)))]
 
     # Overridable: things a restore would destroy or roll back that were issued to someone.
+    # The displayed lists are capped. Bind consent to every affected record,
+    # including changes of status and replacements with the same label.
+    losses = []
     invoice_model = apps.get_model("invoices.Invoice")
     deleted, reverted = [], []
     for row in invoice_model._base_manager.filter(zev_id=facts.zev_id, status__in=_LOCKED_STATUSES).values(
         "pk", "status", "invoice_number"
     ):
         key = str(row["pk"])
+        if facts.invoices.get(key) != row["status"]:
+            losses.append(("invoice", key, row["status"], facts.invoices.get(key)))
         if key not in facts.invoices:
             deleted.append(f"{row['invoice_number']} ({row['status']})")
         elif facts.invoices[key] != row["status"]:
@@ -257,20 +263,20 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
     conflicts += [_conflict("sent_invoice_reverted", d, overridable=True) for d in _listed(reverted)]
 
     contract_model = apps.get_model("invoices.ContractIssue")
-    lost_contracts = [
-        f"{row['document_number']} (v{row['version']})"
-        for row in contract_model._base_manager.filter(zev_id=facts.zev_id).values("pk", "document_number", "version")
-        if str(row["pk"]) not in facts.contract_issue_ids
-    ]
+    lost_contracts = []
+    for row in contract_model._base_manager.filter(zev_id=facts.zev_id).values("pk", "document_number", "version"):
+        if str(row["pk"]) not in facts.contract_issue_ids:
+            losses.append(("contract", str(row["pk"]), row["version"]))
+            lost_contracts.append(f"{row['document_number']} (v{row['version']})")
     conflicts += [_conflict("contract_issue_deleted", d, overridable=True) for d in _listed(lost_contracts)]
 
     # Delivered to a participant, so the restore would take back something they already hold.
     document_model = apps.get_model("inbox.DeliveredDocument")
-    lost_documents = [
-        f"{row['title']} ({row['kind']})"
-        for row in document_model._base_manager.filter(zev_id=facts.zev_id).values("pk", "title", "kind")
-        if str(row["pk"]) not in facts.delivered_document_ids
-    ]
+    lost_documents = []
+    for row in document_model._base_manager.filter(zev_id=facts.zev_id).values("pk", "title", "kind"):
+        if str(row["pk"]) not in facts.delivered_document_ids:
+            losses.append(("document", str(row["pk"])))
+            lost_documents.append(f"{row['title']} ({row['kind']})")
     conflicts += [_conflict("delivered_document_deleted", d, overridable=True) for d in _listed(lost_documents)]
 
     # Hard: forcing these would corrupt something else.
@@ -317,6 +323,8 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
     restore_model = apps.get_model("backups.RestoreJob")
     busy = restore_model._base_manager.filter(target_zev_id=facts.zev_id, status__in=("queued", "running"))
     if exclude_job is not None:
+        if lock and not busy.select_for_update().filter(pk=exclude_job, status="running").exists():
+            raise RestoreError("The restore is no longer running.")
         busy = busy.exclude(pk=exclude_job)
     if busy.exists():
         conflicts.append(_conflict("restore_in_progress", "another restore of this community is running", overridable=False))
@@ -333,10 +341,21 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
         "accounts": {"relink": sum(1 for v in mapping.values() if v is not None), "missing": missing},
         "media": {"files": facts.media_files, "missing": facts.media_missing},
         "conflicts": conflicts,
+        "loss_digest": hashlib.sha256(json.dumps(sorted(losses)).encode()).hexdigest(),
         "blocked": blocked,
         "safety_backup_id": None,
         "restored": None,
     }
+
+
+def _check_plan(plan: dict, preview: dict | None, *, force: bool) -> None:
+    if preview is not None and (
+        plan["zev"] != preview["zev"] or (force and plan["loss_digest"] != preview["loss_digest"])
+    ):
+        plan["blocked"] = True
+        raise RestoreRefused("The community or affected records changed since the preview. Preview the restore again.", plan)
+    if plan["blocked"]:
+        raise _refusal(plan)
 
 
 def _refusal(plan: dict) -> RestoreRefused:
@@ -449,8 +468,10 @@ def restore_zev(
     *,
     dry_run: bool = False,
     force: bool = False,
+    preview: dict | None = None,
     safety_backup: Callable[[], str | None] | None = None,
     exclude_job=None,
+    publish: Callable[[dict], None] | None = None,
     progress: Callable[[str], None] = lambda message: None,
 ) -> ZevRestoreResult:
     """Restore one community from the backup in ``source``.
@@ -460,6 +481,7 @@ def restore_zev(
     ``RestoreRefused``. ``safety_backup`` runs after the plan passes and before
     the first write; it returns the id of a backup of the community as it is now
     (or ``None`` when it does not exist yet), and if it raises nothing is written.
+    For a real restore, ``publish`` records the outcome in the replacement transaction.
     """
     zev_id = str(zev_id)
     with archive.open_archive(source) as zf:
@@ -487,8 +509,7 @@ def restore_zev(
             plan["restored"] = None
             return ZevRestoreResult(plan=plan, report=report)
 
-        if plan["blocked"]:
-            raise _refusal(plan)
+        _check_plan(plan, preview, force=force)
 
         safety_id = None
         if safety_backup is not None and plan["zev"]["exists_now"]:
@@ -509,9 +530,12 @@ def restore_zev(
                 # community (contract issuance does) for the whole restore.
                 zev_model.objects.select_for_update().filter(pk=zev_id).first()
                 fresh = evaluate(facts, force=force, exclude_job=exclude_job, lock=True)
-                plan.update({key: fresh[key] for key in ("zev", "sections", "accounts", "conflicts", "blocked")})
-                if plan["blocked"]:
-                    raise _refusal(plan)
+                # Direct API and CLI restores still recheck the losses seen before copying.
+                expected = preview or plan.copy()
+                plan.update(fresh, safety_backup_id=safety_id)
+                _check_plan(plan, expected, force=force)
+                if safety_backup is not None and plan["zev"]["exists_now"] and not safety_id:
+                    raise RestoreError("The community exists without a safety backup. Preview the restore again.")
 
                 progress("Replacing the community's data…")
                 # Invalidate pending work and mappings against the pre-restore identities.
@@ -557,6 +581,11 @@ def restore_zev(
                 progress("Restoring invoice PDFs…")
                 _restore_media(zf, manifest, referenced, report, undo, only_zev=zev_id)
                 _reconcile_sequences(report, [p.label for _, parts in _scoped_parts() for p in parts])
+                # Commit the replacement and the job outcome together. A concurrent
+                # sweep must never report failure for a restore that took effect.
+                plan["restored"] = dict(sorted(report.counts.items()))
+                if publish is not None:
+                    publish(plan)
         except (IntegrityError, DatabaseError) as exc:
             logger.exception(Event.RESTORE_FAILED, extra={"error_code": "database_rejected"})
             undo.rollback()
@@ -569,5 +598,4 @@ def restore_zev(
         finally:
             undo.close()
 
-        plan["restored"] = dict(sorted(report.counts.items()))
         return ZevRestoreResult(plan=plan, report=report, safety_backup_id=safety_id)

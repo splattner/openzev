@@ -293,8 +293,10 @@ S3 credentials are taken from the first of these that applies:
    for service accounts on Kubernetes).
 
 Use **Test** on a destination to write and delete a small probe object before
-relying on it. Deleting a destination never deletes the archives already written
-there.
+relying on it. To move future backups, add a new destination and disable the old
+one. Its archives stay readable, and retention and expiry still apply. To change
+an S3 endpoint or region, the new connection must reach every stored backup.
+Choose an enabled destination for any new safety backup.
 
 ## Taking a backup
 
@@ -369,6 +371,7 @@ Changes take effect without a restart.
 Every destination has **Keep the latest**. Set it to `7` and, after each new backup
 finishes, the destination keeps the seven newest backups of each kind — the whole
 instance, and each community separately — and deletes the files of older ones.
+Communities still count separately after permanent deletion.
 
 - **The default is `0`: keep everything.** Nothing is ever deleted unless you turn
   this on.

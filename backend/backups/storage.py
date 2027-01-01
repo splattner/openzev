@@ -30,6 +30,16 @@ class DestinationError(Exception):
     """Storing to, or probing, a destination failed; ``str(exc)`` is user-safe."""
 
 
+def storage_location(destination) -> tuple:
+    """The storage address used to write and find files, independent of credentials."""
+    if destination.kind == "s3":
+        return (
+            destination.kind, destination.endpoint_url, destination.region,
+            destination.bucket, destination.prefix.strip("/"),
+        )
+    return destination.kind, Path(destination.path)
+
+
 # ── local ────────────────────────────────────────────────────────────────────
 
 def validate_local_path(path: str) -> str | None:
@@ -129,7 +139,7 @@ def _explain_s3(exc: Exception) -> str:
     return "Could not talk to the storage service."
 
 
-def s3_client(destination):
+def s3_client(destination, *, short_request=False):
     """A boto3 S3 client for ``destination``, honouring the credential precedence.
 
     Environment credentials beat stored ones beat boto3's default chain (an
@@ -142,6 +152,9 @@ def s3_client(destination):
         "retries": {"max_attempts": 5, "mode": "standard"},
         "signature_version": "s3v4",
     }
+    if short_request:
+        # Bound metadata checks and deletes independently of large transfers.
+        options.update(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2, "mode": "standard"})
     if destination.endpoint_url:
         # Path-style addressing suits MinIO/Garage and most self-hosted stores.
         # boto3 1.36+ also adds an integrity checksum to every upload by default,
@@ -230,6 +243,23 @@ def _s3_object(destination, location: str) -> tuple[str, str]:
     return bucket, key
 
 
+def check_s3_archives(destination, archives: set[tuple[str, int | None]]) -> None:
+    """Check each recorded object at the proposed endpoint without downloading it."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    if not archives:
+        return
+    try:
+        client = s3_client(destination, short_request=True)
+        for location, size in archives:
+            bucket, key = _s3_object(destination, location)
+            info = client.head_object(Bucket=bucket, Key=key)
+            if size is not None and info.get("ContentLength") != size:
+                raise DestinationError("The archive size does not match.")
+    except (BotoCoreError, ClientError) as exc:
+        raise DestinationError(_explain_s3(exc)) from exc
+
+
 def _download_s3(source, bucket: str, key: str, target: Path) -> None:
     from boto3.s3.transfer import TransferConfig
     from botocore.exceptions import BotoCoreError, ClientError
@@ -310,7 +340,7 @@ def delete_from_destination(destination, location: str) -> bool:
         try:
             # S3 deletes are idempotent: a missing key is not an error, so a
             # separate existence check would only add a race.
-            s3_client(destination).delete_object(Bucket=bucket, Key=key)
+            s3_client(destination, short_request=True).delete_object(Bucket=bucket, Key=key)
         except (BotoCoreError, ClientError) as exc:
             raise DestinationError(_explain_s3(exc)) from exc
         return True

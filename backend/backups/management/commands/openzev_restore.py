@@ -22,6 +22,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from audit.models import AuditEventSource
 from backups import archive, crypto, restore
@@ -107,7 +108,7 @@ class Command(BaseCommand):
         """``(saved destination or None, ad-hoc destination or None)`` for the safety backup."""
         if options["destination"]:
             try:
-                saved = BackupDestination.objects.get(name=options["destination"])
+                saved = BackupDestination.objects.select_for_update().get(name=options["destination"])
             except BackupDestination.DoesNotExist:
                 raise CommandError(f"No backup destination named {options['destination']!r}.") from None
             if not saved.enabled:
@@ -132,17 +133,20 @@ class Command(BaseCommand):
             raise CommandError(f"Cannot read {options['source']}: {exc.strerror}.") from exc
         zev_id, name = self._resolve_zev(options["zev"])
         needs_safety = not options["dry_run"] and bool(name)
-        saved, adhoc = self._safety_destination(options, needed=needs_safety)
-        if needs_safety:
-            try:
-                crypto.ensure_backup_creation_allowed()
-            except crypto.BackupCryptoError as exc:
-                raise CommandError(str(exc)) from exc
+        with transaction.atomic():
+            if not RestoreJob.reserve_target(zev_id):
+                raise CommandError("A restore is already queued or running for this community.")
+            saved, adhoc = self._safety_destination(options, needed=needs_safety)
+            if needs_safety:
+                try:
+                    crypto.ensure_backup_creation_allowed()
+                except crypto.BackupCryptoError as exc:
+                    raise CommandError(str(exc)) from exc
 
-        job = RestoreJob.objects.create(
-            target_zev_id=zev_id, target_zev_name=name, source_description=options["source"][:500],
-            dry_run=options["dry_run"], force=options["force"], safety_destination=saved,
-        )
+            job = RestoreJob.objects.create(
+                target_zev_id=zev_id, target_zev_name=name, source_description=options["source"][:500],
+                dry_run=options["dry_run"], force=options["force"], safety_destination=saved,
+            )
         self.stdout.write(f"{'Previewing the restore of' if job.dry_run else 'Restoring'} {name or zev_id}…")
         plan = None
         try:
@@ -160,6 +164,9 @@ class Command(BaseCommand):
             job.refresh_from_db()
             raise CommandError(job.error_message or f"Restore failed: {exc}") from exc
 
+        if plan is None:
+            job.refresh_from_db()
+            raise CommandError(job.error_message or "The restore did not complete. Check the restore history.")
         self._print_plan(plan, forced=job.force)
         if job.dry_run and plan["blocked"]:
             raise CommandError("This restore would be refused; see the problems above.")

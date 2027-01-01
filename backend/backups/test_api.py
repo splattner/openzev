@@ -5,7 +5,9 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -13,7 +15,7 @@ from accounts.models import UserRole
 from audit.models import AuditEvent
 from backups import tasks
 from backups.fixtures import build_world
-from backups.models import BackupDestination, BackupJob, BackupJobStatus
+from backups.models import BackupDestination, BackupJob, BackupJobStatus, RestoreJob
 from testing.helpers import authenticate, make_user
 
 BASE = "/api/v1/backups"
@@ -45,6 +47,7 @@ class PermissionTests(ApiTestCase):
             ("post", f"{BASE}/destinations/"),
             ("get", f"{BASE}/destinations/{destination.pk}/"),
             ("patch", f"{BASE}/destinations/{destination.pk}/"),
+            ("put", f"{BASE}/destinations/{destination.pk}/"),
             ("delete", f"{BASE}/destinations/{destination.pk}/"),
             ("post", f"{BASE}/destinations/{destination.pk}/test/"),
             ("get", f"{BASE}/jobs/"),
@@ -81,6 +84,14 @@ class PermissionTests(ApiTestCase):
 
 
 class DestinationCrudTests(ApiTestCase):
+    def test_admin_options_can_inspect_put_without_taking_a_write_lock(self):
+        destination = self.local_destination()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.options(f"{BASE}/destinations/{destination.pk}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("PUT", response.data["actions"])
+        self.assertFalse(any("FOR UPDATE" in q["sql"] and "backups_backupdestination" in q["sql"] for q in queries))
+
     def test_create_a_local_destination(self):
         response = self.client.post(
             f"{BASE}/destinations/", {"name": "nightly", "kind": "local", "path": self.dest_dir.name}, format="json",
@@ -216,13 +227,139 @@ class DestinationCrudTests(ApiTestCase):
         )
         response = self.client.delete(f"{BASE}/destinations/{destination.pk}/")
         self.assertEqual(response.status_code, 409)
-        self.assertIn("1 backup(s)", response.data["detail"])
+        self.assertIn("delete its backup files first", response.data["detail"])
         self.assertTrue(BackupDestination.objects.filter(pk=destination.pk).exists())
 
     def test_a_destination_with_a_running_backup_cannot_be_deleted(self):
         destination = self.local_destination()
         BackupJob.objects.create(destination=destination, status=BackupJobStatus.RUNNING)
         self.assertEqual(self.client.delete(f"{BASE}/destinations/{destination.pk}/").status_code, 409)
+
+    def test_a_stored_archive_stays_downloadable_after_refusing_a_move_or_kind_change(self):
+        destination = self.local_destination()
+        job = BackupJob.objects.create(destination=destination)
+        tasks.execute_backup_job(job.pk)
+        job.refresh_from_db()
+        url = f"{BASE}/destinations/{destination.pk}/"
+        for method, payload in (
+            (self.client.patch, {"path": f"{destination.path}/moved", "enabled": False}),
+            (self.client.put, {"name": "moved", "kind": "s3", "bucket": "other", "path": ""}),
+        ):
+            response = method(url, payload, format="json")
+            self.assertEqual(response.status_code, 409, response.content)
+            self.assertEqual(response.data["code"], "backup_destination_in_use")
+        self.assertFalse(AuditEvent.objects.filter(action_type="backup_destination.update").exists())
+        destination.refresh_from_db()
+        self.assertEqual((destination.path, destination.enabled), (self.dest_dir.name, True))
+        download = self.client.get(f"{BASE}/jobs/{job.pk}/download/")
+        self.assertEqual(b"".join(download.streaming_content), Path(job.archive_location).read_bytes())
+
+    def test_an_address_can_change_only_after_active_jobs_and_stored_files_are_gone(self):
+        destination = self.local_destination()
+        url = f"{BASE}/destinations/{destination.pk}/"
+        payload = {"path": f"{destination.path}/moved"}
+        job = BackupJob.objects.create(destination=destination)
+        for status in ("queued", "running"):
+            BackupJob.objects.filter(pk=job.pk).update(status=status)
+            self.assertEqual(self.client.patch(url, payload, format="json").status_code, 409)
+        BackupJob.objects.filter(pk=job.pk).update(status="failed")
+        BackupJob.objects.create(destination=destination, status="completed", artifact_deleted_at=timezone.now())
+        self.assertEqual(self.client.patch(url, payload, format="json").status_code, 200)
+        destination.refresh_from_db()
+        self.assertEqual(destination.path, payload["path"])
+
+    @override_settings(BACKUP_ENCRYPTION_KEYS=[KEY])
+    def test_s3_address_is_protected_but_credentials_and_other_settings_remain_editable(self):
+        destination = self.local_destination(kind="s3", path="", bucket="mine", prefix="nightly")
+        BackupJob.objects.create(destination=destination, status="completed", archive_location="s3://mine/nightly/a.zip")
+        url = f"{BASE}/destinations/{destination.pk}/"
+        for field, value in (("bucket", "other"), ("prefix", "weekly")):
+            with self.subTest(field=field):
+                response = self.client.patch(url, {field: value}, format="json")
+                self.assertEqual(response.status_code, 409, response.content)
+        response = self.client.patch(url, {
+            "kind": "s3", "name": "renamed", "bucket": "mine", "prefix": "nightly/", "retention_count": 3,
+            "enabled": False, "access_key_id": "key", "secret_access_key": "new", "server_side_encryption": "",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        destination.refresh_from_db()
+        self.assertEqual((destination.name, destination.enabled, destination.retention_count), ("renamed", False, 3))
+        self.assertEqual(destination.secret_access_key, "new")
+
+    @mock.patch("backups.storage.s3_client")
+    def test_repair_s3_connection_only_when_archives_are_reachable_with_the_expected_size(self, client):
+        from botocore.exceptions import EndpointConnectionError
+
+        destination = self.local_destination(kind="s3", path="", bucket="mine", prefix="nightly")
+        BackupJob.objects.create(
+            destination=destination, status="completed", archive_location="s3://mine/nightly/a.zip", archive_bytes=123,
+        )
+        url = f"{BASE}/destinations/{destination.pk}/"
+        repair = {"endpoint_url": "https://new.example.org", "region": "us-east-1"}
+        head = client.return_value.head_object
+        head.side_effect = [EndpointConnectionError(endpoint_url="redacted"), {"ContentLength": 222}, {"ContentLength": 123}]
+        for _ in range(2):
+            response = self.client.patch(url, repair, format="json")
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.data["code"], "backup_destination_unverified")
+            destination.refresh_from_db()
+            self.assertFalse(destination.endpoint_url)
+        self.assertEqual(self.client.patch(url, repair, format="json").status_code, 200)
+        head.assert_called_with(Bucket="mine", Key="nightly/a.zip")
+        self.assertEqual(client.call_args.args[0].endpoint_url, repair["endpoint_url"])
+        BackupJob.objects.create(destination=destination)
+        response = self.client.patch(url, {"region": "us-west-1"}, format="json")
+        self.assertEqual(response.data["code"], "backup_destination_busy")
+        self.assertEqual(head.call_count, 3)
+
+    @mock.patch("backups.storage.s3_client")
+    def test_a_connection_repair_checks_older_safety_copies_and_rechecks_after_remote_io(self, client):
+        from botocore.exceptions import ClientError
+
+        destination = self.local_destination(kind="s3", path="", bucket="mine")
+        archives = [
+            BackupJob.objects.create(
+                destination=destination, status="completed", trigger=trigger, completed_at=timezone.now(),
+                archive_location=f"s3://mine/{trigger}.zip", archive_bytes=10,
+            )
+            for trigger in ("pre_restore", "manual")
+        ]
+        url = f"{BASE}/destinations/{destination.pk}/"
+        repair = {"endpoint_url": "https://new.example.org"}
+
+        def missing_safety_copy(*, Bucket, Key):
+            if Key == "pre_restore.zip":
+                raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+            return {"ContentLength": 10}
+
+        head = client.return_value.head_object
+        head.side_effect = missing_safety_copy
+        self.assertEqual(self.client.patch(url, repair, format="json").data["code"], "backup_destination_unverified")
+        BackupJob.objects.filter(pk=archives[0].pk).update(artifact_deleted_at=timezone.now())
+
+        def concurrent_backup(**kwargs):
+            BackupJob.objects.create(destination=destination, status="completed", archive_location="s3://mine/new.zip")
+            return {"ContentLength": 10}
+
+        head.side_effect = concurrent_backup
+        self.assertEqual(self.client.patch(url, repair, format="json").data["code"], "backup_destination_changed")
+        destination.refresh_from_db()
+        self.assertFalse(destination.endpoint_url)
+        head.side_effect = None
+        head.return_value = {"ContentLength": 10}
+        self.assertEqual(self.client.patch(url, repair, format="json").status_code, 200)
+
+    def test_a_pending_restore_reserves_its_safety_destination_but_a_preview_does_not(self):
+        destination = self.local_destination()
+        url = f"{BASE}/destinations/{destination.pk}/"
+        payload = {"path": f"{destination.path}/moved"}
+        job = RestoreJob.objects.create(target_zev_id=self.world.alpha.pk, safety_destination=destination, dry_run=False)
+        self.assertEqual(self.client.patch(url, payload, format="json").status_code, 409)
+        RestoreJob.objects.filter(pk=job.pk).update(status="running")
+        self.assertEqual(self.client.delete(url).status_code, 409)
+        RestoreJob.objects.filter(pk=job.pk).update(status="failed")
+        RestoreJob.objects.create(target_zev_id=self.world.beta.pk, safety_destination=destination, dry_run=True)
+        self.assertEqual(self.client.patch(url, payload, format="json").status_code, 200)
 
     def test_failed_backups_do_not_hold_a_destination(self):
         destination = self.local_destination()
@@ -334,6 +471,23 @@ class JobCreateTests(ApiTestCase):
         self.assertEqual(job.status, BackupJobStatus.FAILED)
         self.assertNotIn("broker down", job.error_message)
         self.assertTrue(AuditEvent.objects.filter(action_type="backup.failed").exists())
+
+    def test_a_lost_broker_acknowledgement_cannot_strand_a_completed_backup(self):
+        destination = self.local_destination()
+
+        def completed(job_id):
+            BackupJob.objects.filter(pk=job_id).update(status=BackupJobStatus.COMPLETED, completed_at=timezone.now())
+            raise RuntimeError("acknowledgement lost")
+
+        with mock.patch("backups.views.transaction.on_commit", side_effect=lambda fn: fn()), \
+                mock.patch.object(tasks.run_backup_job, "delay", side_effect=completed), \
+                self.assertLogs("backups.views", level="ERROR"):
+            response = self.client.post(
+                f"{BASE}/jobs/", {"scope": "instance", "destination_id": str(destination.pk)}, format="json",
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.data["status"], BackupJobStatus.COMPLETED)
+        self.assertEqual(self.client.delete(f"{BASE}/destinations/{destination.pk}/").status_code, 409)
 
     def test_validation(self):
         destination = self.local_destination()

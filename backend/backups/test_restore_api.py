@@ -2,19 +2,61 @@
 
 import tempfile
 import uuid
-from unittest import mock
+from unittest import mock, skipUnless
 
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import AppSettings, UserRole
 from audit.models import AuditEvent
-from backups import tasks
+from backups import retention, tasks
 from backups.fixtures import build_world
 from backups.models import BackupDestination, BackupJob, BackupJobStatus, RestoreJob
+from backups.serializers import RestoreJobCreateSerializer
 from invoices.models import Credit, Invoice
-from testing.helpers import authenticate
+from testing.helpers import authenticate, make_user
+from zev.test_manager_concurrency import contend
 
 BASE = "/api/v1/backups"
+
+
+@skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL transaction locks")
+class RestoreAdmissionTests(TransactionTestCase):
+    def setUp(self):
+        AppSettings.load()
+        self.admin = make_user("restore_admin", UserRole.ADMIN)
+        self.target = str(uuid.uuid4())
+        self.manifest = {"zevs": [{"id": self.target, "name": "Purged"}]}
+
+    def preview(self, backup):
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        return client.post(f"{BASE}/restores/", {
+            "source_backup_id": str(backup.pk), "target_zev_id": self.target,
+        }, format="json")
+
+    def test_deletion_waits_for_restore_admission_then_respects_its_claim(self):
+        backup = BackupJob.objects.create(status="completed", manifest_json=self.manifest)
+        with mock.patch.object(tasks.run_restore_job, "delay"), \
+                mock.patch.object(retention, "delete_from_destination") as delete:
+            accepted, deleted = contend(
+                lambda: self.preview(backup),
+                lambda: retention.delete_artifact(backup, reason=retention.REASON_MANUAL),
+            )
+        self.assertEqual(accepted.status_code, 202)
+        self.assertIsNone(deleted)
+        delete.assert_not_called()
+
+    def test_two_archives_cannot_queue_restores_for_the_same_absent_community(self):
+        first, second = [BackupJob.objects.create(status="completed", manifest_json=self.manifest) for _ in range(2)]
+        with mock.patch.object(tasks.run_restore_job, "delay") as delay:
+            accepted, refused = contend(lambda: self.preview(first), lambda: self.preview(second))
+        self.assertEqual((accepted.status_code, refused.status_code), (202, 409))
+        self.assertEqual(refused.data["code"], "backup_restore_active")
+        self.assertEqual(RestoreJob.objects.get().source_backup_id, first.pk)
+        delay.assert_called_once_with(str(accepted.data["id"]))
 
 
 class RestoreApiTestCase(TestCase):
@@ -88,6 +130,148 @@ class CreateTests(RestoreApiTestCase):
         self.assertFalse(job.dry_run)
         self.assertEqual(job.safety_destination_id, self.destination.pk)
 
+    def test_a_file_deleted_between_validation_and_claim_cannot_start_a_restore(self):
+        validate = RestoreJobCreateSerializer.validate
+
+        def delete_after_validation(serializer, attrs):
+            data = validate(serializer, attrs)
+            BackupJob.objects.filter(pk=self.backup.pk).update(artifact_deleted_at=timezone.now())
+            return data
+
+        with mock.patch.object(RestoreJobCreateSerializer, "validate", delete_after_validation):
+            response, delay = self.create({"dry_run": False})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("source_backup_id", response.data)
+        self.assertFalse(RestoreJob.objects.exists())
+        delay.assert_not_called()
+
+    def test_safety_destination_must_still_exist_be_enabled_and_have_the_same_address_at_admission(self):
+        validate = RestoreJobCreateSerializer.validate
+        for change in ({"enabled": False}, {"path": "/moved"}, None):
+            dest = BackupDestination.objects.create(name=str(uuid.uuid4()), path=self.dest_dir.name)
+
+            def change_destination(serializer, attrs):
+                data = validate(serializer, attrs)
+                target = BackupDestination.objects.filter(pk=dest.pk)
+                if change:
+                    target.update(**change)
+                else:
+                    target.delete()
+                return data
+
+            with mock.patch.object(RestoreJobCreateSerializer, "validate", change_destination):
+                response, delay = self.create({"dry_run": False, "safety_destination_id": str(dest.pk)})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("safety_destination_id", response.data)
+            delay.assert_not_called()
+        self.assertFalse(RestoreJob.objects.exists())
+
+    def test_an_older_manifest_name_does_not_prevent_applying_the_verified_archive(self):
+        self.backup = self.completed_backup(scope="zev", zev=self.world.alpha)
+        self.backup.manifest_json["zevs"][0]["name"] = "Before the snapshot"
+        self.backup.save(update_fields=["manifest_json"])
+        preview, _ = self.create({})
+        tasks.execute_restore_job(preview.data["id"])
+        response, _ = self.create({"dry_run": False, "preview_id": preview.data["id"]})
+        self.assertEqual(response.status_code, 202, response.content)
+        self.assertEqual(response.data["target_zev_name"], "Alpha")
+        self.assertEqual(response.data["plan_json"], {})
+        event = AuditEvent.objects.get(action_type="restore.created", target_id=response.data["id"])
+        self.assertEqual(event.metadata_json["preview_id"], str(preview.data["id"]))
+        tasks.execute_restore_job(response.data["id"])
+        self.assertEqual(RestoreJob.objects.get(pk=response.data["id"]).status, "completed")
+
+    def test_a_disabled_source_can_be_previewed_then_restored_to_an_enabled_safety_destination(self):
+        BackupDestination.objects.filter(pk=self.destination.pk).update(enabled=False)
+        preview, _ = self.create({})
+        self.assertEqual(preview.status_code, 202, preview.content)
+        tasks.execute_restore_job(preview.data["id"])
+        job = RestoreJob.objects.get(pk=preview.data["id"])
+        self.assertEqual(job.status, BackupJobStatus.COMPLETED)
+        self.assertIsNone(job.safety_destination_id)
+        self.assertIsNone(job.safety_backup_id)
+        for fields in ({}, {"safety_destination_id": str(self.destination.pk)}):
+            response, delay = self.create({"dry_run": False, **fields})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("safety_destination_id", response.data)
+            delay.assert_not_called()
+        with tempfile.TemporaryDirectory() as directory:
+            other = BackupDestination.objects.create(name="other", path=directory)
+            response, _ = self.create({
+                "dry_run": False, "safety_destination_id": str(other.pk), "preview_id": preview.data["id"],
+            })
+            self.assertEqual(response.status_code, 202, response.content)
+            tasks.execute_restore_job(response.data["id"])
+            restored = RestoreJob.objects.get(pk=response.data["id"])
+            self.assertEqual(restored.status, BackupJobStatus.COMPLETED)
+            self.assertEqual(restored.safety_backup.destination_id, other.pk)
+
+    def test_apply_rejects_a_preview_for_another_backup_target_or_requester(self):
+        preview, _ = self.create({})
+        tasks.execute_restore_job(preview.data["id"])
+        other = self.completed_backup()
+        apply = {"dry_run": False, "force": True, "preview_id": preview.data["id"]}
+        for changes in (
+            {"source_backup_id": str(other.pk)}, {"target_zev_id": str(self.world.beta.pk)},
+            {"preview_id": str(uuid.uuid4())},
+        ):
+            response, delay = self.create({**apply, **changes})
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.data["code"], "backup_restore_preview_stale")
+            delay.assert_not_called()
+        RestoreJob.objects.filter(pk=preview.data["id"]).update(requester=self.world.owner)
+        response, delay = self.create(apply)
+        self.assertEqual(response.status_code, 409)
+        delay.assert_not_called()
+        self.assertFalse(RestoreJob.objects.filter(dry_run=False).exists())
+
+    def test_a_recreation_preview_cannot_authorize_a_replacement(self):
+        preview = RestoreJob.objects.create(
+            target_zev_id=self.world.alpha.pk, requester=self.world.admin, source_backup=self.backup,
+            status="completed", dry_run=True,
+            plan_json={"loss_digest": "unused", "zev": {
+                "id": str(self.world.alpha.pk), "name": self.world.alpha.name, "exists_now": False, "current_name": "",
+            }},
+        )
+        response, delay = self.create({"preview_id": str(preview.pk), "dry_run": False, "force": True})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "backup_restore_preview_stale")
+        delay.assert_not_called()
+        self.assertFalse(RestoreJob.objects.filter(dry_run=False).exists())
+
+    def test_renaming_the_target_while_queued_invalidates_the_confirmed_name(self):
+        preview, _ = self.create({})
+        tasks.execute_restore_job(preview.data["id"])
+        response, _ = self.create({"preview_id": preview.data["id"], "dry_run": False})
+        self.assertEqual(response.status_code, 202, response.content)
+        self.world.alpha.name = "Changed while queued"
+        self.world.alpha.save(update_fields=["name"])
+        with self.assertRaisesMessage(tasks.RestoreRefused, "changed since the preview"):
+            tasks.execute_restore_job(response.data["id"])
+        self.world.alpha.refresh_from_db()
+        self.assertEqual(self.world.alpha.name, "Changed while queued")
+        job = RestoreJob.objects.get(pk=response.data["id"])
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertTrue(job.plan_json["blocked"])
+        self.assertEqual(job.plan_json["zev"]["current_name"], "Changed while queued")
+        self.assertIsNone(job.safety_backup_id)
+
+    def test_disabling_a_safety_destination_after_submission_stops_the_restore(self):
+        other = BackupDestination.objects.create(name="other", path=self.dest_dir.name)
+        response, _ = self.create({"dry_run": False, "safety_destination_id": str(other.pk)})
+        self.assertEqual(response.status_code, 202)
+        BackupDestination.objects.filter(pk=other.pk).update(enabled=False)
+        self.world.alpha.name = "Keep this name"
+        self.world.alpha.save(update_fields=["name"])
+        with mock.patch.object(tasks, "store_archive") as store, self.assertRaisesMessage(tasks.RestoreError, "disabled"):
+            tasks.execute_restore_job(response.data["id"])
+        store.assert_not_called()
+        self.world.alpha.refresh_from_db()
+        self.assertEqual(self.world.alpha.name, "Keep this name")
+        job = RestoreJob.objects.get(pk=response.data["id"])
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertEqual(job.safety_backup.status, BackupJobStatus.FAILED)
+
     def test_a_real_restore_refuses_when_the_safety_backup_cannot_be_encrypted(self):
         cases = [
             ([], True, "backup_encryption_required"),
@@ -107,6 +291,7 @@ class CreateTests(RestoreApiTestCase):
 
     @override_settings(BACKUP_ENCRYPTION_KEYS=[], BACKUP_REQUIRE_ENCRYPTION=True)
     def test_preview_and_recreation_need_no_safety_backup_key(self):
+        BackupDestination.objects.filter(pk=self.destination.pk).update(enabled=False)
         preview, _ = self.create({"dry_run": True})
         self.assertEqual(preview.status_code, 202)
         RestoreJob.objects.all().delete()
@@ -116,6 +301,7 @@ class CreateTests(RestoreApiTestCase):
         self.world.alpha.delete()
         recreation, _ = self.create({"dry_run": False, "target_zev_id": str(zev_id)})
         self.assertEqual(recreation.status_code, 202, recreation.content)
+        self.assertIsNone(RestoreJob.objects.get(pk=recreation.data["id"]).safety_destination_id)
 
     def test_the_response_says_which_backup_it_came_from(self):
         response, _ = self.create({})
@@ -189,6 +375,7 @@ class CreateTests(RestoreApiTestCase):
         self.assertEqual(first.status_code, 202)
         second, delay = self.create({})
         self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.data["code"], "backup_restore_active")
         delay.assert_not_called()
         # Another community is unaffected.
         third, _ = self.create({"target_zev_id": str(self.world.beta.pk)})
@@ -210,10 +397,29 @@ class CreateTests(RestoreApiTestCase):
                 format="json",
             )
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["code"], "backup_restore_enqueue_failed")
         job = RestoreJob.objects.get()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertIsNotNone(job.completed_at)
         self.assertNotIn("broker down", job.error_message)
         self.assertTrue(AuditEvent.objects.filter(action_type="restore.failed").exists())
+
+    def test_a_lost_broker_acknowledgement_cannot_fail_a_claimed_restore(self):
+        def claimed(job_id):
+            RestoreJob.objects.filter(pk=job_id).update(status=BackupJobStatus.RUNNING, started_at=timezone.now())
+            raise RuntimeError("acknowledgement lost")
+
+        with mock.patch("backups.views.transaction.on_commit", side_effect=lambda fn: fn()), \
+                mock.patch.object(tasks.run_restore_job, "delay", side_effect=claimed), \
+                self.assertLogs("backups.views", level="ERROR"):
+            response = self.client.post(
+                f"{BASE}/restores/",
+                {"source_backup_id": str(self.backup.pk), "target_zev_id": str(self.world.alpha.pk), "dry_run": False},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.data["status"], BackupJobStatus.RUNNING)
+        self.assertFalse(AuditEvent.objects.filter(action_type="restore.failed").exists())
 
 
 class ReadTests(RestoreApiTestCase):

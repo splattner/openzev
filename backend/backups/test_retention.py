@@ -17,6 +17,8 @@ from backups import retention, storage, tasks
 from backups.fixtures import build_world
 from backups.models import BackupDestination, BackupJob, BackupJobStatus, RestoreJob
 from backups.test_destinations import FakeS3
+from zev.models import Zev
+from zev.purge import purge_zev
 
 
 class SweepTestCase(TestCase):
@@ -89,6 +91,60 @@ class RetentionTests(SweepTestCase):
         retention.sweep()
         self.assertTrue(all(self.exists(j) for j in (instance, alpha, beta)))
 
+    def test_purged_communities_keep_independent_copies_even_when_their_names_match(self):
+        BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)
+        first, second = [Zev.objects.create(name="Shared name", disabled_at=timezone.now()) for _ in range(2)]
+        oldest = self.backup(scope="zev", zev=first)
+        only = self.backup(scope="zev", zev=second)
+        newest = self.backup(scope="zev", zev=first)
+        safety = self.backup(scope="zev", zev=second, trigger="pre_restore")
+        purge_zev(first)
+        purge_zev(second)
+        self.assertEqual(BackupJob.objects.filter(scope="zev", zev__isnull=True).count(), 4)
+        self.assertEqual(retention.sweep(dry_run=True)["retention"], [oldest.archive_name])
+        self.assertTrue(self.exists(oldest))
+        self.assertEqual(retention.sweep()["retention"], [oldest.archive_name])
+        self.assertFalse(self.exists(oldest))
+        self.assertTrue(all(self.exists(job) for job in (only, newest, safety)))
+
+    def test_partial_or_conflicting_metadata_neither_displaces_a_usable_copy_nor_gets_deleted(self):
+        BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)
+        only = self.backup(scope="zev", zev=self.world.alpha)
+        manifest = only.manifest_json
+        for partial in (
+            {}, {"zev_id": manifest["zev_id"]}, {"zevs": manifest["zevs"]},
+            {**manifest, "zev_id": str(self.world.beta.pk)}, {**manifest, "zevs": [None]},
+            {**manifest, "kind": "transfer"}, {**manifest, "scope": "instance"},
+        ):
+            BackupJob.objects.create(
+                destination=self.destination, status="completed", completed_at=timezone.now(),
+                scope="zev", manifest_json=partial,
+            )
+        self.assertEqual(retention.sweep()["retention"], [])
+        self.assertTrue(self.exists(only))
+        latest = self.backup(scope="zev", zev=self.world.alpha)
+        BackupJob.objects.filter(pk=only.pk).update(zev=None)
+        self.assertEqual(retention.sweep()["retention"], [only.archive_name])
+        self.assertTrue(self.exists(latest))
+
+    def test_a_policy_change_or_manual_removal_of_the_survivor_cancels_a_pending_deletion(self):
+        old, latest = self.backup(), self.backup()
+        choose = retention._beyond_retention
+        for limit in (0, 2, 1):
+            BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)
+
+            def change_after_selection(in_use):
+                selected = choose(in_use)
+                if limit == 1:
+                    retention.delete_artifact(latest, reason="manual")
+                else:
+                    BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=limit)
+                return selected
+
+            with mock.patch.object(retention, "_beyond_retention", change_after_selection):
+                self.assertEqual(retention.sweep()["retention"], [])
+            self.assertTrue(self.exists(old))
+
     def test_a_safety_backup_is_never_counted_or_deleted_by_retention(self):
         BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)
         safety = self.backup(scope="zev", zev=self.world.alpha, trigger="pre_restore")
@@ -135,6 +191,35 @@ class RetentionTests(SweepTestCase):
         BackupJob.objects.filter(pk=old.pk).update(verify_started_at=timezone.now())
         retention.sweep()
         self.assertTrue(self.exists(old))
+
+    def test_sweep_rechecks_restores_and_verification_claims_after_selecting_files(self):
+        BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)
+        source, checking, _newest = [self.backup() for _ in range(3)]
+        choose = retention._beyond_retention
+
+        def claim_after_selection(in_use):
+            selected = choose(in_use)
+            RestoreJob.objects.create(target_zev_id=self.world.alpha.pk, source_backup=source)
+            self.assertTrue(tasks.claim_verification(checking.pk))
+            return selected
+
+        with mock.patch.object(retention, "_beyond_retention", claim_after_selection):
+            report = retention.sweep()
+        self.assertEqual((report["retention"], report["errors"]), ([], 0))
+        self.assertTrue(self.exists(source))
+        self.assertTrue(self.exists(checking))
+
+    def test_a_safety_copy_is_protected_while_the_restore_is_running(self):
+        safety = self.backup(scope="zev", zev=self.world.alpha, trigger="pre_restore")
+        BackupJob.objects.filter(pk=safety.pk).update(file_expires_at=timezone.now() - timedelta(days=1))
+        RestoreJob.objects.create(
+            target_zev_id=self.world.alpha.pk, safety_backup=safety, dry_run=False, status="running",
+        )
+        self.assertEqual(retention.sweep()["expired"], [])
+        self.assertIsNone(retention.delete_artifact(safety, reason="manual"))
+        self.assertTrue(self.exists(safety))
+        RestoreJob.objects.update(status="completed")
+        self.assertEqual(retention.sweep()["expired"], [safety.archive_name])
 
     def test_a_dry_run_reports_and_deletes_nothing(self):
         BackupDestination.objects.filter(pk=self.destination.pk).update(retention_count=1)

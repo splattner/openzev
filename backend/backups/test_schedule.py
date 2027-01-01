@@ -92,6 +92,18 @@ class ScheduledRunTests(TestCase):
         self.assertEqual(delay.call_count, 2)
         self.assertTrue(all(j.requester_id is None for j in jobs))
 
+    def test_a_destination_repurposed_during_scheduling_waits_until_the_next_run(self):
+        self.destination("first")
+        other = self.destination("second")
+
+        def move_other(job_id):
+            BackupDestination.objects.filter(pk=other.pk).update(path="/moved")
+
+        with mock.patch.object(tasks.run_backup_job, "delay", side_effect=move_other):
+            result = tasks.run_scheduled_backup()
+        self.assertEqual(result, {"queued": ["first"], "skipped": ["second"], "failed": []})
+        self.assertFalse(other.jobs.exists())
+
     def test_a_destination_that_is_still_busy_is_skipped_not_piled_on(self):
         busy = self.destination("busy")
         BackupJob.objects.create(destination=busy, status=BackupJobStatus.RUNNING)
