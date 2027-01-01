@@ -133,6 +133,10 @@ export function TariffDetailPane({
     const dateWindow = (version: Pick<TariffVersion, 'valid_from' | 'valid_to'>) => `${formatShortDate(version.valid_from, settings)} – ${
         version.valid_to ? formatShortDate(version.valid_to, settings) : t('pages.tariffs.openEnded')}`
 
+    // The action source can be inside a folded history, or differ from the version in force.
+    const selectedLabel = `${t('pages.tariffs.versions.selected')} · ${dateWindow(shown)}`
+    const actionSource = versions.length > 1 && <span className="visually-hidden"> · {selectedLabel}</span>
+
     // In time order: what is in force, then what is scheduled (nearest first;
     // the API sends newest first), with the past folded into the history.
     const currentVersions = versions.filter((version) => validityState(version, today) === 'active')
@@ -197,6 +201,7 @@ export function TariffDetailPane({
         // The version in force is always open; a scheduled one is a line until asked for.
         const collapsible = state === 'scheduled'
         const open = !collapsible || (unfolded[version.id] ?? version.id === shown.id)
+        const isShown = version.id === shown.id && versions.length > 1
         // Keep the record identifiable even when a list of buttons omits the card around it.
         const windowLabel = dateWindow(version)
         const versionContext = versions.length > 1 ? windowLabel : undefined
@@ -223,8 +228,8 @@ export function TariffDetailPane({
         return (
             <section
                 key={version.id}
-                className={`tariff-version-card${version.id === shown.id && inForceAndNext.length > 1 ? ' is-shown' : ''}`}
-                aria-label={windowLabel}
+                className={`tariff-version-card${isShown ? ' is-shown' : ''}`}
+                aria-label={isShown ? selectedLabel : windowLabel}
             >
                 <div className="tariff-version-card-head">
                     {collapsible ? (
@@ -232,7 +237,7 @@ export function TariffDetailPane({
                             type="button"
                             className="tariff-version-toggle disclosure-toggle"
                             aria-expanded={open}
-                            aria-controls={bodyId}
+                            aria-controls={open ? bodyId : undefined}
                             onClick={() => setUnfolded((current) => ({ ...current, [version.id]: !open }))}
                         >
                             <FontAwesomeIcon icon={faChevronDown} className="disclosure-toggle-icon" fixedWidth aria-hidden="true" />
@@ -414,7 +419,7 @@ export function TariffDetailPane({
                             onClick={() => onNewVersion(series, shown)}
                         >
                             <FontAwesomeIcon icon={faPlus} fixedWidth />
-                            {t('pages.tariffs.versions.schedule')}
+                            {t('pages.tariffs.versions.schedule')}{actionSource}
                         </button>
                         <button
                             className="button button-secondary button-compact"
@@ -432,7 +437,7 @@ export function TariffDetailPane({
                             onClick={() => onDuplicate(series, shown)}
                         >
                             <FontAwesomeIcon icon={faClone} fixedWidth />
-                            {t('pages.tariffs.versions.duplicate')}
+                            {t('pages.tariffs.versions.duplicate')}{actionSource}
                         </button>
                     </div>
                 )}
@@ -477,7 +482,9 @@ export function TariffDetailPane({
                     <Disclosure
                         lazy
                         key={`${series.name}-${shownState === 'expired'}`}
-                        summary={t('pages.tariffs.versions.history')}
+                        summary={shownState === 'expired'
+                            ? `${t('pages.tariffs.versions.history')} · ${selectedLabel}`
+                            : t('pages.tariffs.versions.history')}
                         defaultOpen={shownState === 'expired' || inForceAndNext.length === 0}
                     >
                         <div className="page-stack">

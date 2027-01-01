@@ -149,8 +149,8 @@ and the selection as they were.
    - **Valid From** — Start date
    - **Valid To** — End date (leave blank for ongoing)
 
-   > **Tip:** Leave **Valid To** blank. When the price later changes, use **New
-   > version** rather than editing or creating a second tariff — see
+   > **Tip:** Leave **Valid To** blank. When the price changes, use
+   > **Schedule price change** to create a new version of the same tariff. See
    > [Tariff Versions](#tariff-versions).
 
 4. Configure the [fixed producer share](#fixed-producer-share), the fixed amount for a fee, the **initial percentage**
@@ -988,7 +988,7 @@ Local Energy                                    ← one tariff, three versions
 
 1. Click the tariff to open its detail pane, then click **Schedule price change**
 2. Enter the date the new prices take effect (defaults to today)
-3. Adjust the prices pre-filled from the current version. If you switch to
+3. Adjust the prices pre-filled from the selected version. If you switch to
    [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
    choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**
@@ -1016,9 +1016,14 @@ the current list view rather than listing every version separately. Click it
 to open the detail pane beside the list with
 everything else.
 
-At the top of the pane, **Schedule price change**, **Rename** and **Duplicate**
-act on the whole tariff. Under them, each version in force or scheduled has its
-own card, the one in force first:
+Each current or scheduled version has its own card. Open the tariff name
+to select the listed version, the scheduled change to select that version,
+or a row in **History** to select an older one.
+
+**Schedule price change** and **Duplicate** start from the selected version.
+A thicker left border marks it when there are several versions. Expanding
+another card or folding **History** keeps the selection. **Rename** applies
+to all versions.
 
 ![A tariff's current version and the scheduled change](screenshots/07e-tariff-scheduled-change.png)
 

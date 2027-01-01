@@ -3809,6 +3809,7 @@ export const en = {
                 },
             },
             versions: {
+                selected: 'Selected version',
                 schedule: 'Schedule price change',
                 resultingPrices: 'From {{date}}: {{prices}}',
                 history: 'History',

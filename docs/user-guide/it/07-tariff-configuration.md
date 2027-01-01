@@ -146,9 +146,9 @@ le modifiche. **Continua a modificare** mantiene sia i dati inseriti sia la sele
    - **Valido dal** indica la data di inizio.
    - **Valido al** indica la data di fine. Lasci vuoto il campo se non è prevista una scadenza.
 
-   > **Suggerimento.** Lasci vuoto **Valido al**. Al prossimo cambiamento di prezzo, crei una
-   > nuova versione della tariffa esistente. Eviti di sovrascrivere i prezzi o creare una seconda
-   > tariffa. Si veda [Versioni di una tariffa](#versioni-di-una-tariffa).
+   > **Suggerimento.** Lasci vuoto **Valido al**. Quando il prezzo cambia, usi **Pianifica una
+   > modifica di prezzo** per creare una nuova versione della stessa tariffa. Si veda
+   > [Versioni di una tariffa](#versioni-di-una-tariffa).
 
 4. Configuri la [quota fissa del produttore](#quota-fissa-del-produttore), l’importo del canone o la
    **percentuale iniziale**. Una tariffa percentuale parte con un’unica fascia che può suddividere
@@ -996,7 +996,7 @@ Energia locale                                  ← una tariffa, tre versioni
 1. Selezioni la tariffa per aprire il riquadro dei dettagli, poi scelga **Pianifica una modifica
    di prezzo**.
 2. Indichi da quando valgono i nuovi prezzi. Il modulo propone la data odierna.
-3. Adegui i prezzi ripresi dalla versione attuale. Se passa all’[immissione con premio
+3. Adegui i prezzi ripresi dalla versione selezionata. Se passa all’[immissione con premio
    legale](#immissione-con-premio-legale), scelga le fonti dell’UFE e inserisca il minimo
    applicabile.
 4. Faccia clic su **Pianifica una modifica di prezzo**.
@@ -1023,9 +1023,14 @@ In **Tariffe** compare **una voce per tariffa**, con la versione pertinente per 
 selezionata. Faccia clic sulla voce per aprire accanto all’elenco il riquadro dei dettagli con le
 altre versioni.
 
-I comandi **Pianifica una modifica di prezzo**, **Rinomina** e **Duplica** in alto si applicano
-all’intera tariffa. Sotto i comandi trova una scheda per ogni versione in vigore o prevista, a
-partire da quella in vigore.
+Ogni versione in vigore o pianificata ha una propria scheda. Selezioni la
+versione in elenco tramite il nome della tariffa, la modifica pianificata
+tramite il relativo link o una versione precedente nella **Cronologia**.
+
+**Pianifica una modifica di prezzo** e **Duplica** partono dalla versione
+selezionata. Se ci sono più versioni, un bordo sinistro più spesso indica
+la selezione. Aprire un’altra scheda o chiudere la **Cronologia** non
+cambia la selezione. **Rinomina** si applica a tutte le versioni.
 
 ![La versione attuale di una tariffa e la modifica programmata](../screenshots/07e-tariff-scheduled-change.png)
 

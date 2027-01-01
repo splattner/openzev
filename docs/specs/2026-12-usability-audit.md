@@ -62,6 +62,12 @@ reached **Existing data** inside the table. No import was submitted.
 Escape and browser Back returned to the scheduled change at all three widths.
 The historical miss in §1.1 did not justify another announcement or delay.
 
+On 2026-12-30, a check on the running application with synthetic data
+confirmed a 7.92:1 selection marker on white and 6.83:1 on the history
+row. At 1440 and 400 px, Tab reached all 16 Edit and Delete actions.
+Escape and Back restored focus to both openers. The marker and Close
+ring remained visible in forced-colours emulation.
+
 ### 1.3 Screen-reader evidence and outstanding human checks
 
 On 2026-12-29 an English combined build including #529 and #690 (exact revision
@@ -70,18 +76,30 @@ and AT-SPI 2.56.2. The silent speech log recorded one name per Edit and
 Delete action (12 per width) and the correct opener on all eight returns.
 This was before the latest changes and does not establish what a listener heard.
 
+On 2026-12-30, GNOME Orca 48.1 recordings from Chrome for Testing
+161.0.8219.4 on Debian 13 identified each action once. One desktop Escape
+returned focus to the tariff name without speaking it. This was before the
+selected dates were added to the price actions. Human listening remains open.
+
 Use a test manager at **1440 and 400 CSS px**. Give the current and scheduled
-versions the same two bands, one with a 60-character name. Change one price.
+versions the same three bands. Use `Solarspitzenstromtarif_2026_Sonnenstunden_Montag_bis_Freitag`
+for 00:00–07:00 and “Peak” for both 07:00–12:00 and 17:00–21:00.
+Change one price in the scheduled version. Add an expired version with
+distinct rates for the history check.
 
 1. **Listen with a screen reader.** Record OS, browser, reader version and
    [mode](https://help.gnome.org/orca/commands_reading.html). Open the name
    with Enter, expand the next version and Tab through both versions and bands.
-   Check each Edit and Delete is spoken once with its target. Exit with Escape,
-   repeat with Back, then repeat both from the scheduled change. Record focus
+   Check each Edit and Delete is spoken once with its dates and, for the
+   repeated band name, its hours. Check that Schedule price change and
+   Duplicate identify the selected dates. Exit with Escape, repeat with
+   Back, then repeat both from the scheduled change. Record focus
    and spoken words separately, especially after Escape at 400 px.
 2. **Use a native [Windows contrast theme](https://support.microsoft.com/en-us/accessibility/windows/change-color-contrast-in-windows).**
-   Open the change. Check desktop selection and the hidden phone list. Tab
-   from the title to Close and check its ring. Focus the long band's pencil,
+   Open the change. Check desktop row selection and the hidden phone list.
+   Check the thicker edge on the scheduled card and a selected history row
+   at both widths. Tab from the title to Close and check its ring.
+   Focus the long band's pencil,
    check the wrapped label and border, then press F2 and check focus remains
    visible. Repeat wrapping at 320 px and restore the previous theme.
 
@@ -147,13 +165,13 @@ an explanation. Aliases share the destination's entry.
 | Dynamic prices | 1, 8, 12. One heading and one creation action. Retain filter recovery and distinguish clearing prices from deleting a source (5). |
 | Tokens & keys | 1, 8. Hide counts and filters until results exist. Keep active filters and **Clear filters** on a miss. Owners create credentials in their own account. |
 | Audit, PDF templates, email templates | 3, 9. Fold long payloads and variable references. Preserve executable placeholder names. |
-| Regional settings, features, OAuth | 9. Preserve literal formats, configuration keys and callback URLs for copying. Six English feature descriptions remain on main. See the recheck below. |
+| Regional settings, features, OAuth | 9. Translate feature descriptions and preserve literal formats, configuration keys and callback URLs for copying. |
 | Security, VAT and backups | 5, 12. Name policy changes, destination tests and backup runs. Effective dates distinguish identical rates. Repeat destructive targets for confirmation. |
 
-Draft [#1584](https://github.com/splattner/openzev/pull/1584) still supplied
-the six mappings on 2026-12-30. After integration, check all eight descriptions
-on `/admin/system-settings?tab=features` as an administrator in each enabled
-locale at 1440 and 400 px.
+On 2026-12-31 the administrator view at `/admin/system-settings?tab=features`
+showed all eight descriptions in English, German, French and Italian at
+1440 and 400 px. The stacked rows kept the switches and descriptions in
+view without horizontal scrolling, including French at 320 px.
 
 ## 7. Shared behaviour
 
