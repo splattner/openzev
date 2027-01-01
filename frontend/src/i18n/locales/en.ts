@@ -3522,6 +3522,8 @@ export const en = {
             premiumUnavailableTooltip: 'Market prices or the quarter’s reference market price are missing for this tariff.',
             quarter: 'Q{{number}} {{year}}',
             dynamicBaseUnavailableTooltip: 'A dynamic part of the grid price is unavailable. No incomplete approximation is shown.',
+            zeroShare: '0\u00a0% · no grid price needed',
+            gridPriceUnavailable: 'Grid price unavailable',
             validity: {
                 since: 'since {{date}}',
                 until: 'until {{date}}',
@@ -3755,9 +3757,11 @@ export const en = {
                 issues: {
                     missing: 'Nothing in force for {{subject}} from {{from}} to {{to}}: the total is understated.',
                     dynamic_partial: '{{subject}} has fetched prices for only part of {{from}} to {{to}}: its average covers just those, so the total may be off.',
-                    dynamic_no_data: '{{subject}} has no fetched prices from {{from}} to {{to}} and is not included.',
+                    dynamic_no_data: 'From {{from}} to {{to}}, {{subject}} is omitted in time slots with no fetched prices.',
                     fixed_share_unavailable: "{{subject}} cannot be priced for the whole period from {{from}} to {{to}}. Check grid and feed-in prices.",
-                    dynamic_base: '{{subject}} follows a fetched grid price that has no data from {{from}} to {{to}} and is not included.',
+                    dynamic_base: 'From {{from}} to {{to}}, shares of {{subject}} above 0\u00a0% are omitted wherever grid prices are missing.',
+                    missing_grid_base: 'No grid price for {{subject}} from {{from}} to {{to}}. Shares above 0\u00a0% are omitted.',
+                    missing_band_price: 'From {{from}} to {{to}}, {{subject}} is omitted wherever a band lacks the required price or percentage.',
                     no_bands: '{{subject}} has no price bands and is not included from {{from}} to {{to}}.',
                 },
                 composition: {
@@ -3769,7 +3773,10 @@ export const en = {
                     charge: 'Charge',
                     total: 'Total',
                     percentageOf: '{{percentage}}\u00a0% of {{base}}',
-                    dynamicAverage: 'Average price, {{coverage}}\u00a0% of hours covered',
+                    percentageOfNet: '{{percentage}}\u00a0% share · net grid price {{base}}',
+                    estimatedTotal: 'Estimated total',
+                    partialTotal: 'Partial total',
+                    dynamicAverage: 'Average of fetched prices, {{coverage}}\u00a0% of hours covered',
                 },
                 fees: {
                     title: 'Fixed fees',
@@ -3803,7 +3810,9 @@ export const en = {
             },
             priceHistory: {
                 title: 'Price history',
-                derivedNote: 'Calculated from the grid tariffs in force at the time, so it also changes when those do.',
+                derivedNote: 'Estimates use one representative price per active grid tariff and change when those prices change.',
+                dynamicBase: 'Dynamic grid price ({{ranges}}). See the Price progression tab for monthly averages.',
+                missingBase: 'No grid price ({{ranges}}).',
                 noPrice: 'no price \u2014 uncovered period',
                 bands: {
                     flat: 'Flat',

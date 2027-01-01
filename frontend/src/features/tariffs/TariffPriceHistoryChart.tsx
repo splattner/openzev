@@ -18,6 +18,9 @@ import { buildPriceHistory, type BandKey, type PriceUnit } from './priceHistory'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRID, CHART_GRIDLINE, CHART_LOCAL, CONS_COLORS, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { finiteDecimal, formatChf, formatChfAmount, formatNumber, formatPercent, parseChf } from '../../lib/numbers'
+import { bandWindow } from './bands'
+import { DAY_MS, domainEnd } from './chartSteps'
+import { formatWeekdays, WEEKDAY_KEYS } from './recurrence'
 import { kwhPriceLabel, kwhPricePrecision } from './rateLines'
 
 // Flat never shares a version with HT/NT in practice, so it reuses the
@@ -60,12 +63,41 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
     // Recharts wants each band as a top-level key, while the builder keeps them
     // nested so the shape stays easy to assert in tests.
     const data = useMemo(
-        () => history.points.map((point) => ({ t: point.t, ...point.values })),
+        () => history.points.map((point) => ({ t: point.t, unpriced: point.unpriced, ...point.values })),
         [history.points],
     )
 
-    if (data.length < 2) return null
+    const formatDay = (value: number) => formatShortDate(formatUtcIsoDate(new Date(value)), settings)
+    const notices = (['dynamic', 'missing'] as const).flatMap(reason => {
+        const ranges = history.gaps.filter(gap => gap.reason === reason).map(({ from, to }) =>
+            from === to ? formatDay(from) : `${formatDay(from)}–${formatDay(to)}`,
+        )
+        if (!ranges.length) return []
+        return (
+            <p key={reason} className="muted tariff-price-history-note">
+                {t(reason === 'dynamic' ? 'pages.tariffs.priceHistory.dynamicBase' : 'pages.tariffs.priceHistory.missingBase', {
+                    ranges: ranges.join(', '),
+                })}
+            </p>
+        )
+    })
+    const heading = titled && <h4>{t('pages.tariffs.priceHistory.title')}</h4>
+    const hasPrice = history.points.some(point => Object.values(point.values).some(value => value != null))
+    if (!hasPrice || data.length < 2) {
+        return notices.length ? <div className="tariff-price-history">{heading}{notices}</div> : null
+    }
 
+    const last = data[data.length - 1].t
+    const end = domainEnd(last, history.gaps.some(gap => gap.to === last))
+    const dayNames = WEEKDAY_KEYS.map(key => t(`pages.tariffs.weekdaysShort.${key}`))
+    const bandLabel = (key: BandKey) => {
+        const period = history.windows?.[key]
+        const type = period?.period_type ?? key
+        const name = history.bandLabels[key]
+            ?? t(`pages.tariffs.priceHistory.bands.${type}` as Parameters<typeof t>[0], { defaultValue: type })
+        if (!period) return name
+        return [name, formatWeekdays(period.weekdays, dayNames), bandWindow(period)].filter(Boolean).join(' · ')
+    }
     const decimals = decimalsFor(history.unit)
     const axisDecimals = decimals === 5 ? 3 : 2
     const formatAxis = history.unit === 'percent' ? formatNumber : formatChfAmount
@@ -81,7 +113,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
     return (
         <div className="tariff-price-history">
             <div className="tariff-price-history-header">
-                {titled && <h4>{t('pages.tariffs.priceHistory.title')}</h4>}
+                {heading}
                 <span className="muted">{unitLabel}</span>
             </div>
 
@@ -90,6 +122,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                     {t('pages.tariffs.priceHistory.derivedNote')}
                 </p>
             )}
+            {notices}
 
             <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
@@ -98,7 +131,8 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                         <ReferenceArea
                             key={gap.from}
                             x1={gap.from}
-                            x2={gap.to}
+                            x2={gap.to + DAY_MS}
+                            ifOverflow="hidden"
                             fill={GAP_FILL}
                             fillOpacity={0.1}
                             stroke="none"
@@ -108,10 +142,9 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                         dataKey="t"
                         type="number"
                         scale="time"
-                        domain={['dataMin', 'dataMax']}
-                        tickFormatter={(value: number) =>
-                            formatShortDate(formatUtcIsoDate(new Date(value)), settings)
-                        }
+                        domain={[data[0].t, end]}
+                        allowDataOverflow
+                        tickFormatter={(value: number) => value > last ? '' : formatDay(value)}
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
                         minTickGap={40}
@@ -123,12 +156,11 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                         width={56}
                     />
                     <Tooltip
-                        labelFormatter={(value) =>
-                            formatShortDate(formatUtcIsoDate(new Date(Number(value))), settings)
-                        }
-                        formatter={(value, name) => {
-                            const band = history.bandLabels[name as BandKey]
-                                ?? t(`pages.tariffs.priceHistory.bands.${name}` as Parameters<typeof t>[0], { defaultValue: String(name) })
+                        filterNull={!history.derived}
+                        labelFormatter={value => formatDay(Number(value))}
+                        formatter={(value, name, entry) => {
+                            if (value == null && !entry.payload?.unpriced?.includes(entry.dataKey)) return null
+                            const band = String(name)
                             if (value == null) return [t('pages.tariffs.priceHistory.noPrice'), band]
 
                             if (usesKwh) {
@@ -138,7 +170,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                             if (history.unit === 'chf') return [formatChf(parseChf(value)), band]
                             return [formatPercent(finiteDecimal(value), { minDecimals: decimals, maxDecimals: decimals }), band]
                         }}
-                        contentStyle={CHART_TOOLTIP_STYLE}
+                        contentStyle={{ ...CHART_TOOLTIP_STYLE, whiteSpace: 'normal', maxWidth: 'min(22rem, 60vw)', overflowWrap: 'anywhere' }}
                     />
                     {history.bands.length > 1 && (
                         <Legend wrapperStyle={{ fontSize: '0.72rem' }} />
@@ -151,10 +183,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                             // claim it drifted between two Januaries.
                             type="stepAfter"
                             dataKey={band}
-                            // An unnamed band is labelled by its window, which is
-                            // the only thing that distinguishes it in a legend.
-                            name={history.bandLabels[band]
-                                ?? t(`pages.tariffs.priceHistory.bands.${band}` as Parameters<typeof t>[0], { defaultValue: band })}
+                            name={bandLabel(band)}
                             stroke={bandColor(band, index)}
                             strokeWidth={2}
                             dot={{ r: 3 }}

@@ -137,6 +137,7 @@ const fieldKeys: Record<string, string> = {
   url: 'pages.dynamicSources.form.url', api_version: 'pages.dynamicSources.form.apiVersion',
   tariff_type: 'pages.dynamicSources.form.tariffType', tariff_name: 'pages.dynamicSources.form.tariffName',
   dynamic_tariff_name: 'pages.dynamicSources.form.tariffName',
+  from: 'pages.tariffs.progression.controls.from', to: 'pages.tariffs.progression.controls.to',
   date_from: 'pages.dynamicSources.history.dateFrom', date_to: 'pages.dynamicSources.history.dateTo',
   zev: 'admin.fields.zev', confirmation: 'pages.tariffs.apiErrorFields.confirmation',
   document_digest: 'pages.tariffs.apiErrorFields.documentDigest',

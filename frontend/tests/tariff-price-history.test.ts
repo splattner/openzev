@@ -113,12 +113,13 @@ describe('buildPriceHistory — energy tariffs', () => {
     expect(history.bands).toEqual(['flat', 'high', 'low'])
   })
 
-  it('nulls a band that a later version dropped, so its line stops', () => {
+  it('closes a dropped band on the last priced day before the next version', () => {
     const history = buildPriceHistory(series([
       version('2025-01-01', '2025-12-31', { periods: [period('high', '0.28000'), period('low', '0.18000')] }),
       version('2026-01-01', null, { periods: [period('flat', '0.24000')] }),
     ]), [], TODAY)
 
+    expect(history.points[1].date).toBe('2025-12-31')
     expect(history.points.map((point) => point.values.high)).toEqual([0.28, 0.28, null, null])
     expect(history.points.map((point) => point.values.flat)).toEqual([null, null, 0.24, 0.24])
   })
@@ -204,13 +205,18 @@ describe('buildPriceHistory — energy tariffs', () => {
     expect(history.points[history.points.length - 1].date).toBe('2024-12-31')
   })
 
-  it('treats a version with no price bands as an absent value, not zero', () => {
+  it.each([0.1, 0])('closes the CHF %s/kWh step before a version without bands', (price) => {
     const history = buildPriceHistory(series([
-      version('2025-01-01', '2025-12-31', { periods: [period('flat', '0.10000')] }),
+      version('2025-01-01', '2025-12-31', { periods: [period('flat', price.toFixed(5))] }),
       version('2026-01-01', null, { periods: [] }),
     ]), [], TODAY)
 
-    expect(history.points.map((point) => point.values.flat)).toEqual([0.1, 0.1, null, null])
+    expect(history.points.map((point) => [point.date, point.values.flat])).toEqual([
+      ['2025-01-01', price],
+      ['2025-12-31', price],
+      ['2026-01-01', null],
+      [TODAY, null],
+    ])
   })
 })
 
@@ -313,23 +319,103 @@ describe('buildPriceHistory — percentage of energy', () => {
     expect(first('0').values.flat).toBe(0.1)
   })
 
-  it('yields zero rather than crashing when no grid tariff exists', () => {
-    const history = buildPriceHistory(pctSeries, [pctSeries], TODAY)
-
-    expect(history.points.every((point) => point.values.flat === 0)).toBe(true)
+  it('keeps both high windows and the warning regardless of their order', () => {
+    const morning = pctPeriod('high', '0', { time_from: '00:00', time_to: '12:00' })
+    const afternoon = pctPeriod('high', '50', { time_from: '12:00', time_to: '00:00' })
+    const variable = series([version('2026-01-01', null, {
+      energy_type: 'grid', dynamic_source: 'spot',
+    })], { energy_type: 'grid' })
+    for (const periods of [[morning, afternoon], [afternoon, morning]]) {
+      const shares = series([version('2026-01-01', null, {
+        billing_mode: 'percentage_of_energy', periods,
+      })], { billing_mode: 'percentage_of_energy' })
+      for (const grids of [[], [variable]]) {
+        const history = buildPriceHistory(shares, grids, TODAY)
+        const byWindow = history.bands.map(key => [history.windows?.[key]?.time_from, history.points[0].values[key]])
+        expect(Object.fromEntries(byWindow)).toEqual({ '00:00': 0, '12:00': null })
+        expect(history.points[0].unpriced?.map(key => history.windows?.[key]?.time_from)).toEqual(['12:00'])
+        expect(history.gaps).toEqual([{ from: ms('2026-01-01'), to: ms(TODAY), reason: grids.length ? 'dynamic' : 'missing' }])
+      }
+    }
   })
 
-  it('shades stretches where the price is zero because nothing backs it', () => {
-    // The engine's grid base sum is zero there, so zero really is what would be
-    // billed — but unshaded it reads as a price collapse rather than a missing
-    // basis.
-    const history = buildPriceHistory(pctSeries, [pctSeries], TODAY)
+  it('leaves a gap when there is no priced grid tariff in this community', () => {
+    const empty = series([version('2025-01-01', null, { energy_type: 'grid' })], { energy_type: 'grid' })
+    const other = { ...gridSeries, zev: 'other' }
+    const history = buildPriceHistory(pctSeries, [pctSeries, empty, other], TODAY)
 
-    expect(history.gaps.length).toBeGreaterThan(0)
-    expect(history.gaps[0].from).toBe(ms('2025-01-01'))
+    expect(history.points.map(p => p.values.flat)).toEqual([null, null])
+    expect(history.points.every(p => p.unavailable === 'missing')).toBe(true)
+    expect(history.gaps).toEqual([{ from: ms('2025-01-01'), to: ms(TODAY), reason: 'missing' }])
   })
 
-  it('shades a grid-tariff gap, during which the derived price falls to zero', () => {
+  it('preserves an explicitly priced zero and a zero percentage without shading', () => {
+    const free = series([version('2025-01-01', null, {
+      energy_type: 'grid', periods: [period('flat', '0.00000')],
+    })], { energy_type: 'grid' })
+    const zeroShare = series([version('2025-01-01', null, {
+      billing_mode: 'percentage_of_energy', periods: [pctPeriod('flat', '0.00')],
+    })], { billing_mode: 'percentage_of_energy' })
+
+    for (const history of [buildPriceHistory(pctSeries, [free], TODAY), buildPriceHistory(zeroShare, [], TODAY)]) {
+      expect(history.points.map(p => p.values.flat)).toEqual([0, 0])
+      expect(history.gaps).toEqual([])
+    }
+  })
+
+  it('withholds nonzero percentages for dynamic and mixed bases despite a dated average', () => {
+    const variable = series([version('2025-01-01', null, {
+      energy_type: 'grid', dynamic_source: 'source', dynamic_price_summary: {
+        status: 'complete', average_chf_per_kwh: '0.12', reference_from: '2026-07-01', reference_to: TODAY,
+        quarter: null, premium_chf_per_kwh: null,
+      },
+    })], { energy_type: 'grid' })
+    const mixed = series([version('2025-01-01', null, {
+      billing_mode: 'percentage_of_energy', energy_type: 'feed_in',
+      periods: [pctPeriod('high', '50.00'), pctPeriod('low', '0.00')],
+    })], { billing_mode: 'percentage_of_energy', energy_type: 'feed_in' })
+
+    const invalid = series([version('2025-01-01', null, {
+      energy_type: 'grid', periods: [{ ...period('flat', '0'), price_chf_per_kwh: null }],
+    })], { energy_type: 'grid' })
+    for (const grids of [[variable], [gridSeries, variable], [variable, gridSeries], [invalid, variable], [variable, invalid]]) {
+      const history = buildPriceHistory(mixed, grids, TODAY)
+      expect(history.points.every(p => p.unavailable === 'dynamic')).toBe(true)
+      expect(history.points.every(p => p.values.high === null && p.values.low === 0)).toBe(true)
+      expect(history.gaps[0].from).toBe(ms('2025-01-01'))
+    }
+  })
+
+  it('stops seasonal pricing at today for a version with the open-end placeholder', () => {
+    const seasonal = series([version('2026-01-01', '9999-12-31', {
+      billing_mode: 'percentage_of_energy', periods: [
+        pctPeriod('flat', '50', { months: '1,2,3,10,11,12' }),
+        pctPeriod('flat', '0', { months: '4,5,6,7,8,9' }),
+      ],
+    })], { billing_mode: 'percentage_of_energy' })
+
+    const history = buildPriceHistory(seasonal, [], TODAY)
+    expect(history.points.map(p => [p.date, p.values.flat])).toEqual([
+      ['2026-01-01', null], ['2026-04-01', 0], [TODAY, 0],
+    ])
+    expect(history.gaps).toEqual([{ from: ms('2026-01-01'), to: ms('2026-03-31'), reason: 'missing' }])
+  })
+
+  it('closes a priced step before a dynamic version and resumes at the next static version', () => {
+    const grid = series([
+      version('2025-01-01', '2025-04-30', { energy_type: 'grid', periods: [period('flat', '0.20')] }),
+      version('2025-05-01', '2025-12-31', { energy_type: 'grid', dynamic_source: 'source' }),
+      version('2026-01-01', null, { energy_type: 'grid', periods: [period('flat', '-0.10')] }),
+    ], { energy_type: 'grid' })
+
+    const history = buildPriceHistory(pctSeries, [grid], TODAY)
+    expect(history.points.map(p => [p.date, p.values.flat])).toEqual([
+      ['2025-01-01', 0.1], ['2025-04-30', 0.1], ['2025-05-01', null], ['2026-01-01', -0.05], [TODAY, -0.05],
+    ])
+    expect(history.gaps).toEqual([{ from: ms('2025-05-01'), to: ms('2025-12-31'), reason: 'dynamic' }])
+  })
+
+  it('shades a grid-tariff gap and breaks the line', () => {
     const gappyGrid = series([
       version('2025-01-01', '2025-06-30', {
         name: 'Grid', energy_type: 'grid', periods: [period('flat', '0.20000')],
@@ -340,9 +426,9 @@ describe('buildPriceHistory — percentage of energy', () => {
     ], { name: 'Grid', energy_type: 'grid' })
 
     const history = buildPriceHistory(pctSeries, [pctSeries, gappyGrid], TODAY)
-    const zeroPoint = history.points.find((point) => point.values.flat === 0)
+    const missingPoint = history.points.find((point) => point.values.flat === null)
 
-    expect(zeroPoint?.date).toBe('2025-07-01')
+    expect(missingPoint?.date).toBe('2025-07-01')
     expect(history.gaps.some((gap) => gap.from === ms('2025-07-01'))).toBe(true)
   })
 

@@ -56,8 +56,8 @@ export function ProgressionFixedFees({ fees, day, basis, settings }: Props) {
                                         </td>
                                         <td>
                                             {t(`pages.tariffs.progression.fees.scopes.${fee.scope}`)}
-                                            {fee.split_key && (
-                                                <span className="muted">{t(`pages.tariffs.progression.fees.split.${fee.split_key}`)}</span>
+                                            {version.split_key && (
+                                                <span className="muted">{t(`pages.tariffs.progression.fees.split.${version.split_key}`)}</span>
                                             )}
                                         </td>
                                         <td>{formatShortDate(version.valid_from, settings)}</td>

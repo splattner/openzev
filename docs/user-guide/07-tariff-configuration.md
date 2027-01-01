@@ -1079,13 +1079,10 @@ its price moved over time; open **History** to see the chart.
   like the detail pane (for example, `CHF 0.295/kWh`).
 - **Red shading and a break in the line** mark a gap between versions of
   this tariff. The same gap appears in the list and the date comparison.
-  For percentage tariffs, the chart also shades stretches where all
-  calculated band prices are zero.
-- For a **percentage tariff** the chart shows one line per band, each the
-  *effective* price it worked out to, derived from the grid tariffs in force
-  at each point — so it moves when those move, even in months this tariff
-  itself did not change. A note under the title says so. A tariff with a
-  single flat band still shows one line, exactly as before bands existed.
+- For a **percentage tariff**, each line estimates a band price using one
+  representative price per grid tariff. A nonzero share has a gap if the
+  grid price is missing or includes a dynamic tariff. For time-of-use prices
+  and monthly averages, open the **Price progression** tab.
 
 ### Price Progression
 
@@ -1114,30 +1111,29 @@ per-kWh tariffs using the same pricing rules as invoices.
   can cause a step in prices that include VAT even when no tariff changed.
 - **The price on a day.** Under the chart, the table breaks one line down on a
   chosen day into **subtotals per category** and the tariffs behind them. Click
-  the chart, or pick the line, to change what it shows. A percentage tariff
-  states its share and the grid price it was taken of.
-- **What is missing is marked.** A stretch where a category has a gap in its own
-  history (nothing in force between two versions), or where a tariff cannot be
-  priced here, is shaded red and explained under the chart, because the total there
-  is **understated**. A category that simply starts later, or was discontinued, is
-  not a gap.
-- **Dynamic tariffs are included as a monthly average.** A dynamic tariff has a
-  fetched price every 15 minutes or hour, not bands, so the progression uses the
-  **average of the fetched prices for each line, month by month**; the day's
-  table says so and how much of the month's hours were covered. A month with
-  only some prices is marked and averaged over what was fetched; a month with
-  none is marked and left out. A percentage tariff based on a dynamic grid price
-  takes its share of that average. A price that is valid for a whole period, such
-as a quarterly reference market price, applies to every month of the period. A
-period that has not been published yet (the newest quarter is published weeks
-after it ends) shows as having no fetched prices.
+  the chart to select a day. The table offers only the time bands that occur
+  on that day. In the VAT-inclusive view, the grid reference beside a
+  percentage is still shown net.
+- **Missing prices.** A gap between versions is marked when the whole
+  category is missing. If a share lacks a grid price, the partial total
+  includes only known prices.
+- **Dynamic tariffs.** Each line uses a monthly average weighted by elapsed
+  time. The skipped spring hour adds no time and both autumn hours count.
+  Percentage tariffs use their share of that average. With partial coverage
+  the estimate uses only fetched prices. With no prices the tariff is omitted.
+  A price that is valid for a whole period, such as a quarterly reference
+  market price, applies to every month of the period. A period that has
+  not been published yet (the newest quarter is published weeks after it
+  ends) shows as having no fetched prices.
 - **Fixed fees are separate.** Monthly, yearly, per-metering-point and shared
   fees are not per kWh, so they are listed below with their own unit and never
   added to the price. A shared fee shows what the **whole community** pays, split
-  by headcount or weight, not one participant's share.
+  by headcount or weight according to the version shown.
 
 The view is kept in the address, so you can share a link to it, and a date range
-limits both the chart and the fixed fees.
+limits both the chart and the fixed fees. For open-ended tariffs, leave the
+end date blank to follow the default range. Entering 9999-12-31 explicitly
+requests that day, which cannot be priced dynamically.
 
 ### Renaming
 

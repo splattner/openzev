@@ -12,6 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from invoices import tariff_progression
+from invoices.test_tariff_progression import make_dynamic
 from tariffs.models import BillingMode, EnergyType, PeriodType, TariffCategory
 from testing import factories
 from testing.helpers import authenticate as auth
@@ -83,6 +84,45 @@ class TestProgressionApi:
         assert response.status_code == 400
         assert "from" in response.json()
 
+    @pytest.mark.parametrize(("field", "value"), [("from", "0001-01-01"), ("to", "9999-12-31")])
+    def test_static_history_accepts_calendar_limits(self, owner_client, field, value):
+        client, zev = owner_client
+        make_tariff(zev)
+
+        response = get(client, zev, **{field: value})
+
+        assert response.status_code == 200
+        assert response.json()[field] == value
+        assert response.json()["intervals"][-1]["slots"][0]["net"] == "0.20000"
+
+    @pytest.mark.parametrize("field", ["from", "to"])
+    @pytest.mark.parametrize("value", ["0001-01-01", "9999-12-31"])
+    def test_unrepresentable_swiss_day_is_a_field_error(self, owner_client, field, value):
+        client, zev = owner_client
+        make_dynamic(zev, valid_from=date.min if value == date.min.isoformat() else date(2026, 1, 1))
+
+        response = get(client, zev, **{field: value})
+
+        assert response.status_code == 400
+        assert response.json()["validation_errors"][0]["code"] == "invalid_date"
+        assert field in response.json()
+
+    @pytest.mark.parametrize("mode", [BillingMode.PERCENTAGE_OF_ENERGY, BillingMode.FIXED_SHARE])
+    def test_dynamic_reference_at_the_calendar_limit_is_a_field_error(self, owner_client, mode):
+        client, zev = owner_client
+        make_dynamic(zev)
+        if mode == BillingMode.PERCENTAGE_OF_ENERGY:
+            factories.percentage_tariff(zev, percentage="50")
+        else:
+            factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price="0.08")
+            factories.TariffFactory(zev=zev, billing_mode=mode, producer_share_percent=Decimal("50"))
+
+        response = get(client, zev, energy_type="local", to=date.max.isoformat())
+
+        assert response.status_code == 400
+        assert response.json()["validation_errors"][0]["code"] == "invalid_date"
+        assert "to" in response.json()
+
     def test_a_zev_outside_the_callers_scope_is_a_404(self, owner_client):
         client, _ = owner_client
         other = factories.ZevFactory()
@@ -151,7 +191,8 @@ class TestProgressionApi:
         interval = body["intervals"][0]
         assert set(interval) == {"from", "to", "vat_rate", "missing_categories", "incomplete", "slots"}
         slot = interval["slots"][0]
-        assert set(slot) == {"line", "net", "gross", "categories"}
+        assert set(slot) == {"line", "net", "gross", "categories", "partial"}
+        assert slot["partial"] is False
         assert slot["net"] == "0.25000"
         component = slot["categories"][0]["components"][0]
         assert component == {
@@ -159,6 +200,27 @@ class TestProgressionApi:
             "band_period_id": str(tariff.periods.get().pk), "net": "0.20000", "gross": None,
             "percentage": None, "base_net": None, "dynamic": False, "coverage": None,
         }
+
+    def test_missing_feed_in_base_and_versioned_split_reach_the_client(self, owner_client):
+        client, zev = owner_client
+        tariff = factories.TariffFactory(
+            zev=zev, name="Export", billing_mode=BillingMode.PERCENTAGE_OF_ENERGY,
+            energy_type=EnergyType.FEED_IN, valid_from=date(2025, 1, 1),
+        )
+        factories.TariffPeriodFactory(tariff=tariff, price_chf_per_kwh=None, percentage=Decimal("50"))
+        factories.TariffFactory(
+            zev=zev, name="Fee", billing_mode=BillingMode.SHARED_MONTHLY_FEE, energy_type=None,
+            valid_from=date(2025, 1, 1), split_key="equal", fixed_price_chf=Decimal("15.00"),
+        )
+
+        body = get(client, zev, energy_type="feed_in", **{"from": "2025-01-01", "to": "2025-12-31"}).json()
+
+        assert body["lines"] == []
+        assert body["intervals"][0]["slots"] == []
+        assert body["intervals"][0]["incomplete"] == [
+            {"tariff_id": str(tariff.pk), "name": "Export", "reason": "missing_grid_base"},
+        ]
+        assert body["fixed_fees"][0]["versions"][0]["split_key"] == "equal"
 
     def test_too_many_bands_is_a_422(self, owner_client, monkeypatch):
         client, zev = owner_client

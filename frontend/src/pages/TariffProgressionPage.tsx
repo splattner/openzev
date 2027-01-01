@@ -9,7 +9,7 @@ import { PageSkeleton } from '../components/PageSkeleton'
 import { ScopeGuard } from '../components/ScopeGuard'
 import { TariffProgressionView } from '../features/tariffs/progression/TariffProgressionView'
 import { formatTariffError } from '../features/tariffs/errors'
-import { clampDay, hasGross, lineOn, type PriceBasis } from '../features/tariffs/progression/progression'
+import { clampDay, hasGross, type PriceBasis } from '../features/tariffs/progression/progression'
 import { queryKeys } from '../lib/api/queryKeys'
 import { fetchTariffProgression } from '../lib/api/tariffs'
 import { todayBusinessIso } from '../lib/dates'
@@ -58,7 +58,6 @@ export function TariffProgressionPage() {
     const day = progression
         ? clampDay(params.get(PARAMS.date) || todayBusinessIso(), progression.from, progression.to)
         : todayBusinessIso()
-    const lineKey = progression ? lineOn(progression, day, params.get(PARAMS.line)) : null
     const tooManyBands = axios.isAxiosError(query.error) && query.error.response?.data?.code === 'too_many_bands'
 
     return (
@@ -133,7 +132,7 @@ export function TariffProgressionPage() {
                         progression={progression}
                         basis={basis}
                         day={day}
-                        lineKey={lineKey}
+                        lineKey={params.get(PARAMS.line)}
                         onPickDay={(picked) => update({ date: picked })}
                         onPickLine={(picked) => update({ line: picked })}
                     />

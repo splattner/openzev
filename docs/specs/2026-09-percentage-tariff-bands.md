@@ -255,8 +255,12 @@ weekday/month chips) is shared.
 `billing_mode === 'energy' && !isDynamic` **or** `billing_mode === 'percentage_of_energy'`.
 A percentage band row preserves the supplied decimal digits (`"{pct} %"`).
 The version preview formats each band separately. A missing percentage
-shows `—`. The pane and list show a price estimate only when both the band
-percentage and `percentage_base_summary.price_chf_per_kwh` are known.
+shows `—`.
+A nonzero percentage band shows its share and an estimate in CHF/kWh when
+`percentage_base_summary.price_chf_per_kwh` is known, or an unavailable
+grid price message otherwise. Mark a partial dynamic base as an incomplete
+average and explain when the dynamic component is unavailable. A 0 % band
+shows zero CHF/kWh without an estimate or a coverage warning.
 
 **Series summary (`useTariffDisplay.ts`)**: the range includes zero and skips
 null, empty and non-finite percentages. It shows a single percentage when all
@@ -264,21 +268,28 @@ bands share one, otherwise `"{min}–{max} %"`. The effective
 price tooltip uses the same min/max logic. Without bands it shows the existing
 `noPeriods` text. The list’s `buildRateLines` formatter adds a visible localized
 “incomplete base average” qualification when `percentage_base_summary.dynamic_status`
-is `partial`. Narrow bands retain the same effective-price tooltip as desktop
-price cells, including the coverage explanation.
+is `partial`. A zero share always displays and sorts as zero. A nonzero share
+without a base has no derived price. Narrow bands retain the same
+effective-price tooltip as desktop price cells, including the coverage explanation.
 
 **Price-history chart (`priceHistory.ts`)**: `percentagePoints` plots one line
 per band, using the same band keys and the same seasonal segmentation as
-energy tariffs. Each value is `base × band.percentage / 100`.
-
-This chart derives the base from each grid tariff's *representative* band price
-(flat, else high, else the first). If an active grid tariff lacks a valid
-price or the multiplier is unavailable, the line breaks.
-With no grid tariff in force the base remains zero.
-The combined price progression
-(`2026-11-tariff-progression.md`) instead resolves the grid base per time-of-use
-slot on the server, so the two can differ for a multi-band grid tariff; the
-single-tariff chart was left as it is.
+energy tariffs. When a named band repeats within a season, distinguish lines
+by type, weekday mask and time window. Label these in the legend and tooltip.
+Treat `9999-12-31` as an open end before expanding seasons,
+as in the combined progression. For each boundary, look up the active versions of the same
+ZEV's grid energy tariffs. Each nonzero share uses
+`base × band.percentage / 100` with one representative price per banded
+grid version (flat, then high, then low, then the first band). An active
+dynamic grid component makes the whole estimate unavailable, even when
+there is also a static component. A dated average cannot price a whole
+history. Without any priced grid component the estimate is also unavailable.
+Break affected lines with nulls, close the previous step on its last day,
+shade through the last missing day and group date ranges by reason. With no
+numeric values show the explanations alone. Keep real zeroes visible.
+The tooltip identifies active unpriced bands beside priced bands and omits
+inactive bands. The [combined progression](2026-11-tariff-progression.md) resolves
+grid prices per time-of-use slot and includes monthly dynamic averages.
 
 **Version form (`TariffVersionForm.tsx`)**: percentage tariffs use the same
 per-band rows as energy tariffs (`usesPeriods` true for both), editing
@@ -328,8 +339,13 @@ Existing tests that set `Tariff.percentage` (engine, readiness, documents, feasi
 Unit tests (`npm run test:unit`):
 - `useTariffForms` sends `initial_percentage` only on create
 - the period form maps percentage vs. price by mode
-- the `priceHistory` percentage lines per band
+- the `priceHistory` percentage lines per band, including repeated high windows,
+  dynamic and missing references, closed steps and explicit zeroes
+- the detail pane’s partial, unavailable and zero-share labels
 - the series summary range label
+
+`screenshots/tariff-presentation.spec.ts` covers a notice-only history,
+a last-day gap and keyboard access to both high windows at phone width.
 
 ## 7. Rollout and rollback
 

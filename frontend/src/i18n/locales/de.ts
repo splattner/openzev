@@ -3511,6 +3511,8 @@ export const de = {
             premiumUnavailableTooltip: 'Für diesen Tarif fehlen Marktpreise oder der Referenzmarktpreis des Quartals.',
             quarter: 'Q{{number}} {{year}}',
             dynamicBaseUnavailableTooltip: 'Ein dynamischer Bestandteil des Netzpreises ist nicht verfügbar. Es wird kein unvollständiger Näherungspreis angezeigt.',
+            zeroShare: '0\u00a0% · kein Netzpreis nötig',
+            gridPriceUnavailable: 'Netzpreis nicht verfügbar',
             validity: {
                 since: 'seit {{date}}',
                 until: 'bis {{date}}',
@@ -3744,9 +3746,11 @@ export const de = {
                 issues: {
                     missing: 'Für {{subject}} ist von {{from}} bis {{to}} nichts gültig: das Total ist zu tief ausgewiesen.',
                     dynamic_partial: 'Für {{subject}} liegen von {{from}} bis {{to}} nur teilweise abgerufene Preise vor: der Durchschnitt deckt nur diese ab, das Total kann abweichen.',
-                    dynamic_no_data: 'Für {{subject}} liegen von {{from}} bis {{to}} keine abgerufenen Preise vor; der Tarif ist nicht enthalten.',
+                    dynamic_no_data: 'Von {{from}} bis {{to}} fehlt {{subject}} in Zeitfenstern ohne abgerufene Preise.',
                     fixed_share_unavailable: "Für {{subject}} fehlen zwischen {{from}} und {{to}} Preise. Prüfen Sie Netz- und Einspeisepreise.",
-                    dynamic_base: '{{subject}} folgt einem abgerufenen Netzpreis ohne Daten von {{from}} bis {{to}} und ist nicht enthalten.',
+                    dynamic_base: 'Von {{from}} bis {{to}} entfallen bei {{subject}} Anteile über 0\u00a0% in Zeitfenstern ohne Netzpreis.',
+                    missing_grid_base: 'Für {{subject}} fehlt von {{from}} bis {{to}} der Netzpreis. Anteile über 0\u00a0% entfallen.',
+                    missing_band_price: 'Von {{from}} bis {{to}} entfällt {{subject}} in Tarifperioden, in denen der erforderliche Preis oder Prozentsatz fehlt.',
                     no_bands: '{{subject}} hat keine Tarifperioden und ist von {{from}} bis {{to}} nicht enthalten.',
                 },
                 composition: {
@@ -3758,6 +3762,9 @@ export const de = {
                     charge: 'Bestandteil',
                     total: 'Total',
                     percentageOf: '{{percentage}}\u00a0% von {{base}}',
+                    percentageOfNet: 'Anteil {{percentage}}\u00a0% · Netzpreis netto {{base}}',
+                    estimatedTotal: 'Geschätzte Summe',
+                    partialTotal: 'Teilsumme',
                     dynamicAverage: 'Durchschnitt der abgerufenen Preise, {{coverage}}\u00a0% der Stunden abgedeckt',
                 },
                 fees: {
@@ -3792,7 +3799,9 @@ export const de = {
             },
             priceHistory: {
                 title: 'Preisverlauf',
-                derivedNote: 'Berechnet aus den damals g\u00fcltigen Netztarifen \u2014 \u00e4ndert sich also auch, wenn diese sich \u00e4ndern.',
+                derivedNote: 'Die Schätzung verwendet je gültigen Netztarif einen repräsentativen Preis und ändert sich mit diesen Preisen.',
+                dynamicBase: 'Dynamischer Netzpreis ({{ranges}}). Monatsmittel finden Sie im Tab «Preisverlauf».',
+                missingBase: 'Kein Netzpreis ({{ranges}}).',
                 noPrice: 'kein Preis \u2014 nicht abgedeckter Zeitraum',
                 bands: {
                     flat: 'Einheitstarif',

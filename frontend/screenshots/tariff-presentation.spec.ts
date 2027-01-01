@@ -163,6 +163,48 @@ test('the scheduled fixed fee preview formats edited CHF amounts', async ({ page
   await expect(preview).toHaveText(/^From .*: —$/)
 })
 
+test('history explains missing and dynamic references without showing an empty chart', async ({ page }) => {
+  const local: TariffVersion = { ...current, name: 'Local', billing_mode: 'percentage_of_energy', energy_type: 'local',
+    periods: [band('share', '0', { percentage: '50', price_chf_per_kwh: null })] }
+  const past = { ...local, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
+  const dynamic = { ...current, periods: [], dynamic_source: 'spot' }
+  await tariffs(page, [
+    { ...grid, name: 'Local', billing_mode: local.billing_mode, energy_type: local.energy_type, versions: [local, past], version_count: 2 },
+    { ...grid, versions: [dynamic], version_count: 1 },
+  ])
+  await page.goto('/tariffs?tariff=42%3ALocal&version=past')
+  const history = page.locator('.tariff-price-history')
+  await expect(history).toContainText('No grid price (01.01.2025–31.12.2025)')
+  await expect(history).toContainText('Dynamic grid price (01.01.2026–31.12.2026)')
+  await expect(history.locator('svg')).toHaveCount(0)
+  await expect(page.locator('.detail-pane')).toContainText('Grid price unavailable')
+})
+
+test('a final unpriced day still has shading and a readable tooltip for both high windows', async ({ page }) => {
+  const local: TariffVersion = { ...current, name: 'Local', billing_mode: 'percentage_of_energy', energy_type: 'local',
+    periods: [
+      band('am', '0', { period_type: 'high', time_from: '00:00', time_to: '12:00', percentage: '0', price_chf_per_kwh: null }),
+      band('pm', '0', { period_type: 'high', time_from: '12:00', time_to: '00:00', percentage: '50', price_chf_per_kwh: null }),
+    ] }
+  const past = { ...local, id: 'past', valid_from: '2025-12-01', valid_to: '2025-12-31' }
+  await tariffs(page, [
+    { ...grid, name: 'Local', billing_mode: local.billing_mode, energy_type: local.energy_type, versions: [local, past], version_count: 2 },
+    { ...grid, versions: [{ ...current, valid_from: '2025-12-01', valid_to: '2026-12-30' }], version_count: 1 },
+  ])
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/tariffs?tariff=42%3ALocal&version=past')
+  const history = page.locator('.tariff-price-history')
+  await expect(history).toContainText('No grid price (31.12.2026)')
+  await expect(history.locator('.recharts-reference-area path')).toBeVisible()
+  const svg = history.locator('svg[tabindex="0"]')
+  await svg.focus()
+  for (let step = 0; step < 3; ++step) await svg.press('ArrowRight')
+  const tooltip = history.locator('.recharts-tooltip-wrapper')
+  await expect(tooltip).toContainText('CHF 0.00000/kWh')
+  await expect(tooltip).toContainText('no price')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('the saved tariff chart shows stored band precision in its tooltip', async ({ page }, testInfo) => {
   const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
   await tariffs(page, [{ ...grid, versions: [current, past], version_count: 2 }])

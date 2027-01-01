@@ -241,6 +241,9 @@ class TestSlots:
         rules = {line["key"]: line["rules"] for line in result["lines"]}[summer]
         assert rules[0]["months"] == [4, 5, 6, 7, 8, 9, 10]
 
+        july = progress(zev, date_from=date(2025, 7, 1), date_to=date(2025, 7, 31))
+        assert totals(july) == [["0.15000"]]
+
     def test_the_same_when_in_two_intervals_shares_a_line(self, zev):
         make(zev, "Energie", [flat("0.20")], valid_to=date(2025, 12, 31))
         make(zev, "Energie", [flat("0.22")], valid_from=date(2026, 1, 1))
@@ -347,6 +350,24 @@ class TestPricing:
         assert totals({"intervals": [interval]}) == [["0.15000"]]
         assert interval["missing_categories"] == []
 
+    @pytest.mark.parametrize("mode", [BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY])
+    def test_a_band_with_the_wrong_value_leaves_a_partial_total(self, zev, mode):
+        make(zev, "Netz", [flat("0.15")])
+        # The database enforces one value per band. Model validation also
+        # checks that the value matches the parent tariff's billing mode.
+        wrong = percentage("50") if mode == BillingMode.ENERGY else flat("0.10")
+        tariff = make(zev, "Abgabe", [wrong], mode=mode, category=TariffCategory.LEVIES)
+
+        interval = progress(zev)["intervals"][0]
+
+        assert interval["incomplete"] == [
+            {"tariff_id": str(tariff.pk), "name": "Abgabe", "reason": "missing_band_price"},
+        ]
+        slot, = interval["slots"]
+        assert slot["partial"] is True
+        assert slot["net"] == "0.15000"
+        assert [category["category"] for category in slot["categories"]] == ["energy"]
+
     @pytest.mark.parametrize("mode", [VatMode.NOT_REGISTERED, VatMode.REGISTERED, VatMode.INCLUSIVE])
     def test_matches_the_engine_price_for_sample_timestamps(self, zev, mode):
         set_vat(zev, mode)
@@ -419,14 +440,176 @@ class TestPercentage:
         ]
         assert totals(result) == [["0.15000"], ["0.20000"]]
 
-    def test_a_zero_percent_band_contributes_nothing(self, zev):
-        make(zev, "Netzstrom", [flat("0.30")])
+    @pytest.mark.parametrize("energy_type", [EnergyType.FEED_IN, EnergyType.LOCAL])
+    def test_missing_reference_is_a_gap_but_a_priced_zero_is_visible(self, zev, energy_type):
+        tariff = make_percentage(zev, "Anteil", "50", energy_type=energy_type)
+        make(zev, "Netz", [], valid_from=date(2025, 2, 1), valid_to=date(2025, 2, 28))
+        make(zev, "Netz", [flat("0")], valid_from=date(2025, 3, 1))
+
+        result = progress(zev, energy_type)
+
+        assert totals(result) == [[], [], ["0.00000"]]
+        for interval in result["intervals"][:2]:
+            assert interval["incomplete"] == [
+                {"tariff_id": str(tariff.pk), "name": "Anteil", "reason": "missing_grid_base"},
+            ]
+        priced = result["intervals"][2]
+        assert priced["incomplete"] == []
+        assert priced["slots"][0]["categories"][0]["components"][0]["base_net"] == "0.00000"
+
+    @pytest.mark.parametrize("energy_type", [EnergyType.FEED_IN, EnergyType.LOCAL])
+    def test_a_null_grid_price_blocks_only_the_affected_band(self, zev, energy_type):
+        grid = make(zev, "Netz", [ht("0.30"), nt("0")])
+        # Bypass validation to reproduce an energy band carrying a percentage.
+        grid.periods.filter(period_type=PeriodType.HIGH).update(price_chf_per_kwh=None, percentage=D("30"))
+        tariff = make_percentage(zev, "Anteil", "50", energy_type=energy_type)
+
+        result = progress(zev, energy_type)
+
+        assert totals(result) == [["0.00000"]]
+        assert result["intervals"][0]["incomplete"] == [
+            {"tariff_id": str(tariff.pk), "name": "Anteil", "reason": "missing_grid_base"},
+        ]
+        night = slot_at(result, 0, datetime(2025, 1, 6, 22))
+        assert night["partial"] is False
+        assert night["categories"][0]["components"][0]["base_net"] == "0.00000"
+
+    def test_a_priced_remainder_cannot_replace_a_null_grid_price(self, zev):
+        set_vat(zev, VatMode.INCLUSIVE)
+        make(zev, "Netz", [percentage("30")])
+        _, source = make_dynamic(zev)
+        seed_period_price(source, *JANUARY, "0.10")
+        tariff = make_percentage(zev, "Anteil", "50")
+        make_percentage(zev, "Frei", "0", category=TariffCategory.LEVIES)
+
+        result = progress(zev, "local", date_from=JANUARY[0], date_to=JANUARY[1])
+
+        assert result["intervals"][0]["incomplete"] == [
+            {"tariff_id": str(tariff.pk), "name": "Anteil", "reason": "missing_grid_base"},
+        ]
+        slot, = result["intervals"][0]["slots"]
+        assert (slot["net"], slot["gross"], slot["partial"]) == ("0.00000", "0.00000", True)
+        component, = slot["categories"][0]["components"]
+        assert (component["name"], component["percentage"], component["base_net"]) == ("Frei", "0.00", None)
+
+    def test_a_zero_percent_band_needs_no_fetched_price(self, zev):
+        make_dynamic(zev)
         make_percentage(zev, "Lokalanteil", "0")
 
-        slot = progress(zev, "local")["intervals"][0]["slots"][0]
+        interval = progress(zev, "local", date_from=JANUARY[0], date_to=JANUARY[1])["intervals"][0]
 
-        assert slot["categories"] == []
-        assert slot["net"] == "0.00000"
+        assert interval["incomplete"] == []
+        component = interval["slots"][0]["categories"][0]["components"][0]
+        assert (component["percentage"], component["net"], component["base_net"]) == ("0.00", "0.00000", None)
+
+    @pytest.mark.parametrize("dynamic", [False, True])
+    def test_only_the_zero_percent_slot_survives_a_missing_grid_base(self, zev, dynamic):
+        make(zev, "Export", [
+            percentage("50", period_type=PeriodType.HIGH, time_from="07:00", time_to="20:00"),
+            percentage("0", period_type=PeriodType.LOW),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN)
+
+        if dynamic:
+            make_dynamic(zev)
+        result = progress(zev, "feed_in", date_from=JANUARY[0], date_to=JANUARY[1])
+
+        assert totals(result) == [["0.00000"]]
+        night = slot_at(result, 0, datetime(2026, 1, 6, 22))
+        assert night["partial"] is False
+        assert night["categories"][0]["components"][0]["percentage"] == "0.00"
+        reasons = {item["reason"] for item in result["intervals"][0]["incomplete"]}
+        assert reasons == ({"dynamic_no_data", "dynamic_base"} if dynamic else {"missing_grid_base"})
+
+    @pytest.mark.parametrize("first,last", [
+        (date.min, date(1, 1, 2)), (date(9999, 12, 30), date.max),
+    ])
+    def test_static_bands_at_calendar_limits_keep_zero_and_missing_distinct(self, zev, first, last):
+        make(zev, "Export", [
+            percentage("50", period_type=PeriodType.HIGH, time_from="07:00", time_to="20:00"),
+            percentage("0", period_type=PeriodType.LOW),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN, valid_from=first)
+
+        result = progress(zev, "feed_in", date_from=first, date_to=last)
+
+        assert totals(result) == [["0.00000"]]
+        interval = result["intervals"][0]
+        assert (interval["from"], interval["to"]) == (first.isoformat(), last.isoformat())
+        assert [item["reason"] for item in interval["incomplete"]] == ["missing_grid_base"]
+        assert interval["slots"][0]["partial"] is False
+
+    @pytest.mark.parametrize("day", [date.min, date.max])
+    def test_zero_weekday_at_a_calendar_limit_needs_no_dynamic_window(self, zev, day):
+        make_dynamic(zev, valid_from=day)
+        make(zev, "Export", [
+            percentage("0", period_type=PeriodType.LOW, weekdays="0,1,2,3,4"),
+            percentage("50", period_type=PeriodType.HIGH, weekdays="5,6"),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN, valid_from=day)
+
+        result = progress(zev, "feed_in", date_from=day, date_to=day)
+
+        assert totals(result) == [["0.00000"]]
+        assert result["intervals"][0]["incomplete"] == []
+
+    def test_only_occurring_percentage_bands_need_a_grid_price(self, zev):
+        make(zev, "Export", [
+            percentage("50", months="1,2,3,10,11,12", period_type=PeriodType.HIGH, weekdays="0,1,2,3,4"),
+            percentage("0", months="1,2,3,10,11,12", period_type=PeriodType.LOW, weekdays="5,6"),
+            percentage("0", months="4,5,6,7,8,9"),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN)
+
+        monday = date(2026, 1, 5)
+        winter = progress(zev, "feed_in", date_from=monday, date_to=monday)
+        assert winter["lines"] == []
+        assert [item["reason"] for item in winter["intervals"][0]["incomplete"]] == ["missing_grid_base"]
+
+        for day in (date(2026, 1, 10), date(2026, 7, 6)):
+            result = progress(zev, "feed_in", date_from=day, date_to=day)
+            assert totals(result) == [["0.00000"]]
+            assert result["intervals"][0]["incomplete"] == []
+            assert slot_at(result, 0, datetime.combine(day, datetime.min.time()))["net"] == "0.00000"
+
+    def test_a_missing_dynamic_reference_only_affects_the_weekend_share(self, zev):
+        make_dynamic(zev)
+        make(zev, "Export", [
+            percentage("0", period_type=PeriodType.LOW, weekdays="0,1,2,3,4"),
+            percentage("50", period_type=PeriodType.HIGH, weekdays="5,6"),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN)
+
+        friday, saturday = date(2026, 1, 2), date(2026, 1, 3)
+        result = progress(zev, "feed_in", date_from=friday, date_to=saturday)
+        assert totals(result) == [["0.00000"]]
+        assert result["lines"][0]["rules"][0]["weekdays"] == [0, 1, 2, 3, 4]
+        assert result["intervals"][0]["slots"][0]["partial"] is False
+        assert {item["reason"] for item in result["intervals"][0]["incomplete"]} == {
+            "dynamic_no_data", "dynamic_base",
+        }
+        assert totals(progress(zev, "feed_in", date_from=saturday, date_to=saturday)) == [[]]
+
+    def test_a_summer_zero_does_not_extend_into_an_unpriced_winter(self, zev):
+        make(zev, "Export", [
+            percentage("50", months="1,2,3,10,11,12"),
+            percentage("0", months="4,5,6,7,8,9"),
+        ], mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN)
+
+        result = progress(zev, "feed_in", date_from=date(2026, 1, 1), date_to=date(2026, 12, 31))
+
+        assert totals(result) == [[], ["0.00000"], []]
+        winter, summer, autumn = result["intervals"]
+        assert (summer["from"], summer["to"]) == ("2026-04-01", "2026-09-30")
+        assert summer["incomplete"] == []
+        assert winter["incomplete"] == autumn["incomplete"]
+        assert [item["reason"] for item in winter["incomplete"]] == ["missing_grid_base"]
+
+    def test_an_unpriced_percentage_does_not_hide_a_separate_component(self, zev):
+        make_percentage(zev, "Export", "50", energy_type=EnergyType.FEED_IN)
+        make(zev, "HKN", [flat("0.02")], energy_type=EnergyType.FEED_IN, feed_in_role="add_on")
+
+        interval = progress(zev, "feed_in")["intervals"][0]
+
+        assert [item["reason"] for item in interval["incomplete"]] == ["missing_grid_base"]
+        assert interval["slots"][0]["net"] == "0.02000"
+        assert interval["slots"][0]["partial"] is True
+        assert [item["name"] for item in interval["slots"][0]["categories"][0]["components"]] == ["HKN"]
 
     def test_inclusive_takes_a_share_of_the_gross_grid_base(self, zev):
         set_vat(zev, VatMode.INCLUSIVE)
@@ -501,9 +684,9 @@ def premium_sources():
     return market, reference
 
 
-def make_premium(zev, market, reference):
+def make_premium(zev, market, reference, *, valid_from=date(2027, 1, 1)):
     return make(
-        zev, "Einspeisung", [], energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1),
+        zev, "Einspeisung", [], energy_type=EnergyType.FEED_IN, valid_from=valid_from,
         feed_in_settlement_confirmed=True,
         dynamic_source=market, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
         rmp_source=reference, minimum_price_chf_per_kwh=D("0.06"),
@@ -511,6 +694,34 @@ def make_premium(zev, market, reference):
 
 
 class TestDynamic:
+    @pytest.mark.parametrize("mode,net", [
+        (BillingMode.ENERGY, "0.20000"),
+        (BillingMode.PERCENTAGE_OF_ENERGY, "0.10000"),
+        (BillingMode.FIXED_SHARE, "0.14000"),
+    ])
+    def test_only_the_priced_month_needs_a_utc_window(self, zev, mode, net):
+        first, last = JANUARY
+        if mode == BillingMode.ENERGY:
+            _, source = make_dynamic(zev, valid_from=first, valid_to=last)
+        else:
+            # The reference outlives the share in both directions.
+            _, source = make_dynamic(zev, valid_from=date.min)
+            if mode == BillingMode.PERCENTAGE_OF_ENERGY:
+                make_percentage(zev, "Local", "50", valid_from=first, valid_to=last)
+            else:
+                factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price="0.08", valid_from=first)
+                make(zev, "Local", [], mode=mode, energy_type=EnergyType.LOCAL,
+                     producer_share_percent=D("50"), valid_from=first, valid_to=last)
+        seed_period_price(source, first, last, "0.20")
+
+        energy_type = "grid" if mode == BillingMode.ENERGY else "local"
+        result = progress(zev, energy_type, date_from=date.min, date_to=date.max)
+
+        assert [(i["from"], i["to"]) for i in result["intervals"]] == [
+            ("0001-01-01", "2025-12-31"), ("2026-01-01", "2026-01-31"), ("2026-02-01", "9999-12-31"),
+        ]
+        assert totals(result) == [[], [net], []]
+
     def test_a_dynamic_tariff_is_averaged_per_month(self, zev):
         spot, source = make_dynamic(zev)
         seed_prices(source, date(2026, 1, 1), date(2026, 2, 28), lambda moment: "0.10")
@@ -666,6 +877,7 @@ class TestDynamic:
         interval = progress(zev, date_from=JANUARY[0], date_to=JANUARY[1])["intervals"][0]
 
         assert interval["incomplete"] == [{"tariff_id": str(spot.pk), "name": "Spot", "reason": "dynamic_partial"}]
+        assert interval["slots"][0]["partial"] is True
         component = interval["slots"][0]["categories"][0]["components"][0]
         assert component["net"] == "0.10000"
         assert D(component["coverage"]) < D("0.5")
@@ -676,9 +888,88 @@ class TestDynamic:
 
         interval = progress(zev, date_from=date(2026, 3, 1), date_to=date(2026, 3, 31))["intervals"][0]
 
-        # The 23-hour day reads a little under the nominal 24, which is not a gap.
         assert interval["incomplete"] == []
-        assert D(interval["slots"][0]["categories"][0]["components"][0]["coverage"]) > D("0.99")
+        assert interval["slots"][0]["categories"][0]["components"][0]["coverage"] == "1.0000"
+
+    @pytest.mark.parametrize(("day", "hour", "price"), [
+        (date(2026, 3, 29), 1, "0.92"),
+        (date(2026, 10, 25), 2, "1.00"),
+    ])
+    def test_quarter_ending_at_the_clock_change_counts_once(self, zev, day, hour, price):
+        _, source = make_dynamic(zev)
+        make_percentage(zev, "Solar", "50")
+        # Only the 15 minutes before 01:00 UTC have a nonzero price.
+        seed_prices(source, day, day, lambda t: price if (t.hour, t.minute, t.fold) == (hour, 45, 0) else "0")
+
+        grid = progress(zev, date_from=day, date_to=day)["intervals"][0]
+        local = progress(zev, "local", date_from=day, date_to=day)
+
+        assert grid["incomplete"] == []
+        component = grid["slots"][0]["categories"][0]["components"][0]
+        assert (component["net"], component["coverage"]) == ("0.01000", "1.0000")
+        assert totals(local) == [["0.00500"]]
+
+    def test_hourly_prices_split_at_the_same_edge_in_both_autumn_hours(self, zev):
+        day = date(2026, 10, 25)
+        make(zev, "Energie", [ht("0.10", "02:10", "02:40", weekdays="6"), nt("0")])
+        _, source = make_dynamic(zev)
+        seed_prices(source, day, day, lambda t: ("0.40" if t.fold else "0.20") if t.hour == 2 else "0", minutes=60)
+
+        result = progress(zev, date_from=day, date_to=day)
+
+        assert result["intervals"][0]["incomplete"] == []
+        # Two 30-minute slices in each band. The remaining 23 hours all price at zero.
+        assert slot_at(result, 0, datetime(2026, 10, 25, 2, 30))["net"] == "0.40000"
+        assert slot_at(result, 0, datetime(2026, 10, 25, 2, 50))["net"] == "0.01250"
+
+    def test_skipped_spring_band_needs_no_price_even_for_a_long_interval(self, zev):
+        day = date(2026, 3, 29)
+        make(zev, "Energie", [ht("0.30", "02:00", "03:00", weekdays="6"), nt("0.10")])
+        _, source = make_dynamic(zev)
+        seed_period_price(source, date(2026, 1, 1), date(2026, 3, 31), "0.20")
+
+        result = progress(zev, date_from=day, date_to=day)
+
+        assert result["intervals"][0]["incomplete"] == []
+        assert totals(result) == [["0.30000"]]
+
+    def test_one_missing_autumn_quarter_is_partial(self, zev):
+        day = date(2026, 10, 25)
+        _, source = make_dynamic(zev)
+        start, end = period_window(day, day)
+        source.points.create(valid_from=start, valid_to=end - timedelta(minutes=15), price_chf_per_kwh=D("0.3"))
+
+        interval = progress(zev, date_from=day, date_to=day)["intervals"][0]
+
+        assert [item["reason"] for item in interval["incomplete"]] == ["dynamic_partial"]
+        assert interval["slots"][0]["categories"][0]["components"][0]["coverage"] == "0.9900"
+
+    def test_fractional_boundaries_preserve_elapsed_time_and_complete_coverage(self, zev):
+        _, source = make_dynamic(zev)
+        day = JANUARY[0]
+        start, end = period_window(day, day)
+        cut = start + timedelta(minutes=15, microseconds=500000)
+        source.points.create(valid_from=start, valid_to=cut, price_chf_per_kwh=D("8.64"))
+        source.points.create(valid_from=cut, valid_to=end, price_chf_per_kwh=D("0"))
+
+        interval = progress(zev, date_from=day, date_to=day)["intervals"][0]
+
+        assert interval["incomplete"] == []
+        component = interval["slots"][0]["categories"][0]["components"][0]
+        assert (component["net"], component["coverage"]) == ("0.09005", "1.0000")
+
+    def test_one_missing_minute_of_a_month_never_rounds_to_full_coverage(self, zev):
+        make(zev, "Supply", [ht("0.10", "06:14", "20:00", weekdays=""), nt("0")])
+        _, source = make_dynamic(zev)
+        start, end = period_window(*JANUARY)
+        source.points.create(valid_from=start, valid_to=start + timedelta(hours=6), price_chf_per_kwh=D("0.1"))
+        source.points.create(valid_from=start + timedelta(hours=6, minutes=15), valid_to=end, price_chf_per_kwh=D("0.1"))
+
+        result = progress(zev, date_from=JANUARY[0], date_to=JANUARY[1])
+        slot = slot_at(result, 0, datetime(2026, 1, 2, 12))
+
+        assert slot["partial"] is True
+        assert D("0.99995") < D(slot["categories"][1]["components"][0]["coverage"]) < 1
 
     def test_a_feed_in_floor_applies_to_each_interval(self, zev):
         _, source = make_dynamic(
@@ -729,6 +1020,21 @@ class TestDynamic:
         assert result["intervals"][1]["incomplete"] == [
             {"tariff_id": str(tariff.pk), "name": "Einspeisung", "reason": "dynamic_no_data"},
         ]
+
+    @pytest.mark.parametrize("day", [date(1, 1, 2), date(9999, 12, 30)])
+    def test_a_representable_day_can_lack_a_representable_premium_quarter(self, zev, day):
+        market, reference = premium_sources()
+        make_premium(zev, market, reference, valid_from=day)
+        seed_period_price(market, day, day, "0.10")
+        seed_period_price(reference, day, day, "0.04")  # Cannot span the entire quarter.
+        make(zev, "Grid", [flat("0.20")], valid_from=day)
+        make(zev, "Local", [], mode=BillingMode.FIXED_SHARE, energy_type=EnergyType.LOCAL,
+             producer_share_percent=D("50"), valid_from=day)
+
+        for kind, reason in [("feed_in", "dynamic_no_data"), ("local", "fixed_share_unavailable")]:
+            result = progress(zev, kind, date_from=day, date_to=day)
+            assert totals(result) == [[]]
+            assert [item["reason"] for item in result["intervals"][0]["incomplete"]] == [reason]
 
     def test_a_percentage_takes_its_share_of_the_dynamic_grid_mean(self, zev):
         _, source = make_dynamic(zev)
@@ -895,7 +1201,27 @@ class TestFixedFees:
     def test_only_a_shared_fee_has_a_split_key(self, zev):
         self.fee(zev, "Grundgebühr", BillingMode.MONTHLY_FEE, "5.00")
 
-        assert progress(zev)["fixed_fees"][0]["split_key"] is None
+        fee = progress(zev)["fixed_fees"][0]
+        assert fee["split_key"] is None
+        assert fee["versions"][0]["split_key"] is None
+
+    @pytest.mark.parametrize("mode", [BillingMode.SHARED_MONTHLY_FEE, BillingMode.SHARED_YEARLY_FEE])
+    def test_split_key_follows_the_version_across_vat_and_range_boundaries(self, zev, mode):
+        set_vat(zev, VatMode.REGISTERED, rate=None)
+        VatRate.objects.create(rate=D("0.0810"), valid_from=date(2025, 6, 1))
+        self.fee(zev, "Verwaltung", mode, "40.00", split_key="equal",
+                 valid_from=date(2025, 1, 1), valid_to=date(2025, 12, 31))
+        self.fee(zev, "Verwaltung", mode, "50.00", split_key="weight", valid_from=date(2026, 1, 1))
+
+        fee = progress(zev)["fixed_fees"][0]
+        earlier = progress(zev, date_to=date(2025, 12, 31))["fixed_fees"][0]
+
+        assert fee["split_key"] is None
+        assert [(row["amount_net"], row["split_key"]) for row in fee["versions"]] == [
+            ("40.00", "equal"), ("40.00", "equal"), ("50.00", "weight"),
+        ]
+        assert earlier["versions"] == fee["versions"][:2]
+        assert earlier["split_key"] == "equal"
 
     def test_fee_rows_split_at_a_vat_change(self, zev):
         set_vat(zev, VatMode.REGISTERED, rate=None)

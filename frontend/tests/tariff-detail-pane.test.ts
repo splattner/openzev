@@ -51,6 +51,26 @@ async function pane(props: Record<string, unknown> = {}): Promise<HTMLElement> {
 }
 
 describe('TariffDetailPane', () => {
+    it.each([
+        ['partial', '0.25', 'rateCard.incompleteBaseAverage'],
+        ['unavailable', null, 'dynamicBaseUnavailableTooltip'],
+        [null, null, 'gridPriceUnavailable'],
+    ])('qualifies a %s grid reference only on the nonzero share', async (status, price, expected) => {
+        const local = {
+            ...current, billing_mode: 'percentage_of_energy', energy_type: 'local', fixed_price_chf: null,
+            percentage_base_summary: { dynamic_status: status, price_chf_per_kwh: price, reference_date: '2026-01-02' },
+            periods: [
+                { id: 'day', period_type: 'high', time_from: '07:00', time_to: '21:00', percentage: '50.00' },
+                { id: 'night', period_type: 'low', percentage: '0.00' },
+            ],
+        }
+        const shares = { ...series, billing_mode: local.billing_mode, energy_type: 'local', versions: [local], version_count: 1 }
+        const container = await pane({ series: shares, allSeries: [shares] })
+        const prices = [...container.querySelectorAll('.tariff-period-price')].map(row => row.textContent)
+        expect(prices.find(value => value?.includes('50.00'))).toContain(`pages.tariffs.${expected}`)
+        expect(prices.find(value => value?.startsWith('0.00'))).toContain('pages.tariffs.pricePerKwh')
+    })
+
     it('names the icon-only edit by its validity window and edits that version', async () => {
         const onEditTariff = vi.fn()
         const container = await pane({ onEditTariff })

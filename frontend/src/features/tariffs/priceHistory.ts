@@ -1,6 +1,8 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { parseChf } from '../../lib/numbers'
 import { bandName, bandWindow } from './bands'
+import { DAY_MS, dayMs as ms, needsClosingPoint } from './chartSteps'
+import { percentagePrice } from './rateLines'
 import { parseMonths } from './recurrence'
 
 export type PriceUnit = 'chf_per_kwh' | 'chf_per_kw_month' | 'chf' | 'percent'
@@ -9,14 +11,17 @@ export type PriceUnit = 'chf_per_kwh' | 'chf_per_kw_month' | 'chf' | 'percent'
  * Use positional band-N keys for custom prices, with display names in bandLabels. Avoid dots in
  * keys because Recharts interprets them as property paths.
  */
-export type BandKey = 'flat' | 'high' | 'low' | 'amount' | 'producer' | 'effective' | `band-${number}`
+export type BandKey = 'flat' | 'high' | 'low' | 'amount' | 'producer' | 'effective' | `band-${number}` | `window-${number}`
 
 type PriceHistoryPoint = {
     /** Boundary as an epoch millisecond value, so the x-axis can be proportional. */
     t: number
     date: string
-    /** Band value at this boundary; `null` means the band does not apply then. */
+    /** Null when the band is absent or the price cannot be estimated. */
     values: Partial<Record<BandKey, number | null>>
+    unavailable?: 'dynamic' | 'missing'
+    /** Active shares without a base, distinct from bands absent on this date. */
+    unpriced?: BandKey[]
 }
 
 type PriceHistory = {
@@ -24,28 +29,22 @@ type PriceHistory = {
     bands: BandKey[]
     /** Display name per band key; only `band-N` keys need one. */
     bandLabels: Partial<Record<BandKey, string>>
+    windows?: Partial<Record<BandKey, TariffPeriod>>
     points: PriceHistoryPoint[]
-    /** Uncovered stretches, as epoch ms, for shading. */
-    gaps: Array<{ from: number, to: number }>
+    /** Inclusive civil dates as epoch ms, for shading and accessible notices. */
+    gaps: Array<{ from: number, to: number, reason?: PriceHistoryPoint['unavailable'] }>
     /** True when the values are computed rather than configured directly. */
     derived: boolean
 }
 
 const BAND_ORDER: BandKey[] = ['flat', 'high', 'low']
-const DAY_MS = 24 * 60 * 60 * 1000
-
-function ms(isoDate: string): number {
-    // Parsed as UTC midnight on purpose: every boundary goes through the same
-    // conversion, so the axis stays consistent regardless of the viewer's zone.
-    return Date.parse(`${isoDate}T00:00:00Z`)
-}
 
 function isoFromMs(value: number): string {
     return new Date(value).toISOString().slice(0, 10)
 }
 
 function num(value: string | null | undefined): number | null {
-    if (value === null || value === undefined || !value.trim()) return null
+    if (value == null || value.trim() === '') return null
     const parsed = Number(value)
     return Number.isFinite(parsed) ? parsed : null
 }
@@ -57,41 +56,47 @@ function byValidFrom(left: { valid_from: string }, right: { valid_from: string }
 /**
  * The one price that stands for a whole tariff version.
  *
- * Prefer the flat band, else the high band, else whatever comes first — the same
- * rule the invoice engine and the contract PDF use, so a charted grid base
- * matches what participants are actually billed against.
+ * Match the static display summary. Invoice pricing resolves the actual
+ * band at each reading, so this chart can only show a representative price.
  */
 function representativePrice(periods: TariffPeriod[]): number | null {
     if (periods.length === 0) return null
     const flat = periods.find((period) => period.period_type === 'flat')
     const high = periods.find((period) => period.period_type === 'high')
-    return parseChf((flat ?? high ?? periods[0]).price_chf_per_kwh)
+    const low = periods.find((period) => period.period_type === 'low')
+    return parseChf((flat ?? high ?? low ?? periods[0]).price_chf_per_kwh)
 }
 
-/** Version of `versions` in force on `day`, or `undefined` inside a gap. */
-function versionOn<T extends { valid_from: string, valid_to?: string | null }>(
-    versions: T[], day: string,
-): T | undefined {
-    return versions.find(
-        (version) => version.valid_from <= day && (!version.valid_to || version.valid_to >= day),
-    )
+/** Look up a day in a non-overlapping history sorted oldest first. */
+function versionOn(versions: TariffVersion[], day: string): TariffVersion | undefined {
+    let left = 0
+    let right = versions.length
+    while (left < right) {
+        const middle = Math.floor((left + right) / 2)
+        if (versions[middle].valid_from <= day) left = middle + 1
+        else right = middle
+    }
+    const version = versions[left - 1]
+    return version?.valid_to && version.valid_to < day ? undefined : version
 }
 
 /**
- * Sum of the representative prices of every grid-energy tariff in force on
- * `day` — the base a percentage-of-energy tariff is a fraction of.
+ * A dynamic summary is dated to one reference window. Neither that average
+ * nor the static remainder can stand for the whole version's history.
  */
-function gridBaseOn(gridSeries: TariffSeries[], day: string): number | null {
-    let total = 0
-    for (const series of gridSeries) {
-        const version = versionOn(series.versions, day)
+function gridBaseOn(grids: TariffVersion[][], day: string): number | 'dynamic' | 'missing' {
+    let total: number | null = null
+    let missing = false
+    for (const versions of grids) {
+        const version = versionOn(versions, day)
         if (!version) continue
-        // An absent tariff contributes nothing. An unpriced active one makes the sum unknown.
+        if (version.dynamic_source) return 'dynamic'
+        if (!version.periods.length) continue
         const price = representativePrice(version.periods)
-        if (price === null) return null
-        total += price
+        if (price == null) missing = true
+        else total = (total ?? 0) + price
     }
-    return total
+    return missing || total == null ? 'missing' : total
 }
 
 /** Where the last step should be drawn to, so an open-ended version is visible. */
@@ -111,8 +116,12 @@ export function buildPriceHistory(
     allSeries: TariffSeries[],
     today: string,
 ): PriceHistory {
-    const versions = [...series.versions].sort(byValidFrom)
-    const gaps = series.gaps.map((gap) => ({ from: ms(gap.start), to: ms(gap.end) }))
+    // As in the progression API, treat the far-future placeholder as open.
+    // Otherwise every seasonal band repeats until the year 9999.
+    const versions = series.versions
+        .map(version => version.valid_to === '9999-12-31' ? { ...version, valid_to: null } : version)
+        .sort(byValidFrom)
+    const gaps: PriceHistory['gaps'] = series.gaps.map((gap) => ({ from: ms(gap.start), to: ms(gap.end) }))
 
     if (series.billing_mode === 'fixed_share') {
         return {
@@ -121,17 +130,25 @@ export function buildPriceHistory(
         }
     }
     if (series.billing_mode === 'percentage_of_energy') {
-        const { bands, bandLabels, points } = percentagePoints(versions, allSeries, today)
+        const grids = allSeries
+            .filter(grid => grid.zev === series.zev && grid.billing_mode === 'energy' && grid.energy_type === 'grid')
+            .map(grid => [...grid.versions].sort(byValidFrom))
+        const { bands, bandLabels, windows, points } = percentagePoints(versions, grids, today)
+        points.forEach((point, index) => {
+            if (!point.unavailable) return
+            const next = points[index + 1]
+            const to = next ? next.t - DAY_MS : point.t
+            const last = gaps.at(-1)
+            if (last?.reason === point.unavailable && last.to + DAY_MS === point.t) last.to = to
+            else gaps.push({ from: point.t, to, reason: point.unavailable })
+        })
         return {
             unit: 'chf_per_kwh',
             bands,
             bandLabels,
+            windows,
             derived: true,
-            // A percentage tariff with no grid tariff behind it prices at zero —
-            // the engine's base sum is zero, so it genuinely bills nothing. That
-            // is faithful but reads like a crash, so those stretches are shaded
-            // like the tariff's own gaps.
-            gaps: [...gaps, ...zeroBaseStretches(points)],
+            gaps,
             points,
         }
     }
@@ -148,74 +165,56 @@ export function buildPriceHistory(
         }
     }
 
-    // A seasonal tariff really does charge different prices at different times
-    // of year, so it belongs on a time series as a step. Splitting each version
-    // at its season boundaries lets the existing step-chart assembly draw that
-    // without knowing seasons exist; a tariff with no seasonal band is handed
-    // through untouched.
     const segments = versions.flatMap((version) => seasonalSegments(version, today))
-    const { named, positional, bands, bandLabels } = bandKeysFor(segments)
-
-    const points = assemble(segments, bands, today, (version) => {
-        const values: Partial<Record<BandKey, number | null>> = {}
-        named.forEach((band) => {
-            const period = version.periods.find((entry) => entry.period_type === band)
-            values[band] = parseChf(period?.price_chf_per_kwh)
-        })
-        positional.forEach((key, index) => {
-            const period = plainBands(version)[index]
-            values[key] = parseChf(period?.price_chf_per_kwh)
-        })
-        return values
+    const { bands, bandLabels, windows, periodsFor } = bandKeysFor(segments)
+    const points = assemble(segments, bands, today, version => {
+        const periods = periodsFor(version)
+        return Object.fromEntries(bands.map(key => [key, parseChf(periods.get(key)?.price_chf_per_kwh)]))
     })
 
     return {
         unit: 'chf_per_kwh',
         bands: bands.length ? bands : ['flat'],
         bandLabels,
+        windows,
         derived: false,
         gaps,
         points,
     }
 }
 
-/**
- * Named (`flat`/`high`/`low`) and positional (`band-N`) keys for a set of
- * segments, shared by energy and percentage tariffs alike (§5.7): a
- * percentage tariff's bands recur exactly like an energy tariff's, so they
- * are told apart the same way.
- */
-function bandKeysFor(segments: TariffVersion[]): {
-    named: BandKey[]
-    positional: BandKey[]
-    bands: BandKey[]
-    bandLabels: Partial<Record<BandKey, string>>
-} {
-    const named = BAND_ORDER.filter(
-        (band) => segments.some((segment) => segment.periods.some((period) => period.period_type === band)),
+/** Repeated high or low bands need separate lines for their distinct windows. */
+function bandKeysFor(segments: TariffVersion[]) {
+    const repeated = BAND_ORDER.filter(key =>
+        segments.some(segment => segment.periods.filter(period => period.period_type === key).length > 1),
     )
-    // A tariff with three or more prices has no named bands, so each gets a
-    // series of its own keyed by position. Position is meaningful because the
-    // backend orders bands by start time: `band-0` is the same band of the day
-    // in every version, which is what makes a line across versions honest.
-    const bandCount = Math.max(
-        0, ...segments.map((segment) => plainBands(segment).length),
-    )
-    const positional = Array.from({ length: bandCount }, (_, index) => `band-${index}` as BandKey)
-    const bands: BandKey[] = [...named, ...positional]
-
-    const bandLabels: Partial<Record<BandKey, string>> = {}
-    positional.forEach((key, index) => {
-        const sample = segments.map((segment) => plainBands(segment)[index]).find(Boolean)
-        if (sample) bandLabels[key] = bandName(sample, bandWindow(sample) ?? key)
-    })
-
-    return { named, positional, bands, bandLabels }
-}
-
-/** The unnamed bands of a version, in the start-time order the backend stores. */
-function plainBands(version: TariffVersion): TariffPeriod[] {
-    return version.periods.filter((period) => period.period_type === 'band')
+    const keys = new Set<BandKey>()
+    const bandLabels: PriceHistory['bandLabels'] = {}
+    const windows: NonNullable<PriceHistory['windows']> = {}
+    const byWindow = new Map<string, BandKey>()
+    const bySegment = new Map<TariffVersion, Map<BandKey, TariffPeriod>>()
+    for (const segment of segments) {
+        const periods = new Map<BandKey, TariffPeriod>()
+        let position = 0
+        for (const period of segment.periods) {
+            const type = period.period_type
+            let key: BandKey
+            if (type === 'band') {
+                key = `band-${position++}`
+                bandLabels[key] ??= bandName(period, bandWindow(period) ?? key)
+            } else if (repeated.includes(type)) {
+                const signature = [type, period.weekdays, period.time_from, period.time_to].join('|')
+                key = byWindow.get(signature) ?? `window-${byWindow.size}`
+                byWindow.set(signature, key)
+                windows[key] = period
+            } else key = type
+            keys.add(key)
+            periods.set(key, period)
+        }
+        bySegment.set(segment, periods)
+    }
+    const bands = [...BAND_ORDER.filter(key => keys.has(key)), ...[...keys].filter(key => !BAND_ORDER.includes(key))]
+    return { bands, bandLabels, windows, periodsFor: (version: TariffVersion) => bySegment.get(version)! }
 }
 
 /** Bands of `version` that apply in `month` (1-12). Blank months = every month. */
@@ -278,31 +277,6 @@ function seasonalSegments(version: TariffVersion, today: string): TariffVersion[
 }
 
 /**
- * Stretches where a derived price sits at zero because nothing backs it.
- *
- * Reported as gaps rather than left as a plunge to the axis: the number is what
- * would really be billed, but without shading it looks like the price collapsed
- * rather than like its basis went missing.
- */
-function zeroBaseStretches(points: PriceHistoryPoint[]): Array<{ from: number, to: number }> {
-    const stretches: Array<{ from: number, to: number }> = []
-    points.forEach((point, index) => {
-        const next = points[index + 1]
-        if (!next) return
-        const values = Object.values(point.values)
-        const defined = values.filter((value) => value !== null)
-        // Every band is a fraction of the same grid base, so a base of zero
-        // sends every one of them to zero at once — checking that none is
-        // still positive is equivalent to (and, with several bands, simpler
-        // than) checking each band's own value individually.
-        if (defined.length > 0 && defined.every((value) => value === 0)) {
-            stretches.push({ from: point.t, to: next.t })
-        }
-    })
-    return stretches
-}
-
-/**
  * With stepAfter, adjacent versions meet at the next start. Before a gap, repeat the price at
  * the true end date and then insert a null. Without that last value, Recharts can reduce a whole
  * version to a single dot.
@@ -315,15 +289,19 @@ function assemble(
 ): PriceHistoryPoint[] {
     const points: PriceHistoryPoint[] = []
     const nulls = () => Object.fromEntries(bands.map((band) => [band, null]))
+    const prices = versions.map(valuesFor)
 
     versions.forEach((version, index) => {
-        const values = valuesFor(version)
+        const values = prices[index]
         points.push({ t: ms(version.valid_from), date: version.valid_from, values })
 
         const next = versions[index + 1]
         const endsOn = version.valid_to ? ms(version.valid_to) : null
         if (next && endsOn !== null && ms(next.valid_from) === endsOn + DAY_MS) {
-            return // contiguous: the next point continues this step
+            if (needsClosingPoint(ms(version.valid_from), ms(next.valid_from), bands, values, prices[index + 1])) {
+                points.push({ t: endsOn, date: isoFromMs(endsOn), values })
+            }
+            return
         }
 
         const runEnd = endsOn ?? Math.max(ms(today), ms(version.valid_from))
@@ -360,17 +338,14 @@ function closePriceSteps(points: PriceHistoryPoint[]): PriceHistoryPoint[] {
  * Resolve seasonal segments before assigning named and positional band keys (§5.7).
  */
 function percentagePoints(
-    versions: TariffVersion[], allSeries: TariffSeries[], today: string,
-): { bands: BandKey[], bandLabels: Partial<Record<BandKey, string>>, points: PriceHistoryPoint[] } {
+    versions: TariffVersion[], grids: TariffVersion[][], today: string,
+) {
     const segments = versions.flatMap((version) => seasonalSegments(version, today))
-    const { named, positional, bands: bandKeys, bandLabels } = bandKeysFor(segments)
+    const { bands: bandKeys, bandLabels, windows, periodsFor } = bandKeysFor(segments)
     // No bands configured yet: one line that is a gap throughout, rather than
     // fabricating a percentage nothing was ever billed at.
     const bands = bandKeys.length ? bandKeys : (['effective'] as BandKey[])
 
-    const gridSeries = allSeries.filter(
-        (series) => series.billing_mode === 'energy' && series.energy_type === 'grid',
-    )
     const boundaries = new Set<string>()
     segments.forEach((segment) => {
         boundaries.add(segment.valid_from)
@@ -378,9 +353,9 @@ function percentagePoints(
         // percentage tariff's own timeline breaks the line.
         if (segment.valid_to) boundaries.add(isoFromMs(ms(segment.valid_to) + DAY_MS))
     })
-    gridSeries.forEach((series) => series.versions.forEach((version) => {
+    grids.forEach((grid) => grid.forEach((version) => {
         boundaries.add(version.valid_from)
-        if (version.valid_to) boundaries.add(isoFromMs(ms(version.valid_to) + DAY_MS))
+        if (version.valid_to && version.valid_to !== '9999-12-31') boundaries.add(isoFromMs(ms(version.valid_to) + DAY_MS))
     }))
 
     const first = versions[0]?.valid_from
@@ -390,29 +365,33 @@ function percentagePoints(
         .sort()
     if (first !== undefined && !relevant.includes(end)) relevant.push(end)
 
-    const points = relevant.map((day) => {
+    const boundariesWithPrices = relevant.map((day): PriceHistoryPoint => {
         const segment = versionOn(segments, day)
         if (!segment) {
             return { t: ms(day), date: day, values: Object.fromEntries(bands.map((band) => [band, null])) }
         }
-        const base = gridBaseOn(gridSeries, day)
+        const base = gridBaseOn(grids, day)
         const values: Partial<Record<BandKey, number | null>> = Object.fromEntries(
             bands.map((band) => [band, null]),
         )
-        const valueOf = (period: TariffPeriod | undefined): number | null => {
-            if (!period) return null
-            const pct = num(period.percentage)
-            if (base === null || pct === null) return null
-            return Number(((base * pct) / 100).toFixed(5))
+        const unpriced: BandKey[] = []
+        for (const [key, period] of periodsFor(segment)) {
+            const price = percentagePrice(period.percentage, typeof base === 'number' ? base : null)
+            values[key] = price == null ? null : Number(price.toFixed(5))
+            if (price == null && typeof base !== 'number' && num(period.percentage) != null) unpriced.push(key)
         }
-        named.forEach((band) => {
-            values[band] = valueOf(segment.periods.find((entry) => entry.period_type === band))
-        })
-        positional.forEach((key, index) => {
-            values[key] = valueOf(plainBands(segment)[index])
-        })
-        return { t: ms(day), date: day, values }
+        const point = { t: ms(day), date: day, values }
+        return unpriced.length && typeof base !== 'number' ? { ...point, unavailable: base, unpriced } : point
     })
 
-    return { bands, bandLabels, points: closePriceSteps(points) }
+    const points: PriceHistoryPoint[] = []
+    boundariesWithPrices.forEach((point, index) => {
+        const next = boundariesWithPrices[index + 1]
+        points.push(point)
+        if (next && needsClosingPoint(point.t, next.t, bands, point.values, next.values)) {
+            const lastDay = next.t - DAY_MS
+            points.push({ ...point, t: lastDay, date: isoFromMs(lastDay) })
+        }
+    })
+    return { bands, bandLabels, windows, points }
 }

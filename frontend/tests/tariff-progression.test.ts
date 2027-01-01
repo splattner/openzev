@@ -6,14 +6,13 @@ import { ProgressionFixedFees } from '../src/features/tariffs/progression/Progre
 import {
     buildChartData,
     clampDay,
-    compositionOn,
     feeVersionOn,
     groupFees,
     hasGross,
     intervalOn,
     lineLabel,
-    lineOn,
     progressionIssues,
+    slotsOn,
     valueOf,
 } from '../src/features/tariffs/progression/progression'
 import { DEFAULT_APP_SETTINGS } from '../src/lib/appSettings'
@@ -44,7 +43,7 @@ const weekdayDay: TariffProgressionRule = {
 
 function slot(line: string, net: string, gross: string | null = null): TariffProgressionSlot {
     return {
-        line, net, gross,
+        line, net, gross, partial: false,
         categories: [{
             category: 'energy', net, gross,
             components: [{
@@ -92,6 +91,17 @@ describe('buildChartData', () => {
         ])
     })
 
+    it('draws a single day only once, including when it ends a longer history', () => {
+        const to = '2026-03-29'
+        const last = interval(to, to, [slot('line-1', '0.01000')])
+        for (const intervals of [[last], [interval('2026-03-28', '2026-03-28', []), last]]) {
+            const history = progression({ from: intervals[0].from, to, intervals })
+            const { points } = buildChartData(history, 'net')
+            expect(points.map(point => point.t)).toEqual(intervals.map(entry => ms(entry.from)))
+            expect(points.at(-1)?.['line-1']).toBe(0.01)
+        }
+    })
+
     it('holds a line at null where it does not exist, so it breaks', () => {
         const { points } = buildChartData(progression(), 'net')
 
@@ -131,6 +141,24 @@ describe('buildChartData', () => {
         ])
     })
 
+    it('closes the priced step before a missing grid reference and retains the warning', () => {
+        const result = progression({
+            intervals: [
+                interval('2025-01-01', '2025-02-28', [slot('line-1', '0.00000')]),
+                interval('2025-03-01', '2025-12-31', [], {
+                    incomplete: [{ reason: 'missing_grid_base', name: 'Export', tariff_id: 'p' }],
+                }),
+            ],
+        })
+
+        expect(buildChartData(result, 'net').points.map(point => [point.t, point['line-1']])).toEqual([
+            [ms('2025-01-01'), 0], [ms('2025-02-28'), 0], [ms('2025-03-01'), null], [ms('2025-12-31'), null],
+        ])
+        expect(progressionIssues(result)).toEqual([{
+            kind: 'missing_grid_base', subject: 'Export', from: '2025-03-01', to: '2025-12-31',
+        }])
+    })
+
     it('has no points for an empty progression', () => {
         expect(buildChartData(progression({ intervals: [], lines: [] }), 'net').points).toEqual([])
     })
@@ -149,15 +177,33 @@ describe('lookups', () => {
         expect(clampDay('2025-05-05', '2025-01-01', '2025-12-31')).toBe('2025-05-05')
     })
 
-    it('composes the slot of a line on a day', () => {
-        expect(compositionOn(progression(), '2025-08-01', 'line-2')?.slot.net).toBe('0.30000')
-        expect(compositionOn(progression(), '2025-02-01', 'line-2')).toBeNull()
+    it('offers only slots active on the selected weekday, even inside a long interval', () => {
+        expect(slotsOn(progression(), '2025-08-01').map(s => s.net)).toEqual(['0.20000', '0.30000'])
+        expect(slotsOn(progression(), '2025-08-02').map(s => s.net)).toEqual(['0.20000'])
     })
 
-    it('keeps the chosen line where it exists and otherwise takes the first', () => {
-        expect(lineOn(progression(), '2025-08-01', 'line-2')).toBe('line-2')
-        expect(lineOn(progression(), '2025-02-01', 'line-2')).toBe('line-1')
-        expect(lineOn(progression(), '2025-02-01', null)).toBe('line-1')
+    it('does not select a summer zero when the winter percentage lacks a grid price', () => {
+        const summer = progression({
+            lines: [{ key: 'line-1', rules: [{ ...allHours, months: [4, 5, 6, 7, 8, 9] }] }],
+            intervals: [interval('2026-01-01', '2026-12-31', [slot('line-1', '0.00000')], {
+                incomplete: [{ reason: 'missing_grid_base', name: 'Export', tariff_id: 't-line-1' }],
+            })],
+        })
+        expect(slotsOn(summer, '2026-01-05')).toEqual([])
+        expect(slotsOn(summer, '2026-07-06').map(s => s.net)).toEqual(['0.00000'])
+    })
+
+    it('omits a skipped Swiss hour only on the short day and retains wrapping windows', () => {
+        const clock = progression({
+            lines: [
+                { key: 'line-1', rules: [{ ...allHours, windows: [{ from: '02:10', to: '02:40' }] }] },
+                { key: 'line-2', rules: [{ ...allHours, windows: [{ from: '02:40', to: '02:10' }] }] },
+            ],
+            intervals: [interval('2026-01-01', '2026-12-31', [slot('line-1', '0.10000'), slot('line-2', '0.20000')])],
+        })
+        expect(slotsOn(clock, '2026-03-28')).toHaveLength(2)
+        expect(slotsOn(clock, '2026-03-29').map(s => s.line)).toEqual(['line-2'])
+        expect(slotsOn(clock, '2026-10-25')).toHaveLength(2)
     })
 
     it('has gross only for a VAT-registered or inclusive community', () => {
@@ -235,8 +281,8 @@ describe('fixed fees', () => {
         name, category: 'metering', billing_mode: unit === 'month' ? 'monthly_fee' : 'yearly_fee', unit,
         scope: 'participant', split_key: null,
         versions: [
-            { tariff_id: 'a', valid_from: '2024-01-01', valid_to: '2024-12-31', amount_net: '5.00', amount_gross: null, vat_rate: null },
-            { tariff_id: 'b', valid_from: '2025-01-01', valid_to: null, amount_net: '6.00', amount_gross: null, vat_rate: null },
+            { tariff_id: 'a', split_key: null, valid_from: '2024-01-01', valid_to: '2024-12-31', amount_net: '5.00', amount_gross: null, vat_rate: null },
+            { tariff_id: 'b', split_key: null, valid_from: '2025-01-01', valid_to: null, amount_net: '6.00', amount_gross: null, vat_rate: null },
         ],
     })
 
@@ -298,13 +344,24 @@ describe('ProgressionComposition', () => {
 
     it('shows only the missing price message for unpriced registered feed-in', async () => {
         const container = await render(createElement(ProgressionComposition, {
-            ...props, progression: progression({ energy_type: 'feed_in', vat_mode: 'registered' }),
-            day: '2025-02-01', lineKey: 'line-2', basis: 'net',
+            ...props, day: '2025-02-01', lineKey: 'line-2', basis: 'net',
+            progression: progression({
+                energy_type: 'feed_in', vat_mode: 'registered',
+                intervals: [interval('2025-01-01', '2025-12-31', [])],
+            }),
         }))
 
         expect(container.querySelector('table')).toBeNull()
         expect(container.textContent).toContain('pages.tariffs.progression.composition.none')
         expect(container.textContent).not.toContain('pages.tariffs.progression.composition.feedInVat')
+    })
+
+    it('falls back to the first applicable price when the selected line no longer applies', async () => {
+        const weekend = await render(createElement(ProgressionComposition, {
+            ...props, progression: progression(), day: '2025-08-02', lineKey: 'line-2', basis: 'net',
+        }))
+        expect(weekend.querySelector('tfoot')?.textContent).toContain('0.200')
+        expect(weekend.querySelector('select')).toBeNull()
     })
 
     it('explains equal feed-in prices only for registered communities', async () => {
@@ -340,7 +397,7 @@ describe('ProgressionComposition', () => {
 
     it('labels a dynamic component as an average of fetched prices with its coverage', async () => {
         const dynamicSlot: TariffProgressionSlot = {
-            line: 'line-1', net: '0.05940', gross: null,
+            line: 'line-1', net: '0.05940', gross: null, partial: true,
             categories: [{
                 category: 'grid_fees', net: '0.05940', gross: null,
                 components: [{
@@ -356,14 +413,90 @@ describe('ProgressionComposition', () => {
         }))
 
         expect(container.textContent).toContain('Netznutzung dynamisch')
-        expect(container.textContent).toContain('"coverage":"61"')
+        expect(container.textContent).toContain('"coverage":"60.55"')
+        expect(container.querySelector('tfoot')?.textContent).toContain('partialTotal')
+    })
+
+    it('shows an estimate and never rounds incomplete coverage to 100%', async () => {
+        const dynamic = slot('line-1', '0.12')
+        dynamic.partial = true
+        Object.assign(dynamic.categories[0].components[0], { dynamic: true, coverage: '0.9999776' })
+        const container = await render(createElement(ProgressionComposition, {
+            ...props, day: '2025-03-01', lineKey: 'line-1', basis: 'net',
+            progression: progression({
+                intervals: [interval('2025-01-01', '2025-12-31', [dynamic], {
+                    incomplete: [{ reason: 'dynamic_partial', name: 'Spot', tariff_id: 't-line-1' }],
+                })],
+            }),
+        }))
+        expect(container.textContent).toContain('"coverage":"< 100"')
+        expect(container.querySelector('tfoot')?.textContent).toContain('estimatedTotal')
+    })
+
+    it('shows Friday’s 0% but no price on Saturday when the 50% band has no dynamic reference', async () => {
+        const zero = slot('line-1', '0.00000')
+        Object.assign(zero.categories[0].components[0], {
+            billing_mode: 'percentage_of_energy', percentage: '0.00', base_net: null,
+        })
+        const from = '2026-01-02'
+        const to = '2026-01-03'
+        const history = progression({
+            energy_type: 'feed_in', from, to, lines: [{ key: 'line-1', rules: [{ ...allHours, weekdays: [0, 1, 2, 3, 4] }] }],
+            intervals: [interval(from, to, [zero], {
+                incomplete: [{ reason: 'dynamic_base', name: 'Export', tariff_id: 't-line-1' }],
+            })],
+        })
+        const show = (day: string) => render(createElement(ProgressionComposition, {
+            ...props, progression: history, day, lineKey: 'line-1', basis: 'net',
+        }))
+        const friday = await show(from)
+        expect(friday.querySelector('tfoot')?.textContent).toContain('0.000')
+        expect(friday.textContent).toContain('pages.tariffs.zeroShare')
+        const saturday = await show(to)
+        expect(saturday.querySelector('table')).toBeNull()
+        expect(saturday.textContent).toContain('pages.tariffs.progression.composition.none')
+    })
+
+    it('keeps a known zero complete when another band is unpriced', async () => {
+        const zero = slot('line-2', '0.00000')
+        Object.assign(zero.categories[0].components[0], {
+            billing_mode: 'percentage_of_energy', percentage: '0.00', base_net: null,
+        })
+        const container = await render(createElement(ProgressionComposition, {
+            ...props, day: '2025-03-03', lineKey: 'line-2', basis: 'net',
+            progression: progression({
+                intervals: [interval('2025-01-01', '2025-12-31', [zero], {
+                    incomplete: [{ reason: 'missing_grid_base', name: 'Export', tariff_id: 't-line-2' }],
+                })],
+            }),
+        }))
+        expect(container.querySelector('.card-header')?.textContent).toContain('Mon–Fri 07:00–20:00')
+        expect(container.textContent).toContain('pages.tariffs.zeroShare')
+        expect(container.textContent).not.toContain('percentageOf')
+        expect(container.querySelector('tfoot')?.textContent).toContain('pages.tariffs.progression.composition.total')
+    })
+
+    it('identifies the net grid reference beside an inclusive gross amount', async () => {
+        const share = slot('line-1', '0.15000', '0.16215')
+        Object.assign(share.categories[0].components[0], {
+            billing_mode: 'percentage_of_energy', percentage: '50.00', base_net: '0.30000',
+        })
+        const container = await render(createElement(ProgressionComposition, {
+            ...props, day: '2025-03-01', lineKey: 'line-1', basis: 'gross',
+            progression: progression({
+                vat_mode: 'inclusive', intervals: [interval('2025-01-01', '2025-12-31', [share])],
+            }),
+        }))
+        expect(container.textContent).toContain('percentageOfNet')
+        expect(container.textContent).toContain('"base":"CHF 0.300"')
+        expect(container.querySelector('tfoot')?.textContent).toContain('0.16215')
     })
 
     it('explains a percentage component by its share and base', async () => {
         const base = progression()
         const percentage = progression({
             intervals: [interval('2025-01-01', '2025-12-31', [{
-                line: 'line-1', net: '0.19500', gross: null,
+                line: 'line-1', net: '0.19500', gross: null, partial: false,
                 categories: [{
                     category: 'energy', net: '0.19500', gross: null,
                     components: [{
@@ -402,7 +535,7 @@ describe('ProgressionFixedFees', () => {
 
     const fee = (name: string, unit: 'month' | 'year', scope: TariffProgressionFixedFee['scope'], split: 'equal' | null = null): TariffProgressionFixedFee => ({
         name, category: 'metering', billing_mode: unit === 'month' ? 'monthly_fee' : 'yearly_fee', unit, scope, split_key: split,
-        versions: [{ tariff_id: name, valid_from: '2025-01-01', valid_to: null, amount_net: '8.50', amount_gross: '9.19', vat_rate: '0.0810' }],
+        versions: [{ tariff_id: name, split_key: split, valid_from: '2025-01-01', valid_to: null, amount_net: '8.50', amount_gross: '9.19', vat_rate: '0.0810' }],
     })
 
     it('keeps each unit in its own scrollable table inside the card, so a narrow screen scrolls instead of overflowing', async () => {
@@ -426,6 +559,22 @@ describe('ProgressionFixedFees', () => {
         expect(net.textContent).toContain('8.50')
         expect(gross.textContent).toContain('9.19')
         expect(net.textContent).toContain('pages.tariffs.progression.fees.split.equal')
+    })
+
+    it('uses the split rule of the displayed version on either side of a change', async () => {
+        const shared = fee('Verwaltung', 'month', 'community', 'equal')
+        shared.split_key = null
+        shared.billing_mode = 'shared_monthly_fee'
+        shared.versions[0].valid_to = '2025-12-31'
+        shared.versions.push({
+            ...shared.versions[0], tariff_id: 'new', valid_from: '2026-01-01', valid_to: null, split_key: 'weight',
+        })
+        for (const [day, rule] of [['2025-12-31', 'equal'], ['2026-01-01', 'weight']]) {
+            const container = await render(createElement(ProgressionFixedFees, {
+                fees: [shared], day, basis: 'net', settings: DEFAULT_APP_SETTINGS,
+            }))
+            expect(container.textContent).toContain(`pages.tariffs.progression.fees.split.${rule}`)
+        }
     })
 
     it('renders nothing without fees', async () => {

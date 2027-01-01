@@ -503,11 +503,15 @@ class TariffViewSet(_TariffWriteViewSet):
     def progression(self, request):
         """The combined per-kWh price of one energy type over time (read-only).
 
+        The optional inclusive ``from`` and ``to`` dates may span the full
+        calendar. A dynamic price needed on 0001-01-01 or 9999-12-31
+        returns 400 with ``invalid_date`` on the affected boundary.
+
         See ``docs/specs/2026-11-tariff-progression.md``. The ZEV is resolved
         through the caller's view access, so one they cannot see is a 404 rather
         than an empty answer.
         """
-        from invoices.tariff_progression import TooManyBands, build_progression
+        from invoices.tariff_progression import TooManyBands, UnsupportedDate, build_progression
         from zev.models import Zev
 
         params = request.query_params
@@ -533,6 +537,13 @@ class TariffViewSet(_TariffWriteViewSet):
                 zev, tariffs, data['energy_type'],
                 date_from=data.get('date_from'), date_to=data.get('date_to'),
                 today=timezone.localdate(),
+            )
+        except UnsupportedDate as error:
+            return Response(
+                {str(error): [error_detail(
+                    "Dynamic prices require dates between 0001-01-02 and 9999-12-30.", "invalid_date",
+                )]},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         except TooManyBands as error:
             return Response(

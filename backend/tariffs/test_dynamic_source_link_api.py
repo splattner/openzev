@@ -38,7 +38,7 @@ class TestPickingASourceThroughTheTariffApi:
     @pytest.mark.parametrize(("valid_from", "valid_to", "reference_date", "expected_price", "status"), [
         (date(2026, 1, 1), date(2026, 6, 30), "2026-06-30", "0.10000", "partial"),
         (date(2026, 11, 1), None, "2026-11-01", None, "unavailable"),
-        (date(2027, 1, 1), None, "2027-01-01", "0", None),
+        (date(2027, 1, 1), None, "2027-01-01", None, None),
     ], ids=["expired", "future_no_prices", "future_no_grid"])
     def test_percentage_base_agrees_across_endpoints(
         self, api_client, valid_from, valid_to, reference_date, expected_price, status,

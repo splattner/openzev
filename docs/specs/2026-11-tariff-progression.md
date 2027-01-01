@@ -108,7 +108,7 @@ No model, field, migration or serializer-for-a-model change. Read-only use of
 ## 5. Behaviour
 
 Everything is computed by `invoices/tariff_progression.py::build_progression(zev,
-energy_type, date_from, date_to)`, next to `tariff_pricing.py`. It uses
+tariffs, energy_type, *, date_from=None, date_to=None, today=None)`. It uses
 `tariffs.periods.resolve_band` (the one band-resolution rule, shared with the
 engine), `tariffs/pricing.py` (billing spec §4.4: `is_active`, `is_active_during`, `daily_vat_rate`, `with_input_vat`,
 `percentage_base`, `floored`) and `tariffs.series.series_key`.
@@ -120,17 +120,17 @@ For `energy_type = X` and the ZEV:
 - **Displayed set:** tariffs with `billing_mode` in `{energy, percentage_of_energy, fixed_share}`
   and `energy_type == X`, without `dynamic_source`. Dynamic tariffs of type X are
   priced separately (§5.4a).
-- **Base set:** if the displayed set contains a `percentage_of_energy` tariff, the
-  static `energy` tariffs of type `grid` are resolved too, even when `X != grid`.
-  They shape the slots and the percentage base but are not listed as components
-  unless `X == grid`.
+- **Base set.** When a displayed `percentage_of_energy` version overlapping the
+  requested range has a nonzero band, include grid `energy` versions overlapping
+  that range, even when `X != grid`. Only active components price a slot.
+  Static grid bands shape the slots. List grid components only when `X == grid`.
 - **Dynamic tariffs** of type X are components with a monthly mean (§5.4a). The
   dynamic `energy` tariffs of type `grid` also join the base of a percentage
   tariff.
 - **Fixed fees** are collected separately (§5.8), independent of `X`.
 
-Tariffs are not filtered by name or category: `energy_type` alone decides, as in
-the engine.
+Use all versions of the requested type to determine category spans. Only
+versions overlapping the selected range contribute band edges or price queries.
 
 ### 5.2 Date range and intervals
 
@@ -138,13 +138,25 @@ the engine.
   energy type; `to` to the latest end among them, where an open-ended version
   (or one ending on the placeholder 9999-12-31) ends at `max(today, its valid_from)` (drawn to today, as `terminalBoundary`
   does in the existing chart, and to a scheduled change when that lies later).
-  Both are inclusive; `from > to` is a 400. Without any tariff of the type there
-  are no intervals, however long the range.
+  Both dates are inclusive. Return 400 for `from > to`. With no tariff of the
+  type there are no intervals.
+- Static tariffs, fixed shares with static inputs and gaps may include
+  `0001-01-01` and `9999-12-31`, whether explicit or inferred. For those
+  two days all Swiss time bands can be checked by weekday and month alone.
+  Intersect each dynamic tariff with the requested dates and the validity of
+  the tariff using it, including percentage and fixed-share references. A
+  boundary day with only 0% bands needs no dynamic grid reference. If either
+  calendar limit still needs a fetched price, return 400 with `invalid_date`
+  on the affected field before expanding months. The first Swiss midnight
+  would precede year 1 in UTC or the exclusive end would require year 10000.
 - **Breakpoints:** every `valid_from` and every `valid_to + 1 day` of every tariff
   in the displayed and base sets, plus (only when `vat_mode != not_registered`)
   every `VatRate.valid_from` and `valid_to + 1 day`, plus the first of every
-  calendar month while a dynamic tariff that prices this view is in force,
-  clipped to `[from, to]`.
+  calendar month within the dynamic ranges above. Separate a zero-only
+  boundary day at a calendar limit from the adjacent dynamic range.
+  For a tariff with both zero and nonzero percentages,
+  split at season changes while the grid reference is missing. This keeps a
+  known zero from extending into an unpriced season.
 - Consecutive breakpoints delimit **elementary intervals** `[d_i, d_{i+1} - 1]`;
   the last ends at `to`. Within an interval the set of active tariffs and the VAT
   rate are constant. Intervals are not merged when their values happen to be equal
@@ -170,7 +182,10 @@ is therefore a function of the *combination* of bands in force.
    memoised per `(tariff id, cell)`, so each tariff version is resolved at most
    `12 × 7 × segments` times for the whole request.
 3. **Group.** Cells whose bands are identical for every tariff of the interval
-   form one *slot*.
+   form one *slot*. Before applying the slot limit, drop groups that have
+   no elapsed time in the interval, including off-season bands, absent
+   weekdays and the skipped spring hour. Static groups spanning at least
+   366 days always include each month and weekday combination.
 4. **Rules.** A slot's cells are folded into `rules`: per month a map weekday →
    merged time windows; weekdays with equal windows are merged, then months with
    equal weekday groups. A window that ends at 24:00 beside one that starts at
@@ -200,8 +215,14 @@ For a slot, each displayed tariff contributes its resolved band:
 - `percentage_of_energy`: `net = band.percentage / 100 × base_net`, where
   `base_net` is the sum, over the **static grid `energy` tariffs active in the
   interval**, of their resolved band prices in this slot (the engine's
-  `net_base`). A percentage tariff with a 0 % band contributes 0 and does not
-  resolve a base, as in the engine.
+  `net_base`), plus dynamic grid means (§5.4a). A nonzero percentage
+  needs at least one active grid component with a band or a fetched price.
+  Every resolved static grid band must have a price, including an
+  explicitly priced zero. A missing price invalidates the base for that
+  slot even if other static or dynamic components are priced. Omit the affected
+  component and report the reason (§5.9). Display a 0 % band as a zero
+  component with `base_net: null` even without a grid price. Billing skips
+  the zero line.
 - [Fixed share](2026-12-fixed-share-local.md) uses the single feed-in base,
   active feed-in add-ons when enabled, and direct grid components. Their validity and band edges shape the local
   chart. Static inputs resolve once per band combination. Fetched inputs
@@ -212,6 +233,8 @@ For a slot, each displayed tariff contributes its resolved band:
   has no band or grid percentage. Fetched coverage is complete or unavailable.
 - A band-priced tariff active in the interval with no bands contributes nothing and is
   reported as `incomplete` (`no_bands`), the same condition readiness flags.
+  If a stored band lacks the price or percentage required by its billing
+  mode, omit its component in that slot and report `missing_band_price`.
 
 `net` of the slot is the exact sum of the components' `net`.
 
@@ -221,7 +244,12 @@ A dynamic tariff has a stored price per interval (`DynamicPricePoint`, UTC,
 quarter-hourly or hourly, signed) and no bands. Within an interval (never longer
 than a calendar month while it is in force) its price for a slot is the
 **duration-weighted mean** of the stored prices over the slot's cells on the Swiss
-wall clock. A stored interval counts for **every cell it overlaps**, weighted by
+wall clock. Clip each half-open interval to the requested Swiss days in UTC.
+Split at band edges and re-evaluate the Swiss clock at every hour boundary.
+Use integer elapsed UTC microseconds for both the weights and the expected duration of
+each cell. This skips the missing spring hour and counts both autumn hours,
+including any band edge inside them. Ignore slots with no elapsed time when
+averaging dynamic inputs. A stored interval counts for **every cell it overlaps**, weighted by
 the overlap, because the engine prices a reading with the stored interval that
 covers it and resolves the reading's band by its own time. So a price valid for a
 whole quarter (the BFE reference market price is stored one point per quarter or
@@ -233,7 +261,9 @@ averaging (`tariffs.pricing.floored`), as the engine applies it per lookup. A
 `statutory_premium` tariff is not floored: each stored price gets the premium of the
 Zurich quarter of the wall-clock day it falls on (`tariffs.pricing.quarter_premium`,
 `max(0, minimum − RMP)` from the tariff's `rmp_source`, loaded once per request and
-cached per tariff and quarter). While that quarter has no quarterly reference point,
+cached per tariff and quarter). No exact reference point can cover the first
+quarter of year 1 or the last quarter of year 9999. This also makes a fixed
+share that needs that premium unavailable. While a quarter has no quarterly reference point,
 its prices count as missing, so the month reads `dynamic_partial` or
 `dynamic_no_data` rather than a zero premium
 ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D).
@@ -244,16 +274,18 @@ its prices count as missing, so the month reads `dynamic_partial` or
 - **Percentage tariffs** on a dynamic grid base take their share of the slot's
   mean: `pct × (Σ static grid band prices + Σ dynamic grid means)`, the average of
   the engine's `pct × base(t)` because the percentage is constant within a slot.
-- **Coverage.** A slot whose coverage is below 0.99 (not 1: a clock-change day is
-  23 or 25 hours) makes the tariff `dynamic_partial` for the interval; a slot with
-  no stored price makes it `dynamic_no_data` and leaves the component out. If every
-  slot of an interval is left without a component the interval has no slots, so a
-  line at 0.00000 never stands for a missing price.
+- **Coverage.** Any positive coverage below 1 makes the tariff `dynamic_partial`
+  for the interval. Serialize the ratio to four decimal places unless rounding
+  would turn partial coverage into 0 or 1. In that case retain the decimal
+  ratio. Show `< 100 %` or `< 0.01 %` if rounding would show a false endpoint.
+  A required slot with no stored price takes precedence as
+  `dynamic_no_data` and leaves the component out. Omit each slot left without
+  any priced component, even if a different slot has a price.
 - **Slots** are shaped by the static bands only; a dynamic tariff alone gives one
   all-hours line per month.
 - Stored prices are read with one query per source (rows carry no source id),
-  streamed, and summed into cells; no query per interval. A price within one part
-  of one day goes straight to its cell; others are walked part by part.
+  streamed, and summed into cells. For one all-hours slot, subtract the UTC
+  bounds directly. Otherwise cache expected microseconds per cell and interval.
 
 ### 5.5 VAT: net and gross
 
@@ -274,8 +306,11 @@ tariffs that bear input VAT (`+ price` for those that do not), the engine's
 `gross_base`. Gross totals and subtotals are sums of exact component gross
 values, then rounded (§5.10), never gross applied to a rounded net.
 
-Differences from invoicing, stated so nobody expects them to vanish:
+Differences from invoicing include the following.
 
+- A missing grid reference leaves a nonzero percentage out of the chart
+  total. For a billable nonzero share, `TariffResolver.percentage_bands`
+  rejects an absent grid reference for local, grid and feed-in energy.
 - The engine uses the rate in force on an invoice's **`period_end`** for the whole
   invoice (`invoice_vat_rate`); the progression uses the rate in force **on the
   day** (`daily_vat_rate`). An invoice that
@@ -325,7 +360,8 @@ overlapping the requested `from`/`to` when either is given:
 |---|---|
 | `unit` | `month` or `year` |
 | `scope` | `participant` (`monthly_fee`, `yearly_fee`), `metering_point` (`per_metering_point_*`), `community` (`shared_*`) |
-| `split_key` | `equal` or `weight` for `community`, else `null` |
+| `versions[].split_key` | The version's own `equal` or `weight` rule for `community`, else `null`. VAT splits retain that rule. |
+| `split_key` | Compatibility field. The common rule of all returned rows, or `null` for mixed rules and non-shared fees. |
 | `amount_net` | `fixed_price_chf` (for `community`: what the community pays, not a participant's share) |
 | `amount_gross` | by §5.5 with the same classifier: `registered` `× (1 + rate)`; `inclusive` `× (1 + rate)` only if the tariff bears input VAT, else equal to `amount_net`; `null` under `not_registered` |
 | `vat_rate` | the rate used for the row, `null` under `not_registered` |
@@ -340,15 +376,21 @@ active but cannot be priced here:
 
 | `reason` | When |
 |---|---|
-| `dynamic_partial` | a dynamic tariff whose fetched prices cover less than 0.99 of a slot's hours in the interval; its mean uses only those |
+| `dynamic_partial` | a dynamic tariff whose fetched prices cover some but not all of a slot's elapsed time. Its mean uses only the covered time. |
 | `dynamic_no_data` | a dynamic tariff with no fetched price in some slot of the interval; it is left out of that slot |
 | `dynamic_base` | a percentage tariff in a slot whose dynamic grid base has no fetched price; it is left out of that slot |
+| `missing_grid_base` | a nonzero percentage with no active banded or dynamic grid component, or with an unpriced static grid band when no dynamic price is missing |
+| `missing_band_price` | a displayed band lacks its required CHF/kWh price or percentage |
 | `no_bands` | the tariff has no bands |
 | `fixed_share_unavailable` | a required local pricing input is missing or ambiguous, so the interval has no slots |
 
-A tariff reported as `dynamic_no_data`, `dynamic_base` or `no_bands` is left out of
-the sum. A non-empty `incomplete` also makes the
-total understated, so the page marks the interval like a missing category.
+Omit an unpriced tariff from the affected slot only. Other components remain
+visible. Set `slots[].partial` when that slot has an unavailable component
+or partial fetched coverage, or the interval has a missing category or a
+bandless component. Only affected slots qualify their totals. Use
+“Estimated total” if all interval warnings are `dynamic_partial` and no
+category is missing, otherwise “Partial total”. A 0 % night rate can be
+complete while a daytime share lacks a grid price.
 
 ### 5.10 Rounding
 
@@ -381,7 +423,7 @@ not a second message. An inaccessible ZEV returns `not_found` with status 404.
 |---|---|---|---|
 | `zev_id` | UUID | yes | 400 if missing, 404 if not visible |
 | `energy_type` | `grid` \| `local` \| `feed_in` | yes | 400 otherwise |
-| `from`, `to` | `YYYY-MM-DD` | no | defaults per §5.2; `from > to` is 400 |
+| `from`, `to` | `YYYY-MM-DD` | no | Inclusive dates with defaults per §5.2. Calendar limits are valid unless a dynamic price needs that day. |
 
 ### Response
 
@@ -391,21 +433,21 @@ not a second message. An inaccessible ZEV returns `not_found` with status 404.
   "energy_type": "grid",
   "vat_mode": "inclusive",              // not_registered | registered | inclusive
   "from": "2024-01-01",
-  "to": "2026-11-03",
-  "expected_categories": ["energy", "grid_fees", "levies", "metering"],
+  "to": "2024-01-31",
+  "expected_categories": ["energy", "grid_fees"],
   "lines": [
     { "key": "line-1",
       "rules": [ { "months": [1,2,3,4,5,6,7,8,9,10,11,12],
-                   "weekdays": [0,1,2,3,4],
-                   "windows": [ { "from": "07:00", "to": "20:00" } ] } ] }
+                   "weekdays": [0,1,2,3,4,5,6],
+                   "windows": [ { "from": "00:00", "to": "24:00" } ] } ] }
   ],
   "intervals": [
-    { "from": "2024-01-01", "to": "2024-12-31",
+    { "from": "2024-01-01", "to": "2024-01-31",
       "vat_rate": "0.0810",              // null when not_registered
       "missing_categories": [],
       "incomplete": [ { "tariff_id": "uuid", "name": "Spot", "reason": "dynamic_partial" } ],
       "slots": [
-        { "line": "line-1",
+        { "line": "line-1", "partial": true,
           "net": "0.27300", "gross": "0.29511",       // gross null when not_registered
           "categories": [
             { "category": "energy", "net": "0.15000", "gross": "0.16215",
@@ -413,33 +455,42 @@ not a second message. An inaccessible ZEV returns `not_found` with status 404.
                 { "tariff_id": "uuid", "name": "Netzstrom",
                   "billing_mode": "energy", "band_period_id": "uuid",
                   "net": "0.15000", "gross": "0.16215",
-                  "percentage": null, "base_net": null } ] } ] } ] }
+                  "percentage": null, "base_net": null,
+                  "dynamic": false, "coverage": null } ] },
+            { "category": "grid_fees", "net": "0.12300", "gross": "0.13296",
+              "components": [
+                { "tariff_id": "uuid", "name": "Spot",
+                  "billing_mode": "energy", "band_period_id": null,
+                  "net": "0.12300", "gross": "0.13296",
+                  "percentage": null, "base_net": null,
+                  "dynamic": true, "coverage": "0.5000" } ] } ] } ] }
   ],
   "fixed_fees": [
     { "name": "Grundgebühr", "category": "metering",
       "billing_mode": "shared_monthly_fee", "unit": "month",
       "scope": "community", "split_key": "equal",
-      "versions": [ { "tariff_id": "uuid", "valid_from": "2024-01-01", "valid_to": null,
+      "versions": [ { "tariff_id": "uuid", "split_key": "equal", "valid_from": "2024-01-01", "valid_to": null,
                       "amount_net": "40.00", "amount_gross": "43.24", "vat_rate": "0.0810" } ] }
   ]
 }
 ```
 
 Percentage components carry `percentage` (e.g. `"65.00"`) and `base_net` (the
-slot's net grid base); other components carry `null` for both.
+slot's net grid base, `null` for 0 %). Other components carry `null` for both.
 
 ### Errors
 
 | Status | When |
 |---|---|
-| 400 | missing/invalid `zev_id`, `energy_type`, `from`, `to`; `from > to` |
+| 400 | Missing or invalid parameters, `from > to`, or an unrepresentable Swiss day needed for dynamic pricing (`invalid_date` on `from` or `to`) |
 | 401/403 | unauthenticated / no ZEV access (as for every tariffs endpoint) |
 | 404 | ZEV not visible to the caller |
 | 422 | `{"detail": "...", "code": "too_many_bands"}` |
 
-Cost: a constant number of queries, independent of the number of tariffs (the
+Cost: a constant number of queries for static tariffs (the
 ZEV, the tariffs with `prefetch_related("periods")`, the `VatRate` rows, plus the
-authentication and access lookups); everything else is in memory.
+authentication and access lookups). Dynamic prices add one query per source
+in the selected range.
 `test_the_query_count_is_bounded` pins it at eight with twelve tariffs.
 
 ## 7. Async and integration behavior
@@ -497,27 +548,39 @@ no cache. Fetched dynamic prices are read, not written (§5.4a).
 - **Chart** (`TariffProgressionChart.tsx`): stepped lines, one per `lines[]`, built
   by `buildChartData` in `progression.ts` (same step assembly as `priceHistory.ts`:
   a point at every interval boundary and one at the end; `null` before a line's
-  first appearance and during a gap so the line breaks). When a price
-  becomes unavailable, both charts close the preceding step on its last day.
-  Intervals with
+  first appearance and during a gap so the line breaks). Repeat the last price
+  on the last covered day before a line breaks. A one-day final interval
+  contributes just one point. If the final day is flagged, extend the axis
+  to the next midnight without labelling an out-of-range date. With no lines,
+  show the notices without a chart or unit. Intervals with
+
   `missing_categories`, `incomplete` or no slots are shaded red like the existing
   chart's gaps, with separate dark-gold plain-text warnings below listing what is missing
   and from when (`progressionIssues` merges consecutive intervals). A hairline
   separates these spaced notes from the chart; they have no filled or rounded
   container. Each line also has its own dash pattern. Uses the
   colourblind-safe palette and tokens of `TariffPriceHistoryChart.css`; no raw
-  colour literals (hex sweep). Each line is named in a direct legend from its
-  rules, so colour is never the only cue. A click on the chart sets `date`.
+  colour literals (hex sweep). A legend names each line from its rules,
+  including a single line with restricted hours. A single all-hours line
+  needs no legend. A click on the chart sets `date`.
 - **Composition** (`ProgressionComposition.tsx`): for the chosen `date` (default
-  today, clamped to the range) and `line` (default the first), a table with one
+  today, clamped to the range) and `line` (default the first applicable line), a table with one
   block per category: the subtotal in the block header, the components below
-  (tariff name, band label, price; percentage components "65 % of CHF 0.30840"),
-  and a total row. It follows the net/gross toggle and is the accessible
-  equivalent of the chart. For a priced `registered` feed-in slot, a note
+  (tariff name and price), and a total row. Percentage components show
+  the share and `base_net`. Label the reference explicitly as net in the
+  gross view, where the billed amount can include VAT. The table follows
+  the net/gross toggle and is the accessible equivalent of the chart. Only offer lines whose month and weekday rules
+  apply on the selected day. On a short Swiss day, exclude a line if all
+  matching windows fall entirely within the skipped hour. Without an applicable
+  line, show the missing-price message. A single restricted slot shows its time of use.
+  A zero percentage explains that it needs no reference. For a priced `registered` feed-in slot, a note
   (`composition.feedInVat`) explains why net and gross match on either basis.
-  Narrow viewports use the shared stacked-row treatment.
+  The time-of-use picker wraps below its label on narrow screens so that
+  the selected hours have the full width available.
 - **Fixed fees** (`ProgressionFixedFees.tsx`): grouped by unit, a table of series
-  with scope, current amount, and the version history; `community` rows are
+  with scope, amount, start and split rule from the same version. `feeVersionOn`
+  picks the version in force on the selected date, otherwise the latest that
+  started before it, otherwise the first returned. `community` rows are
   labelled as the amount the community pays, split by headcount or weight. Not
   added up anywhere. Names, scope, shown version start and current numeric amount
   are sortable within each unit group; net/gross and date changes refresh sort values.
@@ -533,7 +596,8 @@ no cache. Fetched dynamic prices are read, not written (§5.4a).
 
 ```typescript
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
-export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands'
+export type TariffProgressionEnergyType = 'grid' | 'local' | 'feed_in'
+export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'missing_grid_base' | 'missing_band_price' | 'no_bands' | 'fixed_share_unavailable'
 
 export interface TariffProgressionRule {
     months: number[]
@@ -545,43 +609,49 @@ export interface TariffProgressionComponent {
     tariff_id: string
     name: string
     billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share'
-    band_period_id: string
+    band_period_id: string | null
+    dynamic: boolean
+    coverage: string | null
     net: string
     gross: string | null
     percentage: string | null
     base_net: string | null
 }
 
-export interface TariffProgressionSlot {
-    line: string
+export interface TariffProgressionSubtotal {
+    category: Tariff['category']
     net: string
     gross: string | null
-    categories: Array<{
-        category: TariffCategory
-        net: string
-        gross: string | null
-        components: TariffProgressionComponent[]
-    }>
+    components: TariffProgressionComponent[]
+}
+
+export interface TariffProgressionSlot {
+    line: string
+    partial: boolean
+    net: string
+    gross: string | null
+    categories: TariffProgressionSubtotal[]
 }
 
 export interface TariffProgressionInterval {
     from: string
     to: string
     vat_rate: string | null
-    missing_categories: TariffCategory[]
+    missing_categories: Array<Tariff['category']>
     incomplete: Array<{ tariff_id: string, name: string, reason: TariffProgressionIncompleteReason }>
     slots: TariffProgressionSlot[]
 }
 
 export interface TariffProgressionFixedFee {
     name: string
-    category: TariffCategory
-    billing_mode: BillingMode
+    category: Tariff['category']
+    billing_mode: TariffBillingMode
     unit: 'month' | 'year'
     scope: 'participant' | 'metering_point' | 'community'
     split_key: 'equal' | 'weight' | null
     versions: Array<{
         tariff_id: string
+        split_key: 'equal' | 'weight' | null
         valid_from: string
         valid_to: string | null
         amount_net: string
@@ -592,18 +662,16 @@ export interface TariffProgressionFixedFee {
 
 export interface TariffProgression {
     zev: string
-    energy_type: EnergyType
+    energy_type: TariffProgressionEnergyType
     vat_mode: TariffProgressionVatMode
     from: string
     to: string
-    expected_categories: TariffCategory[]
+    expected_categories: Array<Tariff['category']>
     lines: Array<{ key: string, rules: TariffProgressionRule[] }>
     intervals: TariffProgressionInterval[]
     fixed_fees: TariffProgressionFixedFee[]
 }
 ```
-
-(`TariffCategory`, `BillingMode`, `EnergyType` already exist in `api.ts`; reuse them.)
 
 ### API client functions
 
@@ -638,7 +706,7 @@ hard-coded text.
 
 ## 10. Test plan
 
-### Backend — `invoices/test_tariff_progression.py` (computation, 65 tests, 72 cases)
+### Backend — `invoices/test_tariff_progression.py` (computation, 85 tests, 103 cases)
 
 A fixture clears the Swiss VAT rates a migration seeds, so each test chooses its
 own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
@@ -663,13 +731,13 @@ own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
 | `test_ht_nt_beside_a_flat_tariff_gives_two_lines` | HT and NT slots, the flat price in both |
 | `test_wrapping_window_is_one_window` | 20:00–07:00 is one window; weekends are all day |
 | `test_misaligned_windows_split_at_both_edges` | 06–22 beside 07–20 gives three prices |
-| `test_seasonal_bands_split_by_months` | Winter HT/NT beside summer flat gives three lines |
+| `test_seasonal_bands_split_by_months` | Winter HT/NT and summer flat give three lines over a year, only summer flat in July |
 | `test_the_same_when_in_two_intervals_shares_a_line` | Equal signature, same key |
 | `test_a_changed_window_starts_a_new_line` | Disjoint lines before and after; four in all |
 | `test_the_all_hours_line_comes_first` | Ordering of §5.3 |
 | `test_too_many_bands_is_refused` | `TooManyBands` over the limit |
 
-**`TestPricing`** (8 tests, 10 cases):
+**`TestPricing`** (9 tests, 12 cases):
 
 | Test | Asserts |
 |---|---|
@@ -680,19 +748,35 @@ own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
 | `test_a_missing_category_is_reported` | A gap between two versions of a grid-fee tariff is `missing_categories`; `expected_categories` |
 | `test_a_category_that_starts_later_or_has_ended_is_not_missing` | A levy that ended and a metering tariff that started later are not flagged |
 | `test_a_tariff_without_bands_is_incomplete` | `no_bands`, left out of the sum |
+| `test_a_band_with_the_wrong_value_leaves_a_partial_total` | A missing price or percentage leaves only the other component in the total |
 | `test_matches_the_engine_price_for_sample_timestamps` (3 cases: `not_registered`, `registered`, `inclusive`) | Per sample timestamp, the slot's price equals what `_price_energy` bills, grossed as the engine does, for grid and local views |
 
-**`TestPercentage`** (5 tests):
+**`TestPercentage`** (15 tests, 20 cases):
 
 | Test | Asserts |
 |---|---|
 | `test_a_percentage_uses_the_grid_band_at_the_same_slot` | HT and NT local prices follow the grid's bands; `percentage`, `base_net` |
 | `test_a_percentage_follows_a_grid_version_change` | A grid version change is a breakpoint |
-| `test_a_zero_percent_band_contributes_nothing` | No component |
+| `test_missing_reference_is_a_gap_but_a_priced_zero_is_visible` | Missing and bandless grid versions followed by an explicit zero, for local and feed-in |
+| `test_a_null_grid_price_blocks_only_the_affected_band` | A missing daytime price leaves the priced zero at night intact for local and feed-in |
+| `test_a_priced_remainder_cannot_replace_a_null_grid_price` | A fetched price cannot repair a missing static base. A 0% component remains visible under inclusive VAT |
+| `test_a_zero_percent_band_needs_no_fetched_price` | Zero without a base or warning |
+| `test_only_the_zero_percent_slot_survives_a_missing_grid_base` | Mixed percentages, absent grid or no fetched data, no false zero in the unpriced slot |
+| `test_static_bands_at_calendar_limits_keep_zero_and_missing_distinct` | Static bands retain a known zero and report a missing grid base across either calendar limit |
+| `test_zero_weekday_at_a_calendar_limit_needs_no_dynamic_window` | A weekend share does not force a grid lookup on a free weekday |
+| `test_a_missing_dynamic_reference_only_affects_the_weekend_share` | Weekday zero remains complete with no weekend reference |
+| `test_only_occurring_percentage_bands_need_a_grid_price` | Winter weekdays cannot inherit a summer or weekend zero. Summer and weekend requests need no grid price |
+| `test_a_summer_zero_does_not_extend_into_an_unpriced_winter` | The full-year chart shows gaps and missing-reference warnings only in winter |
+| `test_an_unpriced_percentage_does_not_hide_a_separate_component` | A feed-in add-on remains visible |
 | `test_inclusive_takes_a_share_of_the_gross_grid_base` | Net 0.15, gross 0.16215 |
 | `test_inclusive_never_grosses_a_bearing_percentage_twice` | Net base, then grossed once |
 
-**`TestDynamic`** (21 tests): `test_a_dynamic_tariff_is_averaged_per_month`;
+**`TestDynamic`** (29 tests, 33 cases):
+`test_only_the_priced_month_needs_a_utc_window` (a direct tariff, percentage
+or fixed share within a full-calendar request produces one priced month and two gaps),
+`test_a_representable_day_can_lack_a_representable_premium_quarter` (unavailable
+feed-in premium and dependent fixed share at either end of the calendar),
+`test_a_dynamic_tariff_is_averaged_per_month`;
 `test_months_are_breakpoints_only_while_the_tariff_is_in_force`;
 `test_the_mean_is_added_to_the_static_components`;
 `test_a_price_valid_for_a_quarter_covers_every_month_of_it` (one stored point
@@ -713,6 +797,12 @@ quarter-hour);
 `test_a_month_without_prices_leaves_the_static_components_in_place`;
 `test_a_gap_in_the_fetched_prices_is_partial`;
 `test_a_month_with_a_clock_change_is_complete`;
+`test_quarter_ending_at_the_clock_change_counts_once` (spring and autumn, including a percentage base),
+`test_hourly_prices_split_at_the_same_edge_in_both_autumn_hours`,
+`test_skipped_spring_band_needs_no_price_even_for_a_long_interval`,
+`test_one_missing_autumn_quarter_is_partial`,
+`test_fractional_boundaries_preserve_elapsed_time_and_complete_coverage`,
+`test_one_missing_minute_of_a_month_never_rounds_to_full_coverage`,
 `test_a_feed_in_floor_applies_to_each_interval`;
 `test_tariffs_sharing_a_source_keep_their_own_floor` (two feed-in tariffs on one
 source, floors 0.05 and 0.08, each averaged with its own floor);
@@ -739,7 +829,7 @@ its quarterly reference is `dynamic_no_data` with no slots);
 | `test_no_active_rate_means_gross_equals_net` | Rate `0.0000` |
 | `test_prices_round_to_five_places_half_up` | §5.10 |
 
-**`TestFixedFees`** (8 tests, 13 cases):
+**`TestFixedFees`** (9 tests, 15 cases):
 
 | Test | Asserts |
 |---|---|
@@ -747,12 +837,13 @@ its quarterly reference is `dynamic_no_data` with no slots);
 | `test_unit_and_scope_per_billing_mode` (6 cases) | All six modes |
 | `test_a_shared_fee_reports_the_community_amount_and_split_key` | `weight`, community amount |
 | `test_only_a_shared_fee_has_a_split_key` | `null` otherwise |
+| `test_split_key_follows_the_version_across_vat_and_range_boundaries` | Monthly and yearly fees retain each version's rule even with a later version outside the requested range |
 | `test_fee_rows_split_at_a_vat_change` | One row per rate, gross per rate |
 | `test_fee_gross_follows_the_input_vat_classifier` | `inclusive`: metering grossed, energy not |
 | `test_fees_are_independent_of_the_requested_energy_type` | Same list for grid and local |
 | `test_fee_versions_outside_an_explicit_range_are_left_out` | §5.8 |
 
-### Backend — `tariffs/test_progression_api.py` (endpoint, 15 tests)
+### Backend — `tariffs/test_progression_api.py` (endpoint, 19 tests, 24 cases)
 
 **`TestProgressionApi`**:
 
@@ -762,6 +853,9 @@ its quarterly reference is `dynamic_no_data` with no slots);
 | `test_zev_id_is_required` | 400 naming `zev_id` |
 | `test_an_unknown_energy_type_is_rejected` | 400 naming `energy_type` |
 | `test_from_after_to_is_rejected` | 400 naming `from` |
+| `test_static_history_accepts_calendar_limits` | An explicit calendar limit preserves the static price |
+| `test_unrepresentable_swiss_day_is_a_field_error` | A dynamic price on either calendar limit gives 400 with `invalid_date` on the supplied field |
+| `test_dynamic_reference_at_the_calendar_limit_is_a_field_error` | The same error applies to a required dynamic input of a percentage or a fixed share |
 | `test_a_malformed_date_is_named_by_its_query_parameter` | 400 naming `from`, not `date_from` |
 | `test_a_zev_outside_the_callers_scope_is_a_404` | A manager of another ZEV |
 | `test_an_unknown_zev_is_a_404` | An admin, random id |
@@ -769,35 +863,40 @@ its quarterly reference is `dynamic_no_data` with no slots);
 | `test_a_user_with_no_access_is_refused` | 403 or 404 |
 | `test_an_admin_can_read_any_zev` | 200 |
 | `test_the_response_shape` | Keys and values of §6 |
+| `test_missing_feed_in_base_and_versioned_split_reach_the_client` | API warning, absent line and fee row rule |
 | `test_too_many_bands_is_a_422` | Code `too_many_bands` |
 | `test_only_the_requested_zevs_tariffs_are_used` | A second ZEV of the same owner is not mixed in |
 | `test_the_query_count_is_bounded` | At most eight queries with twelve tariffs |
 | `test_the_default_range_runs_to_today` | `from` earliest `valid_from`, `to` today |
 
-### Backend — `tariffs/test_progression_perf.py` (1 test)
+### Backend — `tariffs/test_progression_perf.py` (2 tests)
 
 | Test | Asserts |
 |---|---|
 | `test_prices_are_read_once_per_source` | Two dynamic sources: two price queries, and the summed price |
+| `test_multiyear_history_reads_one_source_once` | Four years of monthly means, including more than 5,000 quarter-hourly prices, with one source query and no query for an expired source |
 
-### Frontend — `frontend/tests/tariff-progression.test.ts` (32 tests)
+### Frontend — `frontend/tests/tariff-progression.test.ts` (41 tests)
 
 | Group | Tests |
 |---|---|
-| `buildChartData` (7) | A point per boundary plus the end; `null` where a line does not exist; gross vs net; fallback to net without gross; line keys without `.`; flagged stretches (understated, empty), end exclusive; empty progression |
-| `lookups` (6) | `intervalOn`; `clampDay`; `compositionOn`; `lineOn`; `hasGross`; `valueOf` |
+| `buildChartData` (9) | Points at boundaries, before a gap and at the end, one-day intervals, null breaks, gross and net, line keys, flagged stretches, missing references and empty progression |
+| `lookups` (7) | `intervalOn`, `clampDay`, `slotsOn` for seasons, weekdays and clock changes, `hasGross`, `valueOf` |
 | `lineLabel` (4) | All hours; weekdays with window; season with wrapping window (`Oct–Mar 20:00–07:00`); several rules |
 | `progressionIssues` (3) | Merges across consecutive intervals; keeps separate stretches apart and names tariffs; none when complete |
 | `fixed fees` (2) | `groupFees`; `feeVersionOn` |
-| `ProgressionComposition` (7) | Category components and totals, gross values, missing prices, registered feed-in VAT note, line choice, dynamic coverage, percentage share and base |
-| `ProgressionFixedFees` (3) | Scrollable tables per unit, chosen price basis and split, no fees |
+| `ProgressionComposition` (12) | Category components and totals, gross values, missing prices, registered feed-in VAT note, line choice and fallback, dynamic coverage and rounding, share and net base under VAT, Friday zero and unavailable Saturday |
+| `ProgressionFixedFees` (4) | Scrollable tables per unit, chosen price basis, version-specific splits, no fees |
 
 The user-guide screenshot `07g` is the capture test in `screenshots/capture.spec.ts`
 (`npm run screenshots`).
 
 `screenshots/tariff-progression-errors.spec.ts` checks a structured 400 response
-on the actual page: a localized diagnostic without metadata, desktop and 400px
-screenshots, no horizontal overflow, and no unexpected console errors.
+on the actual page, a localized diagnostic without metadata, desktop and 400px
+screenshots, missing grid and band price notices without a chart or unit, visible shading for the last
+unpriced day and no horizontal overflow or unexpected console errors. A viewer
+can read the night window at phone width and switch between a complete 0% band
+with a supplement and the daytime partial total.
 
 `screenshots/tariff-tabs.spec.ts` covers the real-page filter-changing round
 trip with pane close and Back/Forward, URL/hash preservation, reload focus,

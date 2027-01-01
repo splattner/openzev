@@ -34,20 +34,22 @@ export function TariffProgressionView({ progression, basis, day, lineKey, onPick
 
     return (
         <>
-            {progression.intervals.length > 0 && (
+            {(progression.lines.length > 0 || issues.length > 0) && (
                 <section className="card" aria-labelledby="tariff-progression-chart-title">
                     <div className="card-header">
                         <h2 id="tariff-progression-chart-title">{t('pages.tariffs.progression.chartTitle')}</h2>
-                        <span className="muted">{t('pages.tariffs.chfPerKwh')}</span>
+                        {progression.lines.length > 0 && <span className="muted">{t('pages.tariffs.chfPerKwh')}</span>}
                     </div>
-                    <TariffProgressionChart
-                        progression={progression}
-                        data={data}
-                        lineNames={lineNames}
-                        settings={settings}
-                        day={day}
-                        onPickDay={onPickDay}
-                    />
+                    {progression.lines.length > 0 && (
+                        <TariffProgressionChart
+                            progression={progression}
+                            data={data}
+                            lineNames={lineNames}
+                            settings={settings}
+                            day={day}
+                            onPickDay={onPickDay}
+                        />
+                    )}
                     {issues.length > 0 && (
                         <ul className="tariff-progression-notices">
                             {issues.map((issue) => (
