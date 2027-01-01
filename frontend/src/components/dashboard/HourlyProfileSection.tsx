@@ -1,6 +1,7 @@
 import { useRef, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UseQueryResult } from '@tanstack/react-query'
+import { readingErrorKey } from '../../lib/api/errors'
 import { hourlyKwhTick, hourlyKwhTooltipValue } from '../../lib/dashboardFormatting'
 import type { HourlyProfileResponse } from '../../types/api'
 import { Notice } from '../Notice'
@@ -8,7 +9,7 @@ import { PageSkeleton } from '../PageSkeleton'
 import { HourlyProfileCard } from './HourlyProfileCard'
 
 interface HourlyProfileSectionProps {
-    query: Pick<UseQueryResult<HourlyProfileResponse>, 'isLoading' | 'isError' | 'isFetching' | 'refetch'>
+    query: Pick<UseQueryResult<HourlyProfileResponse>, 'isLoading' | 'isError' | 'isFetching' | 'refetch' | 'error'>
     data: ComponentProps<typeof HourlyProfileCard>['data']
     participantName?: string
 }
@@ -18,6 +19,8 @@ export function HourlyProfileSection({ query, data, participantName }: HourlyPro
     const { t } = useTranslation()
     const sectionRef = useRef<HTMLDivElement>(null)
 
+    const readingError = readingErrorKey(query.error)
+    if (readingError) return <Notice tone="warning">{t(readingError)}</Notice>
     if (!query.isLoading && !query.isError && data.length === 0) return null
 
     return (

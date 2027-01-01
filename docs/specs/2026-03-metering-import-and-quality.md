@@ -1085,6 +1085,18 @@ visible readings using the billing direction rules (§4.1). With `metering_point
 show all stored directions for that meter, including historical mismatches.
 An additional `zev_id` narrows the single-meter request.
 
+Label OUT as production for the ZEV aggregate and production meters. For
+other individual meters use meter output, including surplus measured by
+a bidirectional meter. Use meter output for the OUT direction in import
+mapping, previews, correction history and held observations. Grid export
+counts only the surplus after local use.
+
+A raw sum can include signed corrections or mixed intervals. For an hour
+bucket, a visible daily reading yields HTTP 422 `insufficient_resolution`.
+An unknown interval yields HTTP 422 `inconsistent_readings`. Day and month
+totals remain available. A failed chart request hides the previous chart
+but leaves the selected meter’s raw table available while access permits.
+
 **Participant visibility:** filter each reading by an assignment belonging to
 the caller that covers the reading's civil date (Europe/Zurich), before aggregation
 (§6.1). Selecting a meter does not grant access to its previous or next
@@ -1214,10 +1226,16 @@ interval starts with offset. kWh retain four decimal places. Code fields
 starting with `=`, `+`, `-`, `@` or their full-width equivalents after leading
 whitespace get an apostrophe prefix for spreadsheet safety.
 
-An open day shows the anomaly banners, an intraday sparkline labelled at
+Daily output remains visible even if opposite signed corrections cancel in
+a monthly bucket. An open day shows daily readings separately with their
+kWh value and quality. Only 15-minute, 30-minute and hourly readings enter the
+sparkline and hourly table. Daily details remain available when the hourly
+chart rejects a coarse interval.
+
+An open day with sub-daily data shows the anomaly banners, an intraday sparkline labelled at
 00:00/06:00/12:00/18:00 where those intervals exist, and, for a day with both
 directions, each direction's day total and a `role="group"` of `aria-pressed`
-buttons choosing the direction the table shows (production/feed-in first on a
+buttons choosing the direction the table shows (production first on a
 production meter, otherwise consumption). The value table (`buildHourTable`)
 has one row per Swiss hour, split 00–11 and 12–23 side by side when there is
 room. For aligned half-hour data, show two columns (:00 and :30). Quarter-hour
@@ -1320,6 +1338,22 @@ collapsed):
 Both dashboard endpoints reject malformed `zev_id`, `participant_id`,
 `date_from` and `date_to` with field-specific HTTP 400 errors before resolving
 scope. Dashboard summary dates are optional; hourly profile requires both.
+
+For each ZEV and Swiss civil day, every eligible reading must use the same
+supported interval (`15min`, `30min`, `hourly` or `daily`). All meters can
+change together at Swiss midnight. Daily readings on one date must share
+one start instant. UTC and Swiss midnight do not match. Include unassigned meters and readings
+outside participant and direction filters. A same-day mismatch, unknown
+interval, negative contributor (even in a positive sum) or invalid allocation
+returns HTTP 422 `inconsistent_readings`. Empty pools remain valid.
+
+Net consumption and production at each measured instant before summing
+buckets. A finer bucket than any contributing interval returns HTTP 422
+`insufficient_resolution`. Daily readings still support daily and monthly
+balances, but yield a null hourly profile. See the [error contract](2026-12-api-error-codes.md)
+and `metering/test_analysis_inputs.py` for both roles and the 25-hour Swiss day.
+A rejected summary hides its hourly profile. A subsequent failed refresh
+cannot restore the rejected figures. A successful refresh can replace them.
 
 **Community (manager, viewer, admin) response:**
 
@@ -1755,7 +1789,7 @@ Hourly details include the Swiss UTC offset to distinguish repeated hours.
 
 **Chart density.** Grouped bars switch to lines when the bars would be too
 narrow. The chart flags missing intervals, omits them from the axis and breaks
-lines at gaps. Production or feed-in stays visible if positive anywhere in the
+lines at gaps. Production or meter output stays visible if nonzero anywhere in the
 period. The initial request still fetches every bucket. To support long hourly
 periods beyond the former 31-day limit, the chart limits tick labels and
 retains the extremes of both series where multiple readings share a pixel.

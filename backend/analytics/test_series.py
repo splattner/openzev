@@ -143,26 +143,24 @@ def test_hourly_buckets_are_swiss_hours(admin_client, community):
     ("start", "hours"),
     [(datetime(2026, 3, 28, 23, tzinfo=dt_timezone.utc), 23), (datetime(2026, 10, 24, 22, tzinfo=dt_timezone.utc), 25)],
 )
-def test_daily_energy_excludes_only_affected_loads_for_the_whole_swiss_day(admin_client, community, start, hours):
+def test_daily_and_mixed_intervals_rejected_for_hourly_load_on_clock_changes(admin_client, community, start, hours):
     day = (start.date() + timedelta(days=1)).isoformat()
     params = {"from": day, "to": day, "granularity": "hour", "direction": "in"}
     community.bob_mp.readings.create(timestamp=start, energy_kwh="24", resolution=ReadingResolution.DAILY)
-    daily = get(admin_client, community, group_by="zev", **params).json()["results"]
-    assert len(daily) == 1 and daily[0]["total_kwh"] == 24 and daily[0]["hourly_load_coverage"] == "daily"
+    daily = get(admin_client, community, group_by="zev", **params)
+    assert (daily.status_code, daily.json()["code"]) == (422, "insufficient_resolution")
 
     for hour in range(hours):
         community.alice_mp.readings.create(
             timestamp=start + timedelta(hours=hour), energy_kwh="1", resolution=ReadingResolution.HOURLY,
         )
-    mixed = get(admin_client, community, group_by="zev", **params).json()["results"]
-    assert len(mixed) == hours and sum(row["total_kwh"] for row in mixed) == hours + 24
-    assert all(row["hourly_load_coverage"] == "daily" for row in mixed)
+    mixed = get(admin_client, community, group_by="zev", **params)
+    assert (mixed.status_code, mixed.json()["code"]) == (422, "inconsistent_readings")
 
     client = APIClient()
     authenticate(client, community.alice_user)
-    personal = get(client, community, group_by="participant", **params).json()["results"]
-    assert len(personal) == hours
-    assert all(row["total_kwh"] == 1 and row["hourly_load_coverage"] == "complete" for row in personal)
+    personal = get(client, community, group_by="participant", **params)
+    assert (personal.status_code, personal.json()["code"]) == (422, "inconsistent_readings")
 
 
 @pytest.mark.parametrize("group_by", ["zev", "participant"])
@@ -170,13 +168,18 @@ def test_load_requires_each_contributing_meter_to_cover_the_hour_once(admin_clie
     start = datetime(2026, 6, 11, 10, tzinfo=dt_timezone.utc)
     for hour, minutes in enumerate([(0, 30), (0,), (0, 30)]):
         ts = start + timedelta(hours=hour)
-        community.alice_mp.readings.create(timestamp=ts, energy_kwh="1", resolution=ReadingResolution.HOURLY)
+        for minute in (0, 30):
+            community.alice_mp.readings.create(
+                timestamp=ts + timedelta(minutes=minute), energy_kwh="1", resolution=ReadingResolution.HALF_HOUR,
+            )
         for minute in minutes:
             community.common_mp.readings.create(
                 timestamp=ts + timedelta(minutes=minute), energy_kwh="1", resolution=ReadingResolution.HALF_HOUR,
             )
-    # A quarter overlaps the last half hour, even though no quarter is missing.
-    community.reading(community.common_mp, start + timedelta(hours=2, minutes=45), "1")
+    # A shifted half hour overlaps both halves, even though no quarter is missing.
+    community.common_mp.readings.create(
+        timestamp=start + timedelta(hours=2, minutes=15), energy_kwh="1", resolution=ReadingResolution.HALF_HOUR,
+    )
     params = {"from": "2026-06-11", "to": "2026-06-11"}
     if group_by == "participant":
         params["participant"] = str(community.alice.pk)
@@ -375,3 +378,109 @@ def test_dates_outside_the_data_give_an_empty_series(admin_client, community):
     assert response.status_code == 200
     assert response.json()["results"] == []
     assert date.fromisoformat(response.json()["meta"]["from"]) == date(2026, 5, 1)
+
+
+def test_mixed_pool_cannot_turn_one_hour_into_three_kwh_each_way(admin_client, community):
+    start = NOON_1 + timedelta(days=1)
+    for quarter in range(4):
+        community.reading(community.alice_mp, start + timedelta(minutes=15 * quarter), "1")
+    production = community.reading(community.dan_mp, start, "4", ReadingDirection.OUT)
+    production.resolution = "hourly"
+    production.save(update_fields=["resolution"])
+
+    dates = {"from": "2026-06-11", "to": "2026-06-11"}
+    for filters in (
+        {"group_by": "zev", "granularity": "hour"},
+        {"group_by": "participant", "participant": str(community.alice.id), "direction": "in"},
+        {"metering_point": str(community.alice_mp.id)},
+    ):
+        response = get(admin_client, community, **dates, **filters)
+        assert (response.status_code, response.json()["code"]) == (422, "inconsistent_readings")
+    csv = get(admin_client, community, **dates, group_by="zev", format="csv")
+    assert csv.status_code == 422
+    assert csv["Content-Type"].startswith("text/csv")
+    assert len(csv.content.decode().splitlines()) == 1
+    assert "measurement interval" in csv.content.decode()
+    # The previous date is still internally consistent.
+    assert get(admin_client, community, group_by="zev").status_code == 200
+
+
+@pytest.mark.parametrize("resolution", ["30min", "hourly", "daily"])
+def test_requested_buckets_cannot_split_a_coarser_reading(admin_client, community, resolution):
+    ts = datetime(2026, 6, 10, 22, tzinfo=dt_timezone.utc)  # Swiss midnight
+    reading = community.reading(community.alice_mp, ts, "24")
+    reading.resolution = resolution
+    reading.save(update_fields=["resolution"])
+    dates = {"from": "2026-06-11", "to": "2026-06-11"}
+    for grouping in ("zev", "participant", "metering_point"):
+        params = {**dates, "group_by": grouping}
+        quarter = get(admin_client, community, **params, granularity="15min")
+        assert (quarter.status_code, quarter.json()["code"]) == (422, "insufficient_resolution")
+        hour = get(admin_client, community, **params, granularity="hour")
+        if resolution == "daily":
+            assert (hour.status_code, hour.json()["code"]) == (422, "insufficient_resolution")
+        else:
+            assert hour.json()["results"][0]["total_kwh"] == 24
+        day = get(admin_client, community, **params, granularity="day")
+        assert day.json()["results"][0]["total_kwh"] == 24
+
+
+def test_inconsistent_pool_does_not_bypass_aggregate_suppression(community):
+    community.dan_mp.readings.update(energy_kwh=-1)
+    client = APIClient()
+    authenticate(client, community.alice_user)
+    with override_settings(ANALYTICS_MIN_PARTICIPANTS_FOR_ZEV_AGGREGATE=5):
+        response = get(client, community, group_by="zev")
+        assert (response.status_code, response.json()["code"]) == (403, "aggregate_suppressed")
+    response = get(client, community, group_by="participant", direction="in")
+    assert (response.status_code, response.json()["code"]) == (422, "inconsistent_readings")
+    assert community.dan_mp.meter_id not in response.json()["detail"]
+
+
+def test_whole_community_rejects_a_negative_contributor_even_when_its_total_is_positive(admin_client, community):
+    community.bob_mp.readings.filter(timestamp=NOON_1).update(energy_kwh=-1)
+    for direction in ("out", "in"):
+        response = get(admin_client, community, group_by="zev", direction=direction)
+        assert (response.status_code, response.json()["code"]) == (422, "inconsistent_readings")
+    # An ineligible historical mismatch never belonged to the physical pool.
+    community.bob_mp.readings.filter(timestamp=NOON_1).update(direction="out", resolution="legacy")
+    assert get(admin_client, community, group_by="zev").status_code == 200
+
+
+def test_split_at_reading_cap_preserves_interval_change_and_empty_days(admin_client, community):
+    # Scale down the cap instead of inserting hundreds of thousands of readings.
+    following = NOON_1 + timedelta(days=2)
+    production = community.reading(community.dan_mp, following, "4", ReadingDirection.OUT)
+    production.resolution = "hourly"
+    production.save(update_fields=["resolution"])
+
+    def series(start, end):
+        return get(admin_client, community, group_by="zev", granularity="hour", **{"from": start, "to": end})
+
+    full = series("2026-06-10", "2026-06-12")
+    assert full.status_code == 200
+    with override_settings(ANALYTICS_MAX_READINGS=8):
+        assert series("2026-06-10", "2026-06-12").json()["code"] == "range_too_large"
+        parts = [series(day, day).json()["results"] for day in ("2026-06-10", "2026-06-11", "2026-06-12")]
+    assert parts[1] == []
+    assert parts[0] + parts[2] == full.json()["results"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_attribution_keeps_the_same_snapshot_as_the_pool(admin_client, community):
+    from django.db import connection
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL isolation level")
+
+    from allocation.read_model import iter_allocated_readings
+
+    def attributed(*args, **kwargs):
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW transaction_isolation")
+            assert cursor.fetchone()[0] == "repeatable read"
+        return iter_allocated_readings(*args, **kwargs)
+
+    with mock.patch("analytics.dataset.iter_allocated_readings", side_effect=attributed) as read:
+        assert get(admin_client, community, group_by="participant").status_code == 200
+    assert read.called

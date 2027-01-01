@@ -459,7 +459,7 @@ A participant's average day: 24 hourly averages split into ZEV (local) energy an
   consumption reading in the range. `local_share_pct` is `from_zev / total` (`null` when total is
   0 **or** the flag is true — a flagged participant's local share would be misleading, since the
   meter records only surplus and residual grid draw). When the endpoint answers
-  `hourly_profile: null` (no readings), the tool returns `profile: null` with a `note` instead of
+  `hourly_profile: null` (no readings or daily totals), the tool returns `profile: null` with a `note` instead of
   24 zero rows (and `has_behind_meter_generation` is not included). `hour`
   is passed through exactly as the endpoint (and the dashboard chart) computes it.
 
@@ -623,7 +623,7 @@ No new env vars.
 
 ## 10. Tests (`backend/mcp_server/tests/`)
 
-121 cases across five modules (`backend/mcp_server/tests/__init__.py` makes it a package;
+122 cases across five modules (`backend/mcp_server/tests/__init__.py` makes it a package;
 fixtures live in `backend/mcp_server/tests/conftest.py` — an autouse `mcp_server_enabled`
 fixture, `admin_mcp_client`/`owner_mcp_client`, and `rpc`/`call_tool` request helpers built
 on `APIClient`).
@@ -632,7 +632,7 @@ on `APIClient`).
 |---|---|---|---|
 | `test_transport.py` | 28 | `TestFeatureFlagGate`, `TestMethodNotAllowed`, `TestAuthentication`, `TestRole`, `TestOrigin`, `TestBodyParsing`, `TestBatch`, `TestInitialize`, `TestPing`, `TestToolsList`, `TestToolsCall` | flag off → 404 (unauthenticated and with a valid key); `GET`/`DELETE` → 405 (authenticated); no auth → 401 with `WWW-Authenticate`; cookie JWT alone → 401; `Api-Key` and `Bearer` both accepted; revoked/expired key → 401; participant → 403; admin/owner → 200; untrusted `Origin` → 403, no `Origin` passes, trusted `Origin` passes; malformed JSON → `-32700`/400; non-object message → `-32600`; unknown method → `-32601`; batch (mixed request + notification), batch > 10 → `-32600`, notification-only → 202 with empty body; `initialize` version negotiation (requested-and-supported, and fallback for unsupported); `ping`; `tools/list` returns exactly the 11 tools, all `readOnlyHint: true`; unknown tool and invalid arguments → `-32602` with `data.errors` |
 | `test_dispatch.py` | 16 | `TestAllowList`, `TestForcedAuth`, `TestThrottleSkip`, `TestHostPropagation` | non-allow-listed URL raises `DispatchError`; an allow-listed URL succeeds; a sub-request resolves data as the forced user (proves `_force_auth_user`/`_force_auth_token` took effect); `ApiKeyRateThrottle.get_cache_key` returns `None` when `mcp_subrequest` is set and a real cache key otherwise; `test_failed_page_raises_tool_error` and `test_malformed_page_raises_tool_error` cover first/later-page HTTP failures and malformed responses |
-| [`test_tools.py`](../../backend/mcp_server/tests/test_tools.py) | 58 | One class per tool except live energy | Scope, permissions, response fields, calculations, invalid arguments and throttling. Check output limits independently of the 10-page invoice and 5-page import caps, including empty matches and the inclusive import cutoff. |
+| [`test_tools.py`](../../backend/mcp_server/tests/test_tools.py) | 59 | One class per tool except live energy | Scope, permissions, response fields, calculations, invalid arguments and throttling. Check output limits independently of the 10-page invoice and 5-page import caps, including empty matches and the inclusive import cutoff. |
 | `test_live_energy.py` | 9 | `TestLiveEnergy` | `live_energy`: the exact tier in kW with the points, the `production` tier and tier `none` withhold what they may not state, the forecast drops past hours and uses ISO strings, `forecast_hours` caps the rows (`0` keeps the windows, 500 is `-32602`), an admin sees any ZEV, another owner's ZEV and the flag off are tool errors without figures |
 | `test_audit.py` | 10 | `TestToolCallAudit` | checks MCP source, tool target, key prefix, duration and subrequest count. Only visible ZEVs attach to events. Batch tests cross midnight before the first audit or between calls, with and without continuing direct access. Failures record `failed` or `denied`. `tools/list` and `initialize` write no `mcp.tool.call` event |
 

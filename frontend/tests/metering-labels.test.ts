@@ -55,17 +55,21 @@ describe('formatMeteringBucketLabel', () => {
 })
 
 describe('outReadingLabelKey', () => {
+  it('counts aggregate OUT as production before grid export', () => {
+    expect(outReadingLabelKey('zev', 'series.production', 'series.output')).toBe('series.production')
+  })
+
   it('picks the production key for a production meter', () => {
-    expect(outReadingLabelKey('production', 'series.production', 'series.feedIn')).toBe('series.production')
+    expect(outReadingLabelKey('production', 'series.production', 'series.output')).toBe('series.production')
   })
 
-  it('picks the feed-in key for a bidirectional meter', () => {
-    expect(outReadingLabelKey('bidirectional', 'series.production', 'series.feedIn')).toBe('series.feedIn')
+  it('picks the meter output key for a bidirectional meter', () => {
+    expect(outReadingLabelKey('bidirectional', 'series.production', 'series.output')).toBe('series.output')
   })
 
-  it('picks the feed-in key for a consumption meter or when the meter is unknown', () => {
-    expect(outReadingLabelKey('consumption', 'series.production', 'series.feedIn')).toBe('series.feedIn')
-    expect(outReadingLabelKey(undefined, 'series.production', 'series.feedIn')).toBe('series.feedIn')
+  it('picks the meter output key for a consumption meter or when the meter is unknown', () => {
+    expect(outReadingLabelKey('consumption', 'series.production', 'series.output')).toBe('series.output')
+    expect(outReadingLabelKey(undefined, 'series.production', 'series.output')).toBe('series.output')
   })
 })
 

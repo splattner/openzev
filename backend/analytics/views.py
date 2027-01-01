@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.permissions import BasePermission, IsAuthenticated
@@ -15,6 +16,7 @@ from accounts.privileged_mfa import verified
 from accounts.throttling import ApiKeyRateThrottle
 from audit.models import AuditActionCategory
 from audit.services import record_audit_event
+from config.api_errors import ApiErrorSerializer
 from zev.models import Zev
 
 from .authentication import AnalyticsTokenAuthentication, AnalyticsTokenThrottle, tokens_enabled
@@ -49,7 +51,7 @@ class SeriesView(APIView):
         description=(
             "Long-format energy rows per time bucket (Europe/Zurich), split into local, grid and "
             "feed-in energy exactly as invoices are. Hourly JSON consumption rows grouped by ZEV or "
-            "participant also report `hourly_load_coverage` (complete, partial or daily) for ranking hourly means. "
+            "participant also report `hourly_load_coverage` (complete or partial) for ranking hourly means. "
             "Use `?format=csv` for the fixed CSV columns."
         ),
         parameters=[
@@ -62,7 +64,11 @@ class SeriesView(APIView):
             OpenApiParameter("participant", str, description="Only this participant's rows."),
             OpenApiParameter("metering_point", str, description="Only this metering point's rows."),
         ],
-        responses={200: OpenApiResponse(description=f"`results` rows with columns: {', '.join(COLUMNS)}.")},
+        responses={
+            200: OpenApiResponse(description=f"`results` rows with columns: {', '.join(COLUMNS)}."),
+            (422, "application/json"): ApiErrorSerializer,
+            (422, "text/csv"): OpenApiTypes.STR,
+        },
     )
     def get(self, request):
         params = SeriesQuerySerializer(data=request.query_params)
@@ -92,7 +98,10 @@ class SeriesView(APIView):
         try:
             series = build_series(query, visibility)
         except DatasetError as exc:
-            return Response({"detail": exc.message, "code": exc.code}, status=exc.status)
+            payload = {"detail": exc.message, "code": exc.code}
+            if exc.params:
+                payload["params"] = exc.params
+            return Response(payload, status=exc.status)
         return Response({"meta": series.meta, "results": series.rows})
 
 

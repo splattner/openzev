@@ -25,6 +25,7 @@ from .pdf import (
     _count_qr_slips,
     _find_qr_clip_rect,
     _render_template,
+    build_invoice_pdf_period_context,
     generate_pdf,
 )
 from .generated_chart_tokens import (
@@ -479,6 +480,22 @@ class InvoicePdfQrTests(TestCase):
         hours_with_bars = set(re.findall(r'data-hour="(\d+)"', chart))
         self.assertEqual(hours_with_bars, {"23"})
 
+        period = build_invoice_pdf_period_context(invoice)
+        # Changed production intervals invalidate both live charts, even
+        # though the participant's consumption is still entirely hourly.
+        prod_mp.readings.update(resolution=ReadingResolution.DAILY)
+        # A batch already in progress keeps one consistent view for all invoices.
+        with self.assertNumQueries(0):
+            flow, hourly = period.live_charts(invoice, INVOICE_TRANSLATIONS["de"])
+        self.assertIsNotNone(flow)
+        self.assertEqual(hourly, chart)
+        self.assertIsNone(_build_hourly_profile_chart_svg(invoice, INVOICE_TRANSLATIONS["de"]))
+        self.assertIsNone(_build_energy_flow_svg(invoice, INVOICE_TRANSLATIONS["de"]))
+        context = _build_template_context(invoice)
+        self.assertIsNone(context["hourly_profile_chart_svg"])
+        self.assertIsNone(context["energy_flow_svg"])
+        self.assertIsNotNone(context["energy_chart_svg"])
+
     def test_hourly_profile_skips_readings_outside_the_assignment_window(self):
         """A mid-period transfer must not let the new holder's profile absorb
         readings from before their assignment started (ADR 0013)."""
@@ -763,6 +780,17 @@ class InvoicePdfQrTests(TestCase):
 
         self.assertIsNone(result)
 
+    def test_overlapping_assignments_omit_live_charts_but_preserve_the_invoice(self):
+        from allocation.errors import OverlappingAssignmentWindowsError
+
+        invoice = self._invoice()
+        error = OverlappingAssignmentWindowsError("mp", ("a", "c"), ("b", "d"))
+        with patch("invoices.pdf_stats.AssignmentWindows.for_zev", side_effect=error):
+            context = _build_template_context(invoice)
+        self.assertIsNone(context["energy_flow_svg"])
+        self.assertIsNone(context["hourly_profile_chart_svg"])
+        self.assertIs(context["invoice"], invoice)
+
     def test_hourly_profile_returns_none_for_daily_only_resolution(self):
         from metering.models import MeterReading, ReadingDirection, ReadingResolution
         from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType
@@ -791,6 +819,17 @@ class InvoicePdfQrTests(TestCase):
         result = _build_hourly_profile_chart_svg(invoice, INVOICE_TRANSLATIONS["de"])
 
         self.assertIsNone(result)
+        period = build_invoice_pdf_period_context(invoice)
+        self.assertIsNotNone(period.participant_stats)
+        with self.assertNumQueries(0):
+            self.assertIsNone(period.live_charts(invoice, INVOICE_TRANSLATIONS["de"])[1])
+
+        MeterReading.objects.create(
+            metering_point=mp, timestamp=datetime(2026, 1, 15, 12, tzinfo=dt_timezone.utc),
+            energy_kwh=Decimal("1.0000"), direction=ReadingDirection.IN,
+            resolution=ReadingResolution.FIFTEEN_MIN,
+        )
+        self.assertIsNone(_build_hourly_profile_chart_svg(invoice, INVOICE_TRANSLATIONS["de"]))
 
     def test_inline_qr_disabled_for_long_invoice(self):
         invoice = self._invoice()

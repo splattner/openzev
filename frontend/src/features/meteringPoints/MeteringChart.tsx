@@ -58,7 +58,7 @@ function MeteringSeries({ dense, hasGaps, hasOut, meterType }: {
     dense: boolean
     hasGaps: boolean
     hasOut: boolean
-    meterType?: MeteringPoint['meter_type']
+    meterType?: MeteringPoint['meter_type'] | 'zev'
 }) {
     const { t } = useTranslation()
     const series = [
@@ -67,7 +67,7 @@ function MeteringSeries({ dense, hasGaps, hasOut, meterType }: {
     if (hasOut) {
         series.push({
             dataKey: 'out_kwh',
-            name: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.feedIn')),
+            name: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.output')),
             color: CHART_LOCAL,
         })
     }
@@ -161,7 +161,7 @@ export function MeteringChart({ data, bucket, hasOut, meterType, settings }: {
     data: ChartDataPoint[]
     bucket: Resolution
     hasOut: boolean
-    meterType?: MeteringPoint['meter_type']
+    meterType?: MeteringPoint['meter_type'] | 'zev'
     settings: AppSettings
 }) {
     const { t } = useTranslation()

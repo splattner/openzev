@@ -66,6 +66,7 @@ Dynamic tariffs use the tariff overview’s time-weighted average of priced
 intervals. Fixed-share pricing uses today’s average only if the full day
 is priced. Check whether these prices suit your annual estimate.
 
+Daily totals cannot show when production and consumption overlap.
 If a price or the self-consumption rate is unavailable, the calculator keeps
 your setting. A retained internal price percentage follows the updated retail
 price. If the ZEV supplies an internal price, even zero, the calculator

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { apiErrorPayload, isAccessLost } from '../../lib/api/errors'
+import { apiErrorPayload, isAccessLost, readingErrorKey } from '../../lib/api/errors'
 import { daysInPeriod, shiftIsoDate } from '../../lib/dates'
 import { fetchAnalysisSeries } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -58,7 +58,13 @@ function useSeries<T>(
     })
     const denied = query.error instanceof ScopeError || isAccessLost(query.error)
     const { isPending, isError, isFetching, error, refetch } = query
-    return { isPending, isError, isFetching, error, refetch, denied, data: denied ? undefined : query.data }
+    // Never give peak advice from stale data, including after a failed retry.
+    return {
+        isPending, isError, isFetching, error, refetch, denied,
+        readingError: granularity === 'hour' && apiErrorPayload(error)?.code === 'insufficient_resolution'
+            ? 'pages.analysis.dailyReadings' : readingErrorKey(error),
+        data: isError ? undefined : query.data,
+    }
 }
 
 export function useConsumption(access: ConsumptionAccess, period: BillingRange, enabled = true) {

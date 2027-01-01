@@ -12,7 +12,7 @@ import { MeteringAlertPreference } from '../features/meteringPoints/MeteringAler
 import { MeteringChart } from '../features/meteringPoints/MeteringChart'
 import { fetchZevs, fetchMeteringPoints } from '../lib/api/zev'
 import { fetchChartData, fetchMeteringDataQualityStatus } from '../lib/api/metering'
-import { formatApiError } from '../lib/api/errors'
+import { formatApiError, isAccessLost, readingErrorKey } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { PeriodSelector } from '../components/PeriodSelector'
 import { RawMeteringTable } from '../components/RawMeteringTable'
@@ -288,11 +288,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
 
     const zevNameById = new Map((zevsQuery.data ?? []).map((z) => [z.id, z.name]))
 
-    const data: ChartDataPoint[] = chartQuery.data ?? []
+    const readingError = readingErrorKey(chartQuery.error)
+    const data: ChartDataPoint[] = chartQuery.isError ? [] : chartQuery.data ?? []
 
     const totalIn = data.reduce((sum, d) => sum + d.in_kwh, 0)
     const totalOut = data.reduce((sum, d) => sum + d.out_kwh, 0)
-    const hasOut = data.some((d) => d.out_kwh > 0)
+    const hasOut = data.some((d) => d.out_kwh !== 0)
     const averageIn = data.length > 0 ? totalIn / data.length : 0
     const peakIn = peakChartPoint(data, 'in_kwh')
 
@@ -362,6 +363,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     }
 
     const selectedMp = meteringPoints.find((m) => m.id === chartMpId)
+    const chartScope = isZevTotal ? 'zev' : selectedMp?.meter_type
     const selectedMpDataRange = meteringPointDataRange(selectedMp)
 
     useEffect(() => {
@@ -626,11 +628,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                         ) : null}
 
                         {showChart && chartQuery.isLoading && <PageSkeleton variant="card" />}
-                        {showChart && chartQuery.isError && (
+                        {showChart && readingError && <Notice tone="warning">{t(readingError)}</Notice>}
+                        {showChart && !readingError && chartQuery.isError && (
                             <Notice tone="error" onRetry={() => void chartQuery.refetch()} isRetrying={chartQuery.isFetching}>{formatApiError(chartQuery.error)}</Notice>
                         )}
 
-                        {showChart && chartQuery.data && (
+                        {showChart && !chartQuery.isError && chartQuery.data && (
                             <>
                                 <div className="stat-grid metering-stats">
                                     <StatCard
@@ -655,7 +658,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                     )}
                                     {hasOut && (
                                         <StatCard
-                                            label={t(outReadingLabelKey(selectedMp?.meter_type, 'pages.meteringData.stats.totalProduction', 'pages.meteringData.stats.totalFeedIn'))}
+                                            label={t(outReadingLabelKey(chartScope, 'pages.meteringData.stats.totalProduction', 'pages.meteringData.stats.totalOutput'))}
                                             value={formatKwh(totalOut, { maxDecimals: 2 })}
                                             unit="kWh"
                                         />
@@ -685,24 +688,23 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         data={data}
                                         bucket={bucket}
                                         hasOut={hasOut}
-                                        meterType={selectedMp?.meter_type}
+                                        meterType={chartScope}
                                         settings={settings}
                                     />
                                 )}
-
-                                {!isZevTotal && (
-                                    <RawMeteringTable
-                                        meteringPointId={chartMpId}
-                                        dateFrom={period.from}
-                                        dateTo={period.to}
-                                        hasOut={hasOut}
-                                        meterType={selectedMp?.meter_type}
-                                        meterId={selectedMp?.meter_id}
-                                        canReadAssignments={isManagedScope}
-                                        canReadHeld={isManagedScope}
-                                    />
-                                )}
                             </>
+                        )}
+                        {showChart && periodReady && !isZevTotal && !isAccessLost(chartQuery.error) && (
+                            <RawMeteringTable
+                                meteringPointId={chartMpId}
+                                dateFrom={period.from}
+                                dateTo={period.to}
+                                hasOut={hasOut}
+                                meterType={selectedMp?.meter_type}
+                                meterId={selectedMp?.meter_id}
+                                canReadAssignments={isManagedScope}
+                                canReadHeld={isManagedScope}
+                            />
                         )}
                     </div>
                 </AppTabs.Panel>

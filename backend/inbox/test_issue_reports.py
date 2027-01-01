@@ -10,10 +10,13 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from allocation.validity import period_start_dt
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.test_helpers import PDF
 from invoices.models import InvoiceItem, InvoiceStatus
 from invoices.test_helpers import make_invoice, make_participant, make_zev
+from metering.analysis_inputs import AnalysisTotals
+from metering.models import MeterReading
 from testing.helpers import authenticate, make_user
 from testing.openapi import validate_json_response
 from zev.models import Participant
@@ -109,14 +112,32 @@ class AnnualStatementTests(IssueBase):
         from inbox import issuing
 
         with mock.patch(
-            "inbox.issuing.community_totals_by_timestamp", wraps=issuing.community_totals_by_timestamp
+            "inbox.issuing.analysis_totals_by_timestamp", wraps=issuing.analysis_totals_by_timestamp
         ) as totals:
             self.assertEqual(self.post(STATEMENT, year=YEAR).json()["delivered"], 2)
 
         totals.assert_called_once()
         first, second = (call.kwargs for call in issuing.generate_annual_statement_pdf.call_args_list)
+        self.assertIsInstance(first["zev_totals_by_ts"], AnalysisTotals)
         self.assertIs(first["zev_totals_by_ts"], second["zev_totals_by_ts"])
         self.assertIs(first["shares_by_date"], second["shares_by_date"])
+
+    def test_mixed_readings_stop_the_entire_batch_before_rendering(self):
+        from inbox import issuing
+
+        sent_invoice(self.zev, self.anna)
+        sent_invoice(self.zev, self.ben)
+        start = period_start_dt(date(YEAR, 3, 1))
+        for interval in ("15min", "hourly"):
+            meter = self.zev.metering_points.create(meter_id=f"CH-{interval}", meter_type="consumption")
+            MeterReading.objects.create(metering_point=meter, timestamp=start, resolution=interval, energy_kwh=1)
+
+        response = self.post(STATEMENT, year=YEAR)
+        self.assertEqual(response.status_code, 422)
+        validate_json_response(response)
+        self.assertEqual(response.json()["params"], {"reason": "interval"})
+        issuing.generate_annual_statement_pdf.assert_not_called()
+        self.assertFalse(DeliveredDocument.objects.exists())
 
     def test_a_cancelled_or_unsent_invoice_alone_is_not_eligible(self):
         sent_invoice(self.zev, self.anna, status=InvoiceStatus.CANCELLED)

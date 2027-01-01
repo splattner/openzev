@@ -607,53 +607,19 @@ class TestBulkGenerationTasks:
             _invoice(ParticipantFactory(zev=zev)),
             _invoice(ParticipantFactory(zev=zev)),
         ]
-        shares_by_date = {}
         period_stats = ({}, [])
-        zev_totals_by_ts = ({}, {})
-        assignment_windows = mock.sentinel.assignment_windows
-
         with (
-            mock.patch(
-                "invoices.pdf.eligible_participant_shares",
-                return_value=shares_by_date,
-            ) as build_shares,
-            mock.patch(
-                "invoices.pdf.community_totals_by_timestamp",
-                return_value=zev_totals_by_ts,
-            ) as build_totals,
-            mock.patch(
-                "invoices.pdf.AssignmentWindows.for_zev",
-                return_value=assignment_windows,
-            ) as build_windows,
-            mock.patch(
-                "invoices.pdf._compute_period_participant_stats",
-                return_value=period_stats,
-            ) as build_stats,
+            mock.patch("invoices.pdf.live_chart_stats", return_value=period_stats) as build_stats,
             mock.patch("invoices.pdf.save_invoice_pdf") as save_pdf,
         ):
             failed = _render_pdfs(invoices)
 
         assert failed == 0
-        build_shares.assert_called_once_with(
-            zev, date(2026, 1, 1), date(2026, 1, 31),
-        )
-        build_totals.assert_called_once()
-        build_windows.assert_called_once_with(
-            zev, date(2026, 1, 1), date(2026, 1, 31),
-        )
-        build_stats.assert_called_once_with(
-            invoices[0],
-            shares_by_date=shares_by_date,
-            zev_totals_by_ts=zev_totals_by_ts,
-            assignment_windows=assignment_windows,
-        )
+        build_stats.assert_called_once_with(invoices[0])
         assert save_pdf.call_count == 2
         contexts = [call.kwargs["period_context"] for call in save_pdf.call_args_list]
         assert contexts[0] is contexts[1]
-        assert contexts[0].shares_by_date is shares_by_date
         assert contexts[0].participant_stats is period_stats
-        assert contexts[0].zev_totals_by_ts is zev_totals_by_ts
-        assert contexts[0].assignment_windows is assignment_windows
 
         other_period = _invoice(
             ParticipantFactory(zev=zev),

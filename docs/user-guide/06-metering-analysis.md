@@ -46,7 +46,7 @@ you how much extra demand could be covered or what it would cost.
 **Hourly load duration** ranks recorded hours by average consumption load.
 For example, 3 kW at hour 100 means that at least 100 recorded hours averaged
 3 kW or more. Both autumn 02:00 hours count. The chart skips gaps, incomplete
-hours and days with daily totals. A missing meter can understate the load.
+hours. If the range includes daily totals, choose another range or use the monthly trend. A missing meter can understate the load.
 Billing may use shorter intervals.
 
 ### What changed in my grid use?
@@ -266,11 +266,12 @@ switches to lines. Missing intervals are skipped and break the line.
 Hover or tap to see exact values. Zoom in to see more readings.
 
 - **Green** shows consumption (`IN`).
-- **Gold** shows production or feed-in (`OUT`) when the meter exported
-  energy during the period. A production meter uses the label “Production”
-  and a bidirectional meter uses “Feed-in”.
+- **Gold** shows energy leaving the meter (`OUT`). A bidirectional meter
+  may record only the surplus after on-site use.
 
-The summary shows total consumption and any production or feed-in.
+In the ZEV total, production includes energy used locally. The energy balance
+counts only the surplus left after local use in each interval as grid export.
+
 The count, average and highest consumption cover only hours, days or
 months with readings.
 
@@ -289,17 +290,17 @@ Changing the meter, period or resolution resets zoom.
 ### Raw Readings Table
 
 Select one meter to see **Raw Data by Day**. Each row shows consumption,
-any production or feed-in, and the reading count. Bars compare each total
+any production or meter output, and the reading count. Bars compare each total
 with the period maximum for that direction. Each page covers up to 31 days.
 
 Both CSV downloads cover all pages for the selected meter and dates.
 Participants see only readings from their assignment periods.
 
-- **Download daily totals (CSV)** saves the date, consumption, feed-in or
+- **Download daily totals (CSV)** saves the date, consumption, meter output or
   production and reading count for each day with readings.
 - **Download readings (CSV)** saves one row per accepted reading for up to
   3,660 days at a time. Each row includes the interval start in Swiss time
-  with its UTC offset, direction (`in` for consumption, `out` for feed-in or
+  with its UTC offset, direction (`in` for consumption, `out` for meter output or
   production), kWh, original resolution, import source and condition.
   Condition `56` means estimated. A blank means unflagged.
   [Held observations](#held-observations) are excluded.
@@ -317,7 +318,7 @@ Two flags can appear next to a day's date:
   genuinely nothing used. Only admins, managers and viewers see this flag:
   assignment holders are not shown to participants. Production meters never
   show it.
-- **Negative total** — the day's consumption or feed-in total is below zero,
+- **Negative total** — the day's consumption or meter output total is below zero,
   which should not happen for a normal reading.
 
 Totals far outside the meter's usual range appear in **bold**. On phones,
@@ -326,19 +327,19 @@ above the table covers all pages. If more than three days stand out, expand
 the count to see them. Select a date to jump to its readings and see the
 median for each flagged value.
 
-Consumption and feed-in (or production) are compared separately. The flags
+Consumption and meter output (or production) are compared separately. The flags
 do not change how readings are billed or what appears in CSV downloads.
 Each comparison needs at least 14 days with positive totals and similar
 reading counts. Zero and negative totals are skipped. Counts cannot reveal
 every gap. Changing the dates can change the flags, especially if the
 period spans seasons with different usage or production.
 
-Click a date to open that day; several days can be open at once. An open day
-shows an intraday chart and a readings table with one row per hour. For
+You can open several days at once. Daily totals have no hourly breakdown.
+For shorter intervals, each day shows a chart and a table with one row per hour. For
 15-minute data the table has one column per quarter-hour plus the hour's total
 (Σ). Half-hour readings have columns for :00 and :30. An empty cell means no reading. The table lets you spot an individual
 anomalous reading the aggregated chart may hide. If the meter records both
-consumption and production/feed-in, the day's total for each is shown at the
+consumption and production or meter output, the day's total for each is shown at the
 top, and two buttons above the table choose which of them it lists. The open
 day also flags negative individual readings and duplicate (timestamp,
 direction) readings, if any.
@@ -376,7 +377,7 @@ and period. The collapsed section is hidden when the list is empty:
 | Column | Meaning |
 | --- | --- |
 | **Interval start** | The meter and Swiss timestamp with UTC offset, so repeated autumn intervals stay distinct |
-| **Direction** | Consumption (IN) or production / feed-in (OUT) |
+| **Direction** | Consumption (IN) or meter output (OUT) |
 | **Held (kWh)** | The value that was held back |
 | **Quality** | The stored condition and its meaning |
 | **Current accepted reading** | The current accepted value for the same interval, or **No accepted reading**. An accepted `0.0000` is shown as zero, not as missing |
@@ -384,7 +385,7 @@ and period. The collapsed section is hidden when the list is empty:
 | **Source** | Delivery and document identities, where available, and when the delivery was created |
 | **Recorded** | When openZEV created the held record; retained when a later delivery updates it |
 
-Held values never count toward the accepted consumption, feed-in or billing
+Held values never count toward the accepted consumption, meter output or billing
 totals, and a held value does not replace an accepted reading for the same
 interval: when both exist, both are shown. Later deliveries may replace or
 promote held rows. The import protocol shows only those remaining from its

@@ -273,7 +273,7 @@ describe('raw metering reading quality', () => {
         // shown as such rather than as "no accepted reading".
         expect(container.textContent).toContain('0.0000 kWh')
         expect(container.textContent).toContain('No accepted reading')
-        expect(container.textContent).toContain('Production / feed-in (out)')
+        expect(container.textContent).toContain('Meter output (out)')
         expect(container.textContent).toContain('Billing energy (E88)')
         expect(container.textContent).toContain('Information-only delivery (C38)')
     })
@@ -292,7 +292,7 @@ describe('raw metering reading quality', () => {
         expect(summary.querySelectorAll('button')).toHaveLength(1)
         const jump = summary.querySelector('button')!
         expect(jump.textContent).toContain('2026-02-01')
-        expect(jump.textContent).toContain('High consumption · Low feed-in')
+        expect(jump.textContent).toContain('High consumption · Low meter output')
         expect(container.querySelector('.raw-metering-outlier')).toBeNull()
         expect(api.fetchRawMeteringDay).not.toHaveBeenCalled()
 
@@ -304,7 +304,7 @@ describe('raw metering reading quality', () => {
         expect(row.cells[2].querySelector('.raw-metering-outlier')?.textContent).toBe('Low')
         expect(row.textContent).not.toContain('median')
         expect(row.nextElementSibling?.textContent).toContain('Consumption median 10.86 kWh')
-        expect(row.nextElementSibling?.textContent).toContain('Feed-in median 20 kWh')
+        expect(row.nextElementSibling?.textContent).toContain('Median meter output 20 kWh')
         await act(async () => jump.click())
         expect(row.querySelector('button')?.getAttribute('aria-expanded')).toBe('true')
         expect(api.fetchRawMeteringDay).toHaveBeenCalledExactlyOnceWith({ meteringPoint: 'mp1', date: '2026-02-01' })
@@ -329,13 +329,13 @@ describe('raw metering reading quality', () => {
         expect(api.fetchRawMeteringData).toHaveBeenCalledOnce()
     })
 
-    it('collapses long lists and only describes visible directions using the meter label', async () => {
+    it('uses daily readings for output flags even when the chart has no output series', async () => {
         api.fetchRawMeteringData.mockResolvedValue(daysWithOutliers.map((day, i) => ({
             ...day, in_kwh: 10, out_kwh: i < 4 ? 85 : 20,
         })))
         api.fetchRawMeteringDay.mockResolvedValue([])
         const container = await renderTable('2026-01-01', { canReadHeld: false })
-        expect(container.querySelector('.raw-metering-unusual')).toBeNull()
+        expect(container.querySelector('.raw-metering-unusual summary')?.textContent).toBe('4 unusual days')
         await rerenderTable({ hasOut: true, meterType: 'production' })
         const list = container.querySelector<HTMLDetailsElement>('details.raw-metering-unusual')!
         expect(list.open).toBe(false)
@@ -466,6 +466,36 @@ describe('raw metering reading quality', () => {
 
 describe('raw metering day detail', () => {
     const noHeld = { count: 0, page_size: 50, next: null, previous: null, results: [] }
+
+    it('shows signed daily output even when the monthly chart nets to zero', async () => {
+        api.fetchRawMeteringData.mockResolvedValue([
+            { date: '2026-01-02', in_kwh: 0, out_kwh: 5, readings_count: 1 },
+            { date: '2026-01-03', in_kwh: 0, out_kwh: -5, readings_count: 1 },
+        ])
+        const container = await renderTable('2026-01-02', { canReadHeld: false })
+        const days = container.querySelectorAll<HTMLTableRowElement>('.raw-metering-day')
+        expect(days[0].cells[2].textContent).toContain('5.0000')
+        expect(days[1].cells[2].textContent).toContain('-5.0000')
+    })
+
+    it('keeps daily meter output and quality out of the midnight hour', async () => {
+        api.fetchRawMeteringData.mockResolvedValue([
+            { date: '2026-01-02', in_kwh: 1, out_kwh: 10, readings_count: 2 },
+        ])
+        api.fetchRawMeteringDay.mockResolvedValue([
+            reading({ timestamp: '2026-01-01T23:00:00Z', direction: 'out', energy_kwh: 10, resolution: 'daily', condition: '56' }),
+            reading({ timestamp: '2026-01-02T11:15:00Z' }),
+        ])
+        api.fetchHeldMeteringReadings.mockResolvedValue(noHeld)
+        const container = await renderTable('2026-01-02', { props: { hasOut: true, meterType: 'bidirectional' } })
+        await openDay(container)
+        await vi.waitFor(() => expect(container.querySelector('.raw-metering-grid')).not.toBeNull())
+        const output = Array.from(container.querySelectorAll<HTMLButtonElement>('.raw-metering-direction button'))
+            .find(button => button.textContent === 'Meter output (OUT)')
+        await act(async () => output!.click())
+        expect(container.querySelector('.raw-metering-grid')).toBeNull()
+        expect(container.textContent).toContain('Daily total · 10.0000 kWh · Estimated (56)')
+    })
 
     it('switches direction, starting with production on a production meter', async () => {
         api.fetchRawMeteringData.mockResolvedValue([

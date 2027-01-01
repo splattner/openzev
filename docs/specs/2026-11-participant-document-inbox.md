@@ -238,6 +238,11 @@ with `detail`. Successful report requests return 201 with the shape in §5.2,
 including when a new report supersedes one for the same participant, kind
 and period. Only a repeat delivery of the same contract version returns 200.
 
+After checking the recipients, annual statement issuing checks the
+[community readings](2026-03-metering-import-and-quality.md) once for the
+whole year. An invalid split returns HTTP 422 `inconsistent_readings`
+without delivering or superseding any document.
+
 Everything is rendered before anything is written, in one transaction: a generator that fails delivers nothing and leaves no file behind. The calls are synchronous; a ZEV with very many participants would be better served by a task, which this spec does not yet need.
 
 ### 5.4 Links already sent out
@@ -575,9 +580,9 @@ version. No issued version, an unknown issue, a caller with participant access
 alone or a manager of another ZEV gets a 404. Malformed IDs return 400. A
 disabled ZEV blocks managers and allows admins. Anonymous callers are refused.
 
-### Backend — `inbox/test_issue_reports.py` (increment 3, 24 tests)
+### Backend — `inbox/test_issue_reports.py` (increment 3, 28 tests)
 
-All three report endpoints return 201 with a delivery result checked against the snapshot. Tests mock the statement and summary generators. One test runs the real tariff-overview generator. `AnnualStatementTests` (12): eligibility is sent invoices of the year, the statement is rendered `sent_only`, one batch reads the community totals once, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (9): a chosen date reaches the generator, title, file name and period; another date keeps the earlier overview; an unusable date is refused; one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
+All three report endpoints return 201 with a delivery result checked against the snapshot. Tests mock the statement and summary generators. One test runs the real tariff-overview generator. `AnnualStatementTests` (13): eligibility is sent invoices of the year, the statement is rendered `sent_only`, one batch reads the community totals once, mixed intervals stop the batch before rendering, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (9): a chosen date reaches the generator, title, file name and period; another date keeps the earlier overview; an unusable date is refused; one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
 
 ### Backend — other
 

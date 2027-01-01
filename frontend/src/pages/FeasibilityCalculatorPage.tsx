@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -86,6 +86,8 @@ function FeasibilityCalculator() {
         defaultValues: defaultFeasibilityFormValues,
     })
 
+    const [rateRetained, setRateRetained] = useState(false)
+    const rateEdited = form.formState.dirtyFields.self_consumption_rate_pct
     const mutation = useMutation({ mutationFn: calculateFeasibility })
     const { mutate } = mutation
     const watchedValues = useWatch({ control: form.control }) as FeasibilityFormValues
@@ -107,6 +109,8 @@ function FeasibilityCalculator() {
     const priceError = priceRangeError(watchedValues)
     const current = payload && mutation.variables === payload
     const result = current ? mutation.data : undefined
+    const longFigures = result && [result.annual_net_benefit_chf, result.payback_years, result.npv_chf,
+        Number(result.roi) * 100, result.self_consumed_kwh].some(value => Math.abs(Number(value)) >= 1_000_000)
     const failed = current && mutation.isError
     const participantRows = participantResultRows(result?.participants ?? [])
     const currentRatePct = Number(watchedValues.self_consumption_rate_pct) || 0
@@ -124,6 +128,7 @@ function FeasibilityCalculator() {
             <PrefillFromZevCard
                 onPrefillLoaded={(prefill) => {
                     form.reset(applyPrefillToFormValues(prefill, form.getValues()))
+                    setRateRetained(prefill.self_consumption_rate === null)
                 }}
             />
 
@@ -213,6 +218,10 @@ function FeasibilityCalculator() {
                         <span className="muted feasibility-hint">{t('pages.feasibility.form.selfConsumptionHint')}</span>
                     </label>
 
+                    {rateRetained && !rateEdited && (
+                        <Notice tone="warning">{t('pages.feasibility.prefill.selfConsumptionRetained')}</Notice>
+                    )}
+
                     <h3>{t('pages.feasibility.form.tariffsTitle')}</h3>
                     <label>
                         <span>{t('pages.feasibility.form.retailPrice')}</span>
@@ -294,11 +303,13 @@ function FeasibilityCalculator() {
 
                     {result && (
                         <>
-                            <section className="stat-grid feasibility-results">
+                            <section className={`stat-grid feasibility-results${longFigures ? ' feasibility-results--long' : ''}`}>
                                 <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(result.annual_net_benefit_chf)} currency="CHF" />
                                 <StatCard
                                     label={t('pages.feasibility.results.payback')}
-                                    value={result.payback_years !== null ? t('pages.feasibility.results.years', { count: formatNumber(Number(result.payback_years), { minDecimals: 1, maxDecimals: 1 }) }) : t('pages.feasibility.results.never')}
+                                    hint={result.payback_years !== null && parseChf(result.annual_net_benefit_chf) === 0
+                                        ? t('pages.feasibility.results.subCentBenefit') : undefined}
+                                    value={result.payback_years !== null ? t('pages.feasibility.results.years', { count: formatNumber(result.payback_years as `${number}`, { minDecimals: 1, maxDecimals: 1 }) }) : t('pages.feasibility.results.never')}
                                 />
                                 <StatCard
                                     label={t('pages.feasibility.results.roi')}

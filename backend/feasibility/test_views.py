@@ -142,6 +142,52 @@ class TestFeasibilityCalculateHappyPath:
         assert body["annual_gross_benefit_chf"] == "1150.00"
 
 
+class TestFeasibilityResultPrecision:
+    @pytest.mark.parametrize(("opex", "payback", "roi"), [
+        ("1149.99", "1000000.0000", "0.0000"),
+        ("1150.00", None, "0.0000"),
+        ("1151.00", None, "-0.0001"),
+    ])
+    def test_payback_around_break_even(self, owner_client, opex, payback, roi):
+        response = owner_client.post(URL, {
+            "annual_production_kwh": "10000", "annual_consumption_kwh": "8000",
+            "self_consumption_rate": "0.5", "annual_opex_chf": opex, "capex_chf": "10000",
+        }, format="json")
+
+        assert response.status_code == 200
+        assert (response.data["payback_years"], response.data["roi"]) == (payback, roi)
+
+    def test_smallest_positive_unrounded_benefit_and_largest_capex(self, owner_client):
+        response = owner_client.post(URL, {
+            "annual_production_kwh": "0.0001", "annual_consumption_kwh": "1",
+            "self_consumption_rate": "0.0001", "annual_opex_chf": "0", "capex_chf": "99999999.99",
+            "retail_price_chf_per_kwh": "0.00001", "feed_in_price_chf_per_kwh": "0",
+        }, format="json")
+
+        assert response.status_code == 200
+        assert response.data["annual_net_benefit_chf"] == "0.00"
+        assert response.data["payback_years"] == "999999999900000000000.0000"
+
+    @pytest.mark.parametrize(("retail", "feed_in"), [("999.99999", "0"), ("0", "999.99999")])
+    def test_large_signed_roi_and_fifty_year_totals(self, owner_client, retail, feed_in):
+        energy = "99999999.9999"
+        response = owner_client.post(URL, {
+            "annual_production_kwh": energy, "annual_consumption_kwh": energy,
+            "self_consumption_rate": "1", "annual_opex_chf": "0", "capex_chf": "0.01",
+            "retail_price_chf_per_kwh": retail, "feed_in_price_chf_per_kwh": feed_in,
+            "horizon_years": 50, "discount_rate": "0",
+            "participants": [{"name": "A", "annual_production_kwh": energy, "annual_consumption_kwh": energy}],
+        }, format="json")
+
+        assert response.status_code == 200
+        annual = Decimal(energy) * (Decimal(retail) - Decimal(feed_in))
+        body = response.json()
+        assert body["roi"] == f"{annual * 100:.4f}"
+        assert body["npv_chf"] == body["cashflow_by_year"][-1] == f"{annual * 50 - Decimal('0.01'):.2f}"
+        assert body["participants"][0]["net_benefit_chf"] == body["sensitivity"][-1]["annual_net_benefit_chf"] == f"{annual:.2f}"
+        assert body["price_sensitivity"][-1]["producer_gain_chf"] == f"{annual:.2f}"
+
+
 class TestFeasibilityBreakEven:
     def test_break_even_uses_operating_benefit_before_consumption_saturates(self, owner_client):
         payload = dict(

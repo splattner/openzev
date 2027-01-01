@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fetchAnnualReport } from '../../lib/api/invoices'
+import { readingErrorKey } from '../../lib/api/errors'
+import { useReadingData } from '../../lib/useReadingData'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useCommunityAccess } from '../../lib/communityAccess'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../../lib/chartTokens'
@@ -43,8 +45,11 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
         queryFn: () => fetchAnnualReport({ zev_id: zevId, year }),
     })
 
+    const report = useReadingData(reportQuery)
+    const readingError = readingErrorKey(reportQuery.error)
+    if (readingError) return <Notice tone="warning">{t(readingError)}</Notice>
     if (reportQuery.isPending) return <PageSkeleton variant="cardList" />
-    if (reportQuery.isError && !reportQuery.data) {
+    if (!report) {
         return (
             <Notice tone="error" onRetry={() => void reportQuery.refetch()} isRetrying={reportQuery.isFetching}>
                 {t('pages.reports.annualReport.error')}
@@ -52,7 +57,6 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
         )
     }
 
-    const report = reportQuery.data
     const cardProps = { report, canDownload: reportQuery.isSuccess && reportQuery.fetchStatus === 'idle' }
     return (
         <>

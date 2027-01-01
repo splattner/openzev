@@ -932,6 +932,30 @@ describe('dashboard behavior preservation', () => {
         if (relation === 'manager') expect(participantSelect(container).value).toBe('p1')
     })
 
+    it('uses a daily participant list in Analysis and remembers Hourly for Balance', async () => {
+        mockState.relation = 'manager'
+        mockState.hourlyProfile = null
+        mockState.summary = (args: Record<string, unknown>) => args.bucket === 'hour'
+            ? Promise.reject({ isAxiosError: true, response: { status: 422, data: { code: 'insufficient_resolution' } } })
+            : managerSummary()
+        const container = await renderDashboard(undefined, undefined, '/dashboard?period_start=2026-09-01&period_end=2026-09-28')
+        const tab = (i: number) => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i]
+        const resolution = () => container.querySelector<HTMLOptionElement>('option[value="hour"]')!.parentElement as HTMLSelectElement
+        act(() => {
+            resolution().value = 'hour'
+            resolution().dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await waitForCondition(() => !!container.textContent?.includes('apiErrors.insufficientResolution'), 'hourly rejection')
+        act(() => tab(1).click())
+        await waitForCondition(() => mockState.summaryCalls.at(-1)?.bucket === 'day', 'daily summary on Analysis')
+        await changeParticipant(container, 'p1')
+        await waitForCondition(() => mockState.summaryCalls.at(-1)?.participantId === 'p1', 'daily participant filter')
+        expect(mockState.summaryCalls.at(-1)?.bucket).toBe('day')
+        act(() => tab(0).click())
+        await waitForCondition(() => mockState.summaryCalls.at(-1)?.bucket === 'hour', 'hourly summary on Balance')
+        expect(resolution().value).toBe('hour')
+    })
+
     it('starts Analysis on the last 28 closed Swiss days when Balance has no explicit dates', async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
         vi.setSystemTime(new Date('2026-09-30T22:30:00Z'))
@@ -1607,6 +1631,41 @@ describe('dashboard behavior preservation', () => {
         expect(mockState.hourlyCalls.at(-1)?.participantId).toBe('p1')
         expect(mockState.summaryCalls).toHaveLength(summaryCallsBeforeRetry)
         expect(container.querySelector('[role="alert"]')?.textContent).toContain('pages.dashboard.failedAnalytics')
+    })
+
+    it.each(['participant', 'manager'] as const)('%s keeps a rejected profile hidden across a transient failure', async relation => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        const rows = [{ hour: 10, from_zev_kwh: 1.5, from_grid_kwh: 0.5 }]
+        mockState.hourlyProfile = rows
+        const container = await renderProfile(relation, client)
+        await waitForCondition(() => !!profileHeading(container), 'valid profile')
+        const summary = mockState.summary
+        const rejectSummary = () => Promise.reject({
+            isAxiosError: true, response: { status: 422, data: { code: 'inconsistent_readings', params: { reason: 'negative' } } },
+        })
+        mockState.summary = rejectSummary
+        mockState.hourlyProfile = () => Promise.reject(new Error('Profile unavailable'))
+        const refresh = () => act(async () => { await client.refetchQueries({ type: 'active' }) })
+        await refresh()
+        await waitForCondition(() => !!container.textContent?.includes('apiErrors.negativeReading'), 'rejected summary')
+        expect(profileHeading(container)).toBeUndefined()
+        mockState.summary = () => Promise.reject(new Error('Summary unavailable'))
+        await refresh()
+        await waitForCondition(() => !!profileNotice(container), 'profile retry')
+        expect(profileHeading(container)).toBeUndefined()
+        mockState.summary = summary
+        mockState.hourlyProfile = rows
+        await refresh()
+        await waitForCondition(() => !!profileHeading(container), 'replacement profile')
+
+        mockState.summary = rejectSummary
+        await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'dashboard-summary'], type: 'active' }) })
+        await waitForCondition(() => !profileHeading(container), 'summary rejects previous result')
+        await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'hourly-profile'], type: 'active' }) })
+        expect(profileHeading(container)).toBeUndefined()
+        mockState.summary = summary
+        await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'dashboard-summary'], type: 'active' }) })
+        await waitForCondition(() => !!profileHeading(container), 'profile recovered before the summary')
     })
 
     it.each(['participant', 'manager'] as const)('%s profile stays visible after a failed refresh', async (relation) => {

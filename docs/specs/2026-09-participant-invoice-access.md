@@ -365,8 +365,10 @@ consumption to profile, and the page should not have to filter holes.
 
 **Its own route, not part of the invoice payload.** Building these runs
 `build_invoice_pdf_period_context`, which reads every meter reading in the
-period via `community_totals_by_timestamp`. The invoice figures are a few
-indexed reads; the pictures are a full period of allocation work, and the
+period via `analysis_totals_by_timestamp`. The [same chart rules as the PDF](2026-03-invoice-lifecycle-and-communication.md#86-energy-flow-diagram)
+apply when the charts are next built.
+
+The invoice figures are a few indexed reads; the pictures are a full period of allocation work, and the
 former must not wait behind the latter.
 
 **Cached for an hour**, keyed on the payload version, invoice ID and `updated_at`. The
@@ -698,6 +700,7 @@ checks old and new QR credentials through reissue.
 | `PublicInvoicePayloadTests.test_carries_no_other_invoice` | Another invoice for the same participant cannot supply its number or PDF |
 | `PublicInvoicePayloadTests.test_omits_contact_detail` | The participant's email is absent |
 | `PublicInvoicePdfTests` (11 tests) | §5.2, including snapshot-only access, missing or unreadable files, safe warnings, no rendering and rejection of invalid secrets before file access |
+| `PublicInvoiceChartsTests.test_the_hourly_chart_reuses_the_totals_of_the_period` | Single pool query and omission of both live charts after an incompatible production import |
 | `PublicInvoiceChartsTests.test_a_bad_link_gets_nothing` | Wrong chart secret returns 404 |
 
 **`InvoiceAccessTokenTests`**

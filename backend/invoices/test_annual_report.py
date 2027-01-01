@@ -28,6 +28,7 @@ from zev.models import (
 from .annual_invoices import annual_invoices
 from .annual_report import build_annual_report, compute_producer_uplift
 from .annual_statement import compute_savings
+from .annual_statement_export import AnnualStatementRenderError, build_annual_statements_zip
 from .models import InvoiceItem, InvoiceStatus
 from .test_helpers import make_invoice, make_participant, make_zev
 
@@ -424,6 +425,37 @@ class AnnualReportContentTests(AnnualReportTestCase):
 
 
 class AnnualReportValidationTests(AnnualReportTestCase):
+    def test_interval_change_at_midnight_preserves_both_days(self):
+        MeterReading.objects.create(
+            metering_point=self.consumption_mp, timestamp=datetime(2026, 6, 16, tzinfo=ZURICH),
+            resolution=ReadingResolution.HOURLY, energy_kwh=2,
+        )
+        self.assertEqual(self._report()["totals"]["imported_kwh"], 8)
+
+    def test_daily_readings_must_use_the_same_midnight(self):
+        for meter, direction, hour in ((self.consumption_mp, "in", 0), (self.production_mp, "out", 2)):
+            MeterReading.objects.create(
+                metering_point=meter, timestamp=datetime(2026, 6, 16, hour, tzinfo=ZURICH),
+                resolution=ReadingResolution.DAILY, direction=direction, energy_kwh=10,
+            )
+        report = self._get(self.owner, year=2026, zev_id=self.zev.pk)
+        self.assertEqual(report.status_code, 422)
+        self.assertEqual(report.data["params"], {"reason": "interval"})
+
+    def test_mixed_intervals_block_current_and_comparison_years_and_statements(self):
+        self.production_mp.readings.update(resolution=ReadingResolution.HOURLY)
+        for year in (2026, 2027):
+            report = self._get(self.owner, year=year, zev_id=self.zev.pk)
+            self.assertEqual(report.status_code, 422)
+            self.assertEqual(report.data["params"], {"reason": "interval"})
+        statement = self.client.get("/api/v1/invoices/invoices/annual-statement/", {
+            "year": 2026, "zev_id": self.zev.pk, "participant_id": self.consumer.pk,
+        })
+        self.assertEqual(statement.status_code, 422)
+        self.assertEqual(statement.data["code"], "inconsistent_readings")
+        with self.assertRaises(AnnualStatementRenderError):
+            build_annual_statements_zip(self.zev, 2026)
+
     def test_negative_readings_are_rejected_even_when_timestamp_totals_are_positive(self):
         bad_mp = self._metering_point("CH-AR-BAD", MeteringPointType.CONSUMPTION, self.consumer)
         for year in (2025, 2026):

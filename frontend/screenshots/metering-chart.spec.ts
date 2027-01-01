@@ -21,7 +21,7 @@ test('unusual totals keep desktop row height and show their labels on phones', a
   const flagged = rows.first()
   const totals = raw.locator('.raw-metering-value')
   await expect(totals).toHaveCount(28)
-  const jump = raw.getByRole('button', { name: /Hoher Bezug · Tiefe Einspeisung/ })
+  const jump = raw.getByRole('button', { name: /Hoher Bezug · Tiefe Rücklieferung/ })
   await expect(jump).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
   await expect(flagged.getByRole('cell', { name: / Hoch$/ })).toBeVisible()
@@ -44,7 +44,7 @@ test('unusual totals keep desktop row height and show their labels on phones', a
   expect(errors).toEqual([])
 })
 
-test('daily consumption and feed-in stay legible as a quarterly chart narrows', async ({ page }) => {
+test('daily consumption and community production stay legible as a quarterly chart narrows', async ({ page }) => {
   const errors = await mockApi(page, { role: 'viewer', populated: true, interval: 'quarterly' })
   const days = Array.from({ length: 73 }, (_, i) => ({
     bucket: new Date(Date.UTC(2026, 9, i + 1)).toISOString(), in_kwh: 30 + i % 7, out_kwh: 50 + i % 5,
@@ -59,7 +59,8 @@ test('daily consumption and feed-in stay legible as a quarterly chart narrows', 
   await page.setViewportSize({ width: 400, height: 900 })
   await expect(page.locator('.recharts-line-curve')).toHaveCount(2)
   await expect(bars).toHaveCount(0)
-  await expect(page.locator('.recharts-legend-item-text')).toHaveText(['Consumption (IN)', 'Feed-in (OUT)'])
+  await expect(page.getByText('Total Production (OUT)', { exact: true })).toBeVisible()
+  await expect(page.locator('.recharts-legend-item-text')).toHaveText(['Consumption (IN)', 'Production (OUT)'])
   await expect(page.locator('select:has(option[value="day"])')).toHaveValue('day')
 
   await page.setViewportSize({ width: 320, height: 900 })

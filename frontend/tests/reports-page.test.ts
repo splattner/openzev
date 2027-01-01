@@ -399,6 +399,28 @@ describe('ReportsPage annual report', () => {
         unmount()
     })
 
+    it('withdraws a cached report when corrected readings no longer support a split', async () => {
+        vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValueOnce(makeReport()).mockRejectedValueOnce({
+            isAxiosError: true, response: { status: 422, data: { code: 'inconsistent_readings', params: { reason: 'interval' } } },
+        })
+        const { client, container, rerender, unmount } = renderReportsPage()
+        await waitForReport(container)
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.invoices.annualReportsForZev('zev-1') }) })
+        await vi.waitFor(() => expect(container.textContent).toContain('apiErrors.meterIntervals'))
+        expect(container.textContent).not.toContain('Pia Muster')
+        expect(csvButton(container, 'trend')).toBeFalsy()
+        vi.mocked(invoicesApi.fetchAnnualReport).mockRejectedValueOnce(new Error('offline'))
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.invoices.annualReportsForZev('zev-1') }) })
+        await vi.waitFor(() => expect(container.textContent).toContain('pages.reports.annualReport.error'))
+        expect(container.textContent).not.toContain('Pia Muster')
+        vi.mocked(invoicesApi.fetchAnnualReport).mockRejectedValueOnce(new Error('still offline'))
+        rerender(() => createElement('div'))
+        rerender()
+        await vi.waitFor(() => expect(container.textContent).toContain('pages.reports.annualReport.error'))
+        expect(container.textContent).not.toContain('Pia Muster')
+        unmount()
+    })
+
     it('keeps cached figures but hides downloads during refresh and after failure until retry succeeds', async () => {
         const refresh = Promise.withResolvers<ReturnType<typeof makeReport>>()
         vi.mocked(invoicesApi.fetchAnnualReport)

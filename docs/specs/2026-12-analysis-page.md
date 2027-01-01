@@ -36,8 +36,9 @@ the URL with `/dashboard?tab=analysis`, retaining dates, comparison and fragment
 
 Balance and Analysis share explicit dates and the manager’s participant filter. The header
 provides the scope note and community switch. Resolution applies only to Balance.
-For periods up to 100 days, reuse the dashboard summary’s period-specific
-participant list. This costs a summary request even on Analysis. Retain choices
+For periods up to 100 days, request a daily dashboard summary on Analysis
+for the period-specific participant list, even when Balance is set to Hourly.
+Returning to Balance restores its selected resolution. Retain choices
 during loading only within the same account and community. All plus one
 participant uses a visible radio group. Longer lists use a select. Reset the selection before querying
 a new community or after changing accounts. The personal view makes no balance requests on Analysis.
@@ -165,9 +166,8 @@ calendar length, offer management roles Data quality for the selected dates.
 
 - **Hourly load duration** uses only the selected, scoped consumption hours.
   Require `hourly_load_coverage=complete` on every visible share of an hour.
-  A `daily` share excludes that Swiss date across the selected IDs. If either
-  period includes daily totals, explain that energy views retain them in the
-  starting hour. Explain when no hours qualify. Sort by descending kWh
+  A `daily` share excludes that Swiss date across the selected IDs. This supports older responses. Current hourly requests
+  with daily readings return 422. Explain when no hours qualify. Sort by descending kWh
   divided by one hour, preserving chronological order for ties. Each rank
   counts one real hour. Retain measured zeros and both autumn occurrences,
   omit absent and production-only hours, and show ranked versus possible
@@ -211,7 +211,13 @@ and fetch sequentially, stopping at four splits per path or one day. Check
 scope on each response, honour cancellation and publish only the full result.
 If still capped, suggest shorter hourly dates or explain the fixed trend limit.
 Offer retry for other transient errors.
-A transient refresh failure may show cached results with a warning. A 401, 403, 404,
+A 422 `inconsistent_readings` or `insufficient_resolution` hides the affected
+cached series and its derived peak advice. Display the translated reason and
+keep the independently queried monthly trend accessible, including when
+the next hourly request fails with a server error. For daily totals,
+point to the monthly trend or a period with hourly or more frequent readings, since this tab has no
+resolution selector.
+Withhold peak advice until a failed refresh succeeds. A 401, 403, 404,
 wrong community or grouping, or reduced community grant on any active hourly query hides both views.
 
 ## 7. Verification
@@ -224,7 +230,7 @@ wrong community or grouping, or reduced community grant on any active hourly que
 - `frontend/tests/analysis-periods.test.ts` has 14 cases covering completed and coincident
   rolling periods, leap and year boundaries, independent totals, daily
   denominators, DST, missing rows and load ranks.
-- `frontend/tests/analysis-page.test.ts` has 21 cases covering sparse comparisons, capped ranges, mixed accounts,
+- `frontend/tests/analysis-page.test.ts` has 22 cases covering stale hourly results after a 422, sparse comparisons, capped ranges, mixed accounts,
   scope changes, disabled access, hourly limits, keyboard access across transposition, tables,
   drill-down, independent totals, the ranked table, errors, retries, expired grants and personal data isolation.
 - `frontend/tests/dashboard-behavior.test.ts` covers March 1 community resets

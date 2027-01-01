@@ -1,10 +1,6 @@
 """Invoice PDF SVG chart builders — energy flow, comparison, and hourly profile."""
 
-from allocation.read_model import ParticipantSharesByDate
-from allocation.validity import civil_date, wall_clock
-from allocation.windows import AssignmentWindows
-
-from .pdf_stats import _compute_period_participant_stats
+from .pdf_stats import PeriodStats, live_chart_stats
 
 # Shared palette — generated from design/tokens.json (single source of truth).
 # Do not edit hex literals here; edit design/tokens.json and run scripts/generate-tokens.mjs.
@@ -48,7 +44,7 @@ def _build_energy_flow_svg(
     invoice,
     tr: dict,
     *,
-    period_stats: tuple[dict, list[dict]] | None = None,
+    period_stats: PeriodStats | None = None,
 ) -> str | None:
     """Generate an SVG Sankey-style energy flow diagram for the invoice period.
 
@@ -56,7 +52,9 @@ def _build_energy_flow_svg(
     with the invoice participant highlighted and all other consumers aggregated as 'Others'.
     """
     if period_stats is None:
-        period_stats = _compute_period_participant_stats(invoice)
+        period_stats = live_chart_stats(invoice)
+    if period_stats is None:
+        return None
     totals, all_stats = period_stats
     total_produced = totals["produced_kwh"]
 
@@ -505,125 +503,22 @@ def _build_hourly_profile_chart_svg(
     invoice,
     tr: dict,
     *,
-    shares_by_date: ParticipantSharesByDate | None = None,
-    zev_totals_by_ts: tuple[dict, dict] | None = None,
-    assignment_windows: AssignmentWindows | None = None,
+    period_stats: PeriodStats | None = None,
 ) -> str | None:
-    """Generate an SVG stacked bar chart showing the average hourly energy profile
-    (local ZEV vs grid) over the invoice period.
-
-    Batch callers may pass ZEV-wide totals and assignment windows from their
-    period context; single-invoice callers derive them here.
-
-    Returns None when sub-daily metering data is not available or all values are zero.
-    """
-
-    from decimal import Decimal as _Dec
-    from allocation.read_model import (
-        CONSUMPTION_METER_TYPES as _CONS_METER_TYPES,
-        community_totals_by_timestamp,
-        eligible_participant_shares,
-    )
-    from allocation.validity import active_during, period_window
-    from allocation.split import split_consumption
-    from metering.models import MeterReading, ReadingDirection, ReadingResolution
-    from zev.models import AllocationMode, MeteringPoint as _MP, MeteringPointAssignment as _MPA
-
-    ps = invoice.period_start
-    pe = invoice.period_end
-    participant = invoice.participant
-    zev = invoice.zev
-
-    start_dt, end_dt = period_window(ps, pe)
-
-    # ── Participant consumption readings ────────────────────────────────────
-    # A meter matters here if this participant personally holds it, OR it is
-    # community-allocated (they may be weight-eligible regardless of who the
-    # literal holder is) — otherwise a community-only stake never reaches the
-    # chart. Two flat queries unioned in Python, matching the same fix in
-    # metering.analytics.compute_hourly_profile (shared metering points, issue 387).
-    personal_mp_ids = active_during(
-        _MPA.objects.filter(
-            metering_point__zev=zev,
-            metering_point__meter_type__in=_CONS_METER_TYPES,
-            participant=participant,
-        ),
-        ps,
-        pe,
-    ).values_list("metering_point_id", flat=True)
-    community_mp_ids = active_during(
-        _MPA.objects.filter(
-            metering_point__zev=zev,
-            metering_point__meter_type__in=_CONS_METER_TYPES,
-            allocation_mode=AllocationMode.COMMUNITY,
-        ),
-        ps,
-        pe,
-    ).values_list("metering_point_id", flat=True)
-    consumption_mps = _MP.objects.filter(id__in=set(personal_mp_ids) | set(community_mp_ids))
-    participant_readings = list(
-        MeterReading.objects.filter(
-            metering_point__in=consumption_mps,
-            timestamp__gte=start_dt,
-            timestamp__lt=end_dt,
-            direction=ReadingDirection.IN,
-        ).order_by("timestamp")
-    )
-    if not participant_readings:
+    """Average the participant's Swiss hourly sums over the whole billing period."""
+    if period_stats is None:
+        period_stats = live_chart_stats(invoice)
+    if period_stats is None:
+        return None
+    _, participants = period_stats
+    pid = str(invoice.participant_id)
+    hourly = next((row["hourly"] for row in participants if row["participant_id"] == pid), None)
+    if hourly is None:
         return None
 
-    windows = assignment_windows
-    if windows is None:
-        windows = AssignmentWindows.for_zev(zev, ps, pe)
-    if shares_by_date is None:
-        shares_by_date = eligible_participant_shares(zev, ps, pe)
-
-    # Only show chart when sub-daily data is present
-    resolutions = {r.resolution for r in participant_readings}
-    if resolutions == {ReadingResolution.DAILY}:
-        return None
-
-    # ── ZEV-level production and consumption by timestamp ───────────────────
-    # The pool covers every metering point of the ZEV regardless of assignment
-    # (ADR 0013), matching the engine and the dashboards.
-    if zev_totals_by_ts is None:
-        zev_totals_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
-    zev_cons_by_ts, zev_prod_by_ts = zev_totals_by_ts
-
-    # ── Accumulate local/grid per local-hour-of-day ─────────────────────────
-    # Decimal arithmetic end to end (the billing contract); floats only enter
-    # at SVG serialization.
-    hourly_local = [_Dec("0")] * 24
-    hourly_grid = [_Dec("0")] * 24
-
-    for reading in participant_readings:
-        ts = reading.timestamp
-        # This participant's share: 1 for a personal assignment they hold,
-        # their normalized weight share for a community assignment (0 if not
-        # eligible that date), 0 for a gap or somebody else's personal
-        # meter — it must not shape their profile.
-        resolution = windows.assignment_at(reading.metering_point_id, ts)
-        if resolution is None:
-            continue
-        if resolution.allocation_mode == AllocationMode.COMMUNITY:
-            day = civil_date(ts)
-            share = shares_by_date.get(day, {}).get(participant.id, _Dec("0"))
-        else:
-            share = _Dec("1") if resolution.holder_id == participant.id else _Dec("0")
-        if share == 0:
-            continue
-        hour = wall_clock(ts).hour
-        p_kwh = reading.energy_kwh * share
-        zev_cons = zev_cons_by_ts.get(ts, _Dec("0"))
-        zev_prod = zev_prod_by_ts.get(ts, _Dec("0"))
-        r_local, r_grid = split_consumption(p_kwh, zev_cons, zev_prod)
-
-        hourly_local[hour] += r_local
-        hourly_grid[hour] += r_grid
-
-    total_days = (pe - ps).days + 1
-    hourly_local = [v / total_days for v in hourly_local]
-    hourly_grid = [v / total_days for v in hourly_grid]
+    total_days = (invoice.period_end - invoice.period_start).days + 1
+    hourly_local = [value / total_days for value in hourly[0]]
+    hourly_grid = [value / total_days for value in hourly[1]]
 
     max_val = max((loc + grd) for loc, grd in zip(hourly_local, hourly_grid))
     if max_val == 0:

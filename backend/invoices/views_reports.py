@@ -9,14 +9,19 @@ from datetime import MAXYEAR, MINYEAR, date
 
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
+from config.api_errors import ApiErrorSerializer
 from config.http import content_disposition
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import HasZevAccess
+from allocation.errors import AllocationError
+from metering.analysis_inputs import analysis_error
 from zev import access
 from zev.models import Participant, Zev
 from zev.parties import issuer_on
@@ -136,6 +141,7 @@ class AnnualStatementView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses={200: OpenApiTypes.BINARY, 422: ApiErrorSerializer})
     def get(self, request, *args, **kwargs):
         year, error = _parse_year(request.query_params.get("year"))
         if error:
@@ -157,8 +163,12 @@ class AnnualStatementView(APIView):
         if error:
             return error
 
+        try:
+            statement = generate_annual_statement_pdf(participant, zev, year)
+        except AllocationError as exc:
+            return Response(analysis_error(exc), status=422)
         return _pdf_response(
-            generate_annual_statement_pdf(participant, zev, year),
+            statement,
             f"annual-statement-{year}-{participant.party.sort_name}.pdf",
             disposition="inline",
         )
@@ -223,6 +233,7 @@ class AnnualReportView(APIView):
 
     permission_classes = [IsAuthenticated, HasZevAccess]
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 422: ApiErrorSerializer})
     def get(self, request, *args, **kwargs):
         year, error = _parse_year(request.query_params.get("year"))
         if error:
@@ -242,7 +253,10 @@ class AnnualReportView(APIView):
         if error:
             return error
 
-        return Response(build_annual_report(zev, year))
+        try:
+            return Response(build_annual_report(zev, year))
+        except AllocationError as exc:
+            return Response(analysis_error(exc), status=422)
 
 
 class AncillaryCostsView(APIView):

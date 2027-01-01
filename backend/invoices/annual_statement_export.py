@@ -13,11 +13,9 @@ from collections import Counter
 from datetime import date
 
 from billiard.exceptions import SoftTimeLimitExceeded
-from allocation.read_model import (
-    community_totals_by_timestamp,
-    eligible_participant_shares,
-)
+from allocation.read_model import eligible_participant_shares
 from allocation.validity import active_during, period_window
+from metering.analysis_inputs import analysis_totals_by_timestamp
 from zev.parties import participant_sort_name
 
 logger = logging.getLogger(__name__)
@@ -142,7 +140,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             zev, date(year, 1, 1), date(year, 12, 31), windows=share_windows,
         )
         year_start_dt, year_end_dt = period_window(date(year, 1, 1), date(year, 12, 31))
-        zev_totals_by_ts = community_totals_by_timestamp(zev, year_start_dt, year_end_dt)
+        zev_totals_by_ts = analysis_totals_by_timestamp(zev, year_start_dt, year_end_dt, "day")
     except SoftTimeLimitExceeded:
         # Abort on the soft limit too: repackaging it as an export failure
         # would hide the interruption from the worker's handler.

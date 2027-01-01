@@ -12,7 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from itertools import groupby
 from operator import itemgetter
 
-from django.db.models import CharField, Max, Min, Q, Sum
+from django.db.models import CharField, Max, Min
 from django.db.models.functions import Cast, TruncDay, TruncHour, TruncMonth
 from django.utils.timezone import get_current_timezone
 
@@ -20,7 +20,6 @@ from allocation.errors import OverlappingAssignmentWindowsError
 from allocation.read_model import (
     CONSUMPTION_METER_TYPES,
     METER_DIRECTION_Q,
-    community_totals_by_timestamp,
     eligible_participant_shares,
 )
 from allocation.validity import (
@@ -39,6 +38,13 @@ from zev.models import (
     MeteringPointAssignment,
 )
 from zev.parties import participant_name, participant_names
+from .analysis_inputs import (
+    DailyIntervals,
+    InsufficientResolution,
+    analysis_totals,
+    analysis_totals_by_timestamp,
+    reading_snapshot,
+)
 from .coverage import ReadingDays, reading_days
 from .models import MeterReading
 from .participant_sites import add_personal_meters
@@ -176,8 +182,12 @@ def _bucket_bounds(ts, trunc_fn) -> tuple[str, datetime]:
     return bucket.isoformat(), next_bucket.astimezone(dt_timezone.utc)
 
 
+def _dashboard_granularity(trunc_fn):
+    return "hour" if getattr(trunc_fn, "func", trunc_fn) is TruncHour else "day"
+
+
 def _dashboard_readings(qs, *order_by):
-    """The readings of ``qs`` as ``(meter_key, timestamp, direction, energy_kwh)``
+    """The readings of ``qs`` as ``(meter_key, timestamp, direction, energy_kwh, resolution)``
     rows (a queryset, so the owner dashboard can stream them), the civil dates of
     the first and last (today when there are none) and a
     ``{meter_key: metering point id}`` map.
@@ -193,53 +203,13 @@ def _dashboard_readings(qs, *order_by):
         bounds = (civil_date(min(map(itemgetter(1), spans))), civil_date(max(map(itemgetter(2), spans))))
     else:
         bounds = (date_type.today(), date_type.today())
-    rows = qs.values_list("meter_key", "timestamp", "direction", "energy_kwh").order_by(*order_by, "direction")
+    rows = qs.values_list("meter_key", "timestamp", "direction", "energy_kwh", "resolution").order_by(*order_by, "direction")
     return rows, bounds, meter_ids
 
 
 # ---------------------------------------------------------------------------
 # Owner / admin dashboard
 # ---------------------------------------------------------------------------
-
-def _zev_balance(qs, trunc_fn):
-    """ZEV-wide energy balance of a readings queryset.
-
-    Import and export are netted per timestamp — what the ZEV could not cover
-    locally in that quarter hour — before being summed into buckets, so a
-    sunny noon cannot offset a dark evening.
-
-    Returns ``(ts_pivot, timeline, totals)``: the per-timestamp
-    consumed/produced pivot (the per-participant split needs it), the bucket
-    timeline as floats, and the period totals as Decimals.
-    """
-    # One row per timestamp with both directions, instead of one row per
-    # timestamp and direction. The bucket is derived in Python (see
-    # ``_bucket_bounds``) rather than truncated for every row in SQL.
-    zev_ts_rows = (
-        qs.filter(METER_DIRECTION_Q).values("timestamp")
-        .annotate(
-            consumed_kwh=Sum("energy_kwh", filter=Q(direction="in")),
-            produced_kwh=Sum("energy_kwh", filter=Q(direction="out")),
-        )
-        .order_by("timestamp")
-    )
-    ts_pivot = {}
-    bucket_key = None
-    bucket_end = None
-    for row in zev_ts_rows:
-        ts = row["timestamp"]
-        if bucket_key is None or ts >= bucket_end:
-            bucket_key, bucket_end = _bucket_bounds(ts, trunc_fn)
-        ts_pivot[ts] = {
-            "bucket": bucket_key,
-            "consumed_kwh": row["consumed_kwh"] or Decimal("0"),
-            "produced_kwh": row["produced_kwh"] or Decimal("0"),
-        }
-
-    # --- Bucket-level aggregation and totals ---
-    timeline, totals = _timeline_and_totals(ts_pivot)
-    return ts_pivot, timeline, totals
-
 
 def _timeline_and_totals(ts_pivot):
     """Aggregate a ``{timestamp: {bucket, consumed_kwh, produced_kwh}}`` pivot."""
@@ -295,7 +265,15 @@ def zev_balance_timeline(qs, trunc_fn):
     need the community's figures.
     Totals are floats, like the timeline.
     """
-    _, timeline, totals = _zev_balance(qs, trunc_fn)
+    pool = analysis_totals(qs.filter(METER_DIRECTION_Q), _dashboard_granularity(trunc_fn))
+    timeline, totals = _timeline_and_totals({
+        ts: {
+            "bucket": _bucket_bounds(ts, trunc_fn)[0],
+            "consumed_kwh": pool.consumption.get(ts, Decimal("0")),
+            "produced_kwh": pool.production.get(ts, Decimal("0")),
+        }
+        for ts in pool.consumption.keys() | pool.production.keys()
+    })
     return timeline, {k: float(v) for k, v in totals.items()}
 
 
@@ -335,10 +313,23 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     targets_by_mp = {}
     bucket_key = None
     bucket_end = None
+    intervals = DailyIntervals()
     for ts, rows in groupby(readings.iterator(chunk_size=2000), key=itemgetter(1)):
         rows = list(rows)
-        total_consumed = sum((row[3] for row in rows if row[2] == "in"), Decimal("0"))
-        total_produced = sum((row[3] for row in rows if row[2] == "out"), Decimal("0"))
+        if day_end is None or ts >= day_end:
+            day = civil_date(ts)
+            day_end = period_end_exclusive_dt(day)
+            targets_by_mp = {}
+
+        # Check every contributor before splitting the first meter against
+        # the totals, regardless of where a correction sorts in this group.
+        total_consumed = total_produced = Decimal("0")
+        for _, _, direction, energy_kwh, resolution in rows:
+            intervals.add(day, resolution, energy_kwh, timestamp=ts)
+            if direction == "in":
+                total_consumed += energy_kwh
+            else:
+                total_produced += energy_kwh
         if bucket_key is None or ts >= bucket_end:
             bucket_key, bucket_end = _bucket_bounds(ts, trunc_fn)
         ts_pivot[ts] = {
@@ -346,11 +337,8 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
             "consumed_kwh": total_consumed,
             "produced_kwh": total_produced,
         }
-        if day_end is None or ts >= day_end:
-            day_end = period_end_exclusive_dt(civil_date(ts))
-            targets_by_mp = {}
 
-        for meter_key, _, direction, energy_kwh in rows:
+        for meter_key, _, direction, energy_kwh, _resolution in rows:
             targets = targets_by_mp.get(meter_key)
             if targets is None:
                 # Resolved once per meter and day: (accumulator, share, is selected).
@@ -412,6 +400,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
                         bucket["produced_kwh"] += produced * share
                         bucket["exported_kwh"] += exported * share
 
+    intervals.check(_dashboard_granularity(trunc_fn))
     timeline, totals = _timeline_and_totals(ts_pivot)
 
     participants = {str(p.pk): p for p in Participant.objects.filter(pk__in=participant_map)}
@@ -519,11 +508,19 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     # loop consumes, instead of scanning the readings a second time.
     # ``{zev_id: {timestamp: [consumed, produced]}}``
     pools = {}
+    intervals_by_zev = {}
     current_meter_key = None
-    for meter_key, ts, direction, energy_kwh in reading_rows:
+    for meter_key, ts, direction, energy_kwh, resolution in reading_rows:
         if meter_key != current_meter_key:
             current_meter_key = meter_key
-            pool = pools.setdefault(mp_to_zev[meter_ids[meter_key]], {})
+            zev_id = mp_to_zev[meter_ids[meter_key]]
+            pool = pools.setdefault(zev_id, {})
+            intervals = intervals_by_zev.setdefault(zev_id, DailyIntervals())
+            day_end = None
+        if day_end is None or ts >= day_end:
+            day = civil_date(ts)
+            day_end = period_end_exclusive_dt(day)
+        intervals.add(day, resolution, energy_kwh, timestamp=ts)
         data = pool.get(ts)
         if data is None:
             data = pool[ts] = [Decimal("0"), Decimal("0")]
@@ -531,6 +528,9 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
             data[0] += energy_kwh
         elif direction == "out":
             data[1] += energy_kwh
+
+    for intervals in intervals_by_zev.values():
+        intervals.check(_dashboard_granularity(trunc_fn))
 
     timeline_map = {}
     totals = {
@@ -567,7 +567,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     targets = ()
     bucket_key = None
     bucket_end = None
-    for meter_key, ts, direction, energy_kwh in reading_rows:
+    for meter_key, ts, direction, energy_kwh, _resolution in reading_rows:
         if meter_key != current_meter_key:
             current_meter_key = meter_key
             metering_point_id = meter_ids[meter_key]
@@ -672,6 +672,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
 # Hourly profile
 # ---------------------------------------------------------------------------
 
+@reading_snapshot()
 def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, ps, pe):
     """
     Compute 24-hour average daily consumption profile for the given participants.
@@ -717,15 +718,18 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
     # Plain tuples: building a model instance per reading dominated the request.
     participant_readings = list(
         participant_readings_qs.order_by("timestamp").values_list(
-            "metering_point_id", "timestamp", "energy_kwh", "resolution",
+            "metering_point_id", "timestamp", "energy_kwh",
         )
     )
 
     if not participant_readings:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
-    resolutions = {row[3] for row in participant_readings}
-    if resolutions == {"daily"}:
+    # Production, shared and unassigned meters affect the split too. A daily
+    # total carries no information about the hour at which it was used.
+    try:
+        pool = analysis_totals_by_timestamp(selected_zev_id, start_dt, end_dt, "hour")
+    except InsufficientResolution:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
     # Per-timestamp attribution: a reading only counts while one of the
@@ -738,13 +742,6 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
     net_metered_ids = net_metered_participant_ids(windows, participant_readings_qs, _flagged_metering_point_ids(mp_ids))
     has_behind_meter_generation = bool(participant_ids_set & net_metered_ids)
 
-    # The pool covers every metering point of the ZEV regardless of assignment
-    # (ADR 0013), matching the engine and the PDFs. Shared read-model helper:
-    # one definition of the physical per-timestamp pool across all consumers.
-    zev_cons_by_ts, zev_prod_by_ts = community_totals_by_timestamp(
-        selected_zev_id, start_dt, end_dt
-    )
-
     # Decimal arithmetic end to end (the billing contract); floats only at
     # serialization.
     hourly_local = [Decimal("0")] * 24
@@ -752,7 +749,7 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
 
     # Shares are constant within a civil day (see _distribute_reading): resolve once per meter and day.
     share_by_mp_day = {}
-    for mp_id, ts, energy_kwh, _resolution in participant_readings:
+    for mp_id, ts, energy_kwh in participant_readings:
         local_ts = wall_clock(ts)
         mp_day = (mp_id, local_ts.date())
         my_share = share_by_mp_day.get(mp_day)
@@ -771,8 +768,8 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
             continue
         hour = local_ts.hour
         p_kwh = energy_kwh * my_share
-        zev_cons = zev_cons_by_ts.get(ts, Decimal("0"))
-        zev_prod = zev_prod_by_ts.get(ts, Decimal("0"))
+        zev_cons = pool.consumption.get(ts, Decimal("0"))
+        zev_prod = pool.production.get(ts, Decimal("0"))
         r_local, r_grid = split_consumption(p_kwh, zev_cons, zev_prod)
         hourly_local[hour] += r_local
         hourly_grid[hour] += r_grid

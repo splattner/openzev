@@ -67,7 +67,7 @@ once by meter, meter type and direction, with sum and first/last timestamps.
 Combine eligible summaries before extrapolating:
 `annual_kwh = total * 365 / max((last - first).days, 1)`. Consumption uses `in` on
 consumption/bidirectional meters; production uses `out` on production/bidirectional
-meters. Zero/absent totals have no data. If neither direction has data, use
+meters. Non-positive or absent totals have no data. If neither direction has data, use
 `DEFAULT_PARTICIPANT_CONSUMPTION_KWH` for consumption.
 
 All history of each assigned meter is included once per participant, including
@@ -80,9 +80,14 @@ weights do not apply.
 Use every ZEV meter, including unassigned meters. Apply the same meter type
 and direction pairs as participant history before grouping by timestamp.
 Treat absent directions as zero. Compute `Σ min(produced_ts, consumed_ts) / Σ produced_ts`, preserving
-timestamp-level netting. Reject negative timestamp totals through `local_pool_kwh`,
-even when period totals are positive. Empty data, zero production or zero
-consumption return null; otherwise quantize to `0.0001` in Python using Decimal.
+timestamp-level netting. If the [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary)
+fail or any contributing reading is daily, the rate is null. Even aligned
+daily totals cannot establish simultaneous production and consumption.
+This preserves participants, tariffs and any usable annual estimates.
+The form keeps the current rate. An inline warning appears beside it while
+the value matches the retained setting. A measured prefill clears the warning.
+Zero production or consumption also gives null. Otherwise quantize
+to `0.0001` in Python using Decimal.
 
 ## Verification
 
@@ -95,9 +100,12 @@ Run the feasibility suite on SQLite and PostgreSQL. Correctness coverage in
 - `test_sql_rate_matches_decimal_interval_reference`
 - `test_mismatched_readings_leave_the_measured_rate_unchanged` (both directions)
 - `test_disjoint_production_and_consumption_have_no_local_pool`
-- `test_rejects_negative_timestamp_totals_even_when_period_total_is_positive` (both directions)
+- `test_omits_rate_for_negative_readings_even_when_period_total_is_positive` (both directions)
 - `test_preserves_decimal_half_even_rounding` (fractional readings, multiple meters/timestamps)
 - `test_ignores_other_zevs_and_includes_unassigned_pool_readings`
+
+`test_prefill_view.py::TestFeasibilityPrefillHappyPath::test_keep_estimates_without_claiming_a_measured_rate`
+covers mixed intervals and uniform daily readings.
 
 Verify mixed tariffs, per-tariff VAT, partial and missing prices, feed-in
 floors and add-ons, zero rates and complete-day fixed shares. Check price

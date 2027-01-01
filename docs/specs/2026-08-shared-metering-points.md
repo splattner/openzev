@@ -125,7 +125,7 @@ Invariants:
 | `allocation/windows.py` | Window tuples carry the allocation mode; new `assignment_at()` resolution object; `participant_at` / `participant_on` / `is_held_by` unchanged |
 | `allocation/read_model.py` | `AllocatedReading` carries holder + allocation mode so consumers can distribute community readings instead of attributing them |
 | `invoices/engine.py`, `invoices/pricing.py` | Resolve assignments per reading, price each participant's weighted share, and allocate meter fees by month (§7) |
-| ADR 0013 consumers | `invoices/pdf_stats.py`, `invoices/pdf_charts.py`, `invoices/annual_statement.py`, `metering/analytics.py` distribute shares instead of attributing to the holder |
+| ADR 0013 consumers | `invoices/pdf_stats.py`, `invoices/annual_statement.py`, `metering/analytics.py` distribute shares instead of attributing to the holder |
 | `zev/transfer` | Export/import field whitelists (`schema.py`) carry `allocation_mode`, `allocation_weight` and `split_key` so sharing round-trips whole-ZEV export/import (#410) — §6 |
 | Frontend | Mode selector + badge (metering points), weight field + computed-share indicator (participants), split-key selector + hint rewording (tariffs), 4 locales |
 | Docs | Baseline spec updates: `2026-03-community-and-access.md`, `2026-03-metering-point-management.md`, `2026-03-tariffs-and-billing-engine.md` |
@@ -470,7 +470,7 @@ instead of attributing them to the holder.
 | `invoices/pdf_stats.py` | Both `iter_allocated_readings` loops currently skip `holder_id is None`; community-marked readings get distributed into each participant's totals by weight |
 | `metering/analytics.py` | Attribute readings by assignment window and date-granular community weight share; dashboard contract: [metering §5.4](2026-03-metering-import-and-quality.md#54-dashboard-summary). Data quality keeps literal-holder semantics — a community meter is not unassigned (§5.4) |
 | `invoices/annual_statement.py` | Monthly tables include the participant's share (two `is_held_by` sites + a community loop) |
-| `invoices/pdf_charts.py` | Hourly profile includes weighted community energy (one `is_held_by` site) |
+| `invoices/pdf_charts.py` | Hourly profile uses each participant’s weighted community energy from `pdf_stats.py` |
 
 Enforcement: `invoices/test_allocation_reconciliation.py` is extended with a
 community meter in the fixture — every consumer-vs-engine comparison diverges
@@ -480,9 +480,9 @@ per-consumer query counts — a new shared fetch that breaks the single-fetch
 invariant goes red there.
 
 `eligible_participant_shares` also accepts preloaded participant windows.
-Invoice PDF batches build one `InvoicePdfPeriodContext` per ZEV and period;
-it holds the daily share map and ZEV-wide participant statistics reused by
-every invoice's hourly-profile and energy-flow charts, respectively.
+Invoice PDF batches build one `InvoicePdfPeriodContext` per ZEV and period.
+They apply the daily shares once and reuse each participant’s totals and
+hourly sums in both [live diagrams](2026-03-invoice-lifecycle-and-communication.md#86-energy-flow-diagram).
 Annual-statement ZIPs derive the same share map once from their already-loaded
 participant list and pass it to every statement. Single-document paths compute
 a fresh context on demand. These caches live only for one batch call—there is

@@ -16,7 +16,6 @@ from allocation.read_model import (
     METER_DIRECTION_Q,
     PRODUCTION_METER_TYPES,
     ParticipantSharesByDate,
-    community_totals_by_timestamp,
     eligible_participant_shares,
 )
 from allocation.validity import active_during, civil_date, period_window
@@ -25,6 +24,7 @@ from allocation.windows import AssignmentWindows
 from .pdf_render import render_pdf
 
 from metering.analytics import net_metered_participant_ids
+from metering.analysis_inputs import AnalysisTotals, analysis_totals_by_timestamp
 from metering.models import MeterReading, ReadingDirection
 from metering.supplementary.surfaces import statement_gross
 from zev.models import AllocationMode, MeteringPointAssignment
@@ -217,12 +217,12 @@ def _compute_monthly_data(
     tr: dict,
     *,
     shares_by_date: ParticipantSharesByDate | None = None,
-    zev_totals_by_ts: tuple[dict, dict] | None = None,
+    zev_totals_by_ts: AnalysisTotals | None = None,
 ) -> tuple[list[dict], dict]:
     """Compute monthly consumption/production with per-timestamp local-pool allocation.
 
     Mirrors the billing engine and dashboard: the local-pool split is computed at
-    each 15-min timestamp, then aggregated into monthly buckets for display.
+    each measured interval, then aggregated into monthly buckets for display.
     Batch callers may provide the ZEV-wide timestamp totals to avoid rebuilding
     the same maps for every participant.
 
@@ -265,10 +265,9 @@ def _compute_monthly_data(
     # or is_active, matching the engine, PDF stats, and the dashboards. Shared
     # read-model helper: one definition of the pool across all consumers.
     if zev_totals_by_ts is None:
-        zev_totals_by_ts = community_totals_by_timestamp(
-            zev, year_start_dt, year_end_dt,
-        )
-    zev_consumption_by_ts, zev_production_by_ts = zev_totals_by_ts
+        zev_totals_by_ts = analysis_totals_by_timestamp(zev, year_start_dt, year_end_dt, "day")
+    zev_consumption_by_ts = zev_totals_by_ts.consumption
+    zev_production_by_ts = zev_totals_by_ts.production
 
     # ── Participant consumption per timestamp ───────────────────────────────
     participant_consumption_rows = (
@@ -546,7 +545,7 @@ def generate_annual_statement_pdf(
     year: int,
     *,
     shares_by_date: ParticipantSharesByDate | None = None,
-    zev_totals_by_ts: tuple[dict, dict] | None = None,
+    zev_totals_by_ts: AnalysisTotals | None = None,
     sent_only: bool = False,
 ) -> bytes:
     """Generate an annual statement, reusing optional ZEV-wide batch data.

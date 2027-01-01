@@ -2,16 +2,16 @@
 
 from decimal import Decimal
 
+from allocation.errors import AllocationError
 from allocation.read_model import (
     CONSUMPTION,
     PRODUCTION,
-    ParticipantSharesByDate,
-    community_totals_by_timestamp,
     eligible_participant_shares,
     iter_allocated_readings,
 )
-from allocation.validity import civil_date, period_window
+from allocation.validity import civil_date, period_window, wall_clock
 from allocation.windows import AssignmentWindows
+from metering.analysis_inputs import analysis_totals_by_timestamp, reading_snapshot
 from zev.parties import participant_names
 
 
@@ -70,23 +70,23 @@ def _build_savings_data(invoice, tr: dict) -> dict | None:
     }
 
 
-def _compute_period_participant_stats(
-    invoice,
-    *,
-    shares_by_date: ParticipantSharesByDate | None = None,
-    zev_totals_by_ts: tuple[dict, dict] | None = None,
-    assignment_windows: AssignmentWindows | None = None,
-) -> tuple[dict, list[dict]]:
-    """Compute ZEV-level totals and per-participant energy stats for the invoice
-    period, using the same local-pool allocation logic as the dashboard.
+PeriodStats = tuple[dict, list[dict]]
 
-    Returns (totals, participant_stats) where:
-      totals = {produced_kwh, consumed_kwh, imported_kwh, exported_kwh}
-      participant_stats = [{participant_id, participant_name, total_consumed_kwh,
-                            total_produced_kwh, from_zev_kwh, from_grid_kwh}, ...]
 
-    Batch callers may provide the ZEV totals and assignment windows already
-    held by their period context.
+def live_chart_stats(invoice) -> PeriodStats | None:
+    """A later import or assignment edit can invalidate a live chart on a saved invoice."""
+    try:
+        return _compute_period_participant_stats(invoice)
+    except AllocationError:
+        return None
+
+
+@reading_snapshot()
+def _compute_period_participant_stats(invoice) -> PeriodStats:
+    """Read the pool once and accumulate both live diagrams from the same splits.
+
+    Per-participant rows carry period totals and, for sub-daily data only,
+    24 local and grid sums in Swiss time. Keep the hourly sums as Decimals.
     """
     zev = invoice.zev
     ps = invoice.period_start
@@ -97,9 +97,8 @@ def _compute_period_participant_stats(
     # regardless of assignment (ADR 0013): unassigned meters still feed the
     # community pool, even though their readings are billed to nobody.
     # Attribution to participants happens per timestamp below.
-    if zev_totals_by_ts is None:
-        zev_totals_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
-    cons_by_ts, prod_by_ts = zev_totals_by_ts
+    pool = analysis_totals_by_timestamp(zev, start_dt, end_dt, "day")
+    cons_by_ts, prod_by_ts = pool.consumption, pool.production
 
     totals = {"produced_kwh": Decimal("0"), "consumed_kwh": Decimal("0"),
               "imported_kwh": Decimal("0"), "exported_kwh": Decimal("0")}
@@ -117,15 +116,8 @@ def _compute_period_participant_stats(
     # period-level join would fan out every reading across every assignment
     # overlapping the period and double-count transfers. Readings in an
     # assignment gap (holder None) belong to no participant.
-    windows = assignment_windows
-    if windows is None:
-        windows = AssignmentWindows.for_zev(zev, ps, pe)
-
-    # Weight shares for community-allocated readings, keyed by UTC civil date
-    # — matches participant_on/assignment_at's date granularity. Fetched once
-    # regardless of whether this period has any community meter.
-    if shares_by_date is None:
-        shares_by_date = eligible_participant_shares(zev, ps, pe)
+    windows = AssignmentWindows.for_zev(zev, ps, pe)
+    shares_by_date = eligible_participant_shares(zev, ps, pe)
 
     # Names are keyed off the assignment windows *and* every participant who
     # ever receives a community share — not just literal holders, since a
@@ -148,6 +140,7 @@ def _compute_period_participant_stats(
                 "total_produced_kwh": Decimal("0"),
                 "from_zev_kwh": Decimal("0"),
                 "from_grid_kwh": Decimal("0"),
+                "hourly": None if pool.has_daily else ([Decimal("0")] * 24, [Decimal("0")] * 24),
             }
         return participant_map[pid]
 
@@ -158,24 +151,26 @@ def _compute_period_participant_stats(
         if reading.holder_id is None:
             continue
         if reading.allocation_mode == "community":
-            day = civil_date(reading.timestamp)
-            for pid, share in shares_by_date.get(day, {}).items():
-                entry = _entry(str(pid))
-                entry["total_consumed_kwh"] += reading.energy_kwh * share
-                entry["from_zev_kwh"] += reading.split.local_kwh * share
-                entry["from_grid_kwh"] += reading.split.grid_kwh * share
-            continue
-        entry = _entry(str(reading.holder_id))
-        entry["total_consumed_kwh"] += reading.energy_kwh
-        entry["from_zev_kwh"] += reading.split.local_kwh
-        entry["from_grid_kwh"] += reading.split.grid_kwh
+            shares = shares_by_date.get(civil_date(reading.timestamp), {}).items()
+        else:
+            shares = ((reading.holder_id, Decimal("1")),)
+        hour = wall_clock(reading.timestamp).hour if not pool.has_daily else None
+        for pid, share in shares:
+            entry = _entry(str(pid))
+            local = reading.split.local_kwh * share
+            grid = reading.split.grid_kwh * share
+            entry["total_consumed_kwh"] += reading.energy_kwh * share
+            entry["from_zev_kwh"] += local
+            entry["from_grid_kwh"] += grid
+            if hour is not None:
+                hourly_local, hourly_grid = entry["hourly"]
+                hourly_local[hour] += local
+                hourly_grid[hour] += grid
 
     # Per-participant production, attributed the same way. The PDF only reports
     # each participant's total production, so the split is not needed here —
-    # with_split=False skips split_production (and its fail-fast non-negative
-    # contract) for every community reading, so a corrupt production meter
-    # (a meter correction with a negative energy_kwh) is attributed to its
-    # holder instead of making the PDF unrenderable for the whole ZEV.
+    # with_split=False skips split_production. Signed corrections are retained
+    # as raw evidence, but cannot support a physical split in this diagram.
     for reading in iter_allocated_readings(
         zev, start_dt, end_dt, kind=PRODUCTION, windows=windows,
         consumption_by_ts=cons_by_ts, production_by_ts=prod_by_ts,
@@ -200,6 +195,7 @@ def _compute_period_participant_stats(
                 "total_produced_kwh": float(v["total_produced_kwh"]),
                 "from_zev_kwh": float(v["from_zev_kwh"]),
                 "from_grid_kwh": float(v["from_grid_kwh"]),
+                "hourly": v["hourly"],
             }
             for v in participant_map.values()
         ],

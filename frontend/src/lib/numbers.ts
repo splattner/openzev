@@ -1,6 +1,6 @@
 /** Decimal formatting (`de-CH`, no thousands grouping). */
 export function formatNumber(
-    value: number,
+    value: number | Intl.StringNumericLiteral,
     { maxDecimals = 2, minDecimals }: { maxDecimals?: number; minDecimals?: number } = {},
 ): string {
     return new Intl.NumberFormat('de-CH', {

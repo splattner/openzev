@@ -2,6 +2,7 @@ import uuid
 from functools import partial
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 
+from allocation.errors import AllocationError
 from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PRODUCTION_METER_TYPES
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt, period_window
 from django.db import connection, transaction
@@ -23,7 +24,8 @@ from config.query_params import parse_optional_date, parse_optional_uuid
 from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
-from .models import MeterReading, ImportLog, QuarantinedReading
+from .analysis_inputs import IncompatibleIntervals, InsufficientResolution, analysis_error
+from .models import MeterReading, ImportLog, QuarantinedReading, ReadingResolution
 from .savings import (
     SavingsEstimateSerializer, SavingsOptionsSerializer, SavingsParams, SavingsRange,
     savings_options, simulate_savings,
@@ -222,6 +224,13 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
     def get_queryset(self):
         return self.scope_queryset(MeterReading.objects.select_related("metering_point__zev"))
 
+    @extend_schema(responses={
+        200: {"type": "array", "items": {"type": "object", "properties": {
+            "bucket": {"type": "string", "format": "date-time"},
+            "in_kwh": {"type": "number"}, "out_kwh": {"type": "number"},
+        }, "required": ["bucket", "in_kwh", "out_kwh"]}},
+        422: ApiErrorSerializer,
+    })
     @action(detail=False, methods=["get"], url_path="chart-data",
             permission_classes=[IsAuthenticated])
     def chart_data(self, request):
@@ -285,8 +294,20 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             .order_by("bucket")
         )
 
+        # A raw sum can combine different sub-hourly intervals. A daily
+        # reading, however, gives no information about any single hour.
+        if bucket == "hour":
+            rows = rows.annotate(
+                unknown=Count("id", filter=~Q(resolution__in=ReadingResolution.values)),
+                coarse=Count("id", filter=Q(resolution=ReadingResolution.DAILY)),
+            )
+
         pivot: dict = {}
         for row in rows:
+            if row.get("unknown"):
+                return Response(analysis_error(IncompatibleIntervals()), status=422)
+            if row.get("coarse"):
+                return Response(analysis_error(InsufficientResolution()), status=422)
             start = row["bucket"]
             if civil:  # The UTC wall clock is the local midnight.
                 start = start.replace(tzinfo=business_tz())
@@ -408,6 +429,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         result = simulate_savings(request.user, managed=managed, **params.validated_data)
         return Response(result)
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 422: ApiErrorSerializer})
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):
         """Summarise metering for a community or the caller’s own participations."""
@@ -435,7 +457,10 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             ).exists():
                 return Response({"error": "Participant not found for selected ZEV."}, status=404)
 
-            result = owner_dashboard_summary(qs, trunc_fn, selected_participant_id)
+            try:
+                result = owner_dashboard_summary(qs, trunc_fn, selected_participant_id)
+            except AllocationError as exc:
+                return Response(analysis_error(exc), status=422)
             result["bucket"] = bucket
             attach_owner_gross(
                 result, window_for(date_from, date_to), bucket, selected_participant_id,
@@ -454,7 +479,10 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if date_to:
             zev_qs = zev_qs.filter(timestamp__lt=period_end_exclusive_dt(date_to))
 
-        result = participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids)
+        try:
+            result = participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids)
+        except AllocationError as exc:
+            return Response(analysis_error(exc), status=422)
         result["bucket"] = bucket
         own_participant_ids = Participant.objects.filter(
             access.live_participant_q(), user=user, zev_id__in=zev_ids
@@ -462,6 +490,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         attach_participant_gross(result, own_participant_ids, window_for(date_from, date_to), bucket)
         return Response(result)
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 422: ApiErrorSerializer})
     @action(detail=False, methods=["get"], url_path="hourly-profile", permission_classes=[IsAuthenticated])
     def hourly_profile(self, request):
         """
@@ -511,7 +540,10 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             else:
                 return Response({"hourly_profile": None})
 
-        result = compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, ps, pe)
+        try:
+            result = compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, ps, pe)
+        except AllocationError as exc:
+            return Response(analysis_error(exc), status=422)
         return Response(attach_hourly_gross(result, participant_ids, ps, pe))
 
     @action(detail=False, methods=["get"], url_path="data-quality-status", permission_classes=[IsAuthenticated])

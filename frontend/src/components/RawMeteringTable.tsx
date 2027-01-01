@@ -183,7 +183,7 @@ export interface HourRow {
 /**
  * Pivot one direction's readings into hour rows by Swiss hour (see buildHourGrid):
  * two columns for aligned half-hours, four when any reading is 15-minute
- * or off the full hour, otherwise one (hourly or daily data). A missing
+ * or off the full hour, otherwise one (hourly data). A missing
  * quarter-hour is an empty cell, not a missing column.
  */
 export function buildHourTable(
@@ -465,7 +465,7 @@ function RawDayDetail({
                         {inFlag && <span>{t('pages.meteringData.rawTable.consumptionMedian', { value: medianValue(inFlag) })}</span>}
                         {outFlag && <span>{t(outReadingLabelKey(meterType,
                             'pages.meteringData.rawTable.productionMedian',
-                            'pages.meteringData.rawTable.feedInMedian',
+                            'pages.meteringData.rawTable.outputMedian',
                         ), { value: medianValue(outFlag) })}</span>}
                     </p>
                 )}
@@ -500,7 +500,9 @@ function RawDayBody({
     meterType: MeteringPoint['meter_type'] | undefined
 }) {
     const { t } = useTranslation()
-    const intervals = pivotByInterval(readings)
+    const isInterval = (reading: RawMeteringReading) => ['15min', '30min', 'hourly'].includes(reading.resolution)
+    const intervals = readings.filter(isInterval)
+    const daily = readings.filter(r => r.resolution === 'daily')
     const dayHasIn = readings.some((r) => r.direction === 'in')
     const dayHasOut = readings.some((r) => r.direction === 'out')
     const both = dayHasIn && dayHasOut
@@ -510,7 +512,7 @@ function RawDayBody({
     const { negativeCount, duplicateCount } = readingAnomalies(readings)
     const labels = {
         in: t('pages.meteringData.series.consumption'),
-        out: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.feedIn')),
+        out: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.output')),
     }
     const totalOf = (dir: 'in' | 'out') =>
         readings.filter((r) => r.direction === dir).reduce((sum, r) => sum + r.energy_kwh, 0)
@@ -536,7 +538,14 @@ function RawDayBody({
                     ))}
                 </p>
             )}
-            <DaySparkline intervals={intervals} hasIn={dayHasIn} hasOut={dayHasOut} labels={labels} />
+            {intervals.length > 0 && (
+                <DaySparkline
+                    intervals={pivotByInterval(intervals)}
+                    hasIn={intervals.some(r => r.direction === 'in')}
+                    hasOut={intervals.some(r => r.direction === 'out')}
+                    labels={labels}
+                />
+            )}
             {both && (
                 <div className="actions-row raw-metering-direction" role="group" aria-label={t('pages.meteringData.rawTable.direction')}>
                     {(['in', 'out'] as const).map((dir) => (
@@ -552,7 +561,13 @@ function RawDayBody({
                     ))}
                 </div>
             )}
-            <HourTable key={direction} readings={readings} direction={direction} />
+            {daily.filter(r => r.direction === direction).map(reading => (
+                <p key={reading.timestamp} className={reading.energy_kwh < 0 ? 'raw-metering-negative' : undefined}>
+                    {t('pages.meteringData.rawTable.dailyTotal')}
+                    {' · '}{kwh(reading.energy_kwh)} kWh · {conditionLabel(reading.condition, t)}
+                </p>
+            ))}
+            {intervals.some(r => r.direction === direction) && <HourTable key={direction} readings={intervals} direction={direction} />}
         </div>
     )
 }
@@ -576,8 +591,8 @@ function UnusualDays({ inFlags, outFlags, meterType, onOpen }: {
         low: t('pages.meteringData.rawTable.lowConsumption'),
     }
     const output = {
-        high: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.highProduction', 'pages.meteringData.rawTable.highFeedIn')),
-        low: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.lowProduction', 'pages.meteringData.rawTable.lowFeedIn')),
+        high: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.highProduction', 'pages.meteringData.rawTable.highOutput')),
+        low: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.lowProduction', 'pages.meteringData.rawTable.lowOutput')),
     }
     const content = (
         <>
@@ -709,7 +724,7 @@ export function RawMeteringTable({
     meteringPointId,
     dateFrom,
     dateTo,
-    hasOut,
+    hasOut: chartHasOut,
     meterType,
     meterId,
     canReadAssignments,
@@ -772,7 +787,8 @@ export function RawMeteringTable({
         high: t('pages.meteringData.rawTable.highFlag'),
         low: t('pages.meteringData.rawTable.lowFlag'),
     }
-    // Date + In + Reading count, plus Feed-in when the meter exports.
+    // Signed daily corrections can cancel each other in a monthly chart.
+    const hasOut = chartHasOut || days.some(day => day.out_kwh !== 0)
     const colSpan = hasOut ? 4 : 3
     const sorting = useTableSorting(days, {
         day: row => row.date,

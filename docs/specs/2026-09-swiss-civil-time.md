@@ -144,8 +144,7 @@ changed as stated; no other behaviour changes.
 | `metering/analytics.py` | `compute_hourly_profile` | `ts.hour` (UTC) | `wall_clock(ts).hour`. The autumn DST day adds two hours to bucket 2 and the spring day none to it; the per-day average keeps dividing by the number of civil days |
 | `metering/analytics.py` | `compute_data_quality_status` | UTC date | `civil_date(ts)` |
 | `metering/analytics.py` | `_dashboard_readings` | `Min/Max("timestamp").date()` (UTC) | `civil_date(...)` on both bounds — assignment validity is date-granular in civil time, so a UTC bound dropped the holder of a reading after local 22:00/23:00 |
-| `invoices/pdf_stats.py` | `_entry` (both) | UTC date | `civil_date(reading.timestamp)` |
-| `invoices/pdf_charts.py` | `_build_hourly_profile_chart_svg` | UTC date, `ts.hour` | `civil_date(ts)`, `wall_clock(ts).hour` |
+| `invoices/pdf_stats.py` | `_compute_period_participant_stats` for both live charts | UTC date, `ts.hour` | `civil_date(reading.timestamp)` for daily shares and `wall_clock(reading.timestamp).hour` for the hourly profile |
 | `invoices/annual_statement.py` | `_compute_monthly_data` | `datetime(year, 1, 1, tzinfo=utc)` bounds | `period_window(date(year, 1, 1), date(year, 12, 31))` |
 | `invoices/annual_statement.py` | `_participant_share` | UTC date | `civil_date(ts)` |
 | `invoices/readiness.py` | `_dynamic_uncovered_days_by_source` | `gap_start.date()`, `(gap_end - 1 µs).date()` | `civil_date(...)` on both |

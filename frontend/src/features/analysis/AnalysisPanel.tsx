@@ -99,7 +99,10 @@ function AnalysisResults({ access, period, earlier, totals, onPrevious, trend }:
         : `${formatShortDate(from, settings)} – ${formatShortDate(to, settings)}`
 
     if (selected.denied || comparison.denied || (drillDown && community.denied)) return <Notice tone="error">{t('pages.analysis.denied')}</Notice>
-    if (!selected.data) return <QueryFeedback query={selected} />
+    if (!selected.data) return <>
+        <QueryFeedback query={selected} />
+        <section key="explore" className="card analysis-card analysis-explore">{trend}</section>
+    </>
 
     const data = selected.data
     const empty = data.hours.size === 0
@@ -116,9 +119,11 @@ function AnalysisResults({ access, period, earlier, totals, onPrevious, trend }:
     return (
         <>
             <QueryFeedback query={selected} />
-            {(data.hasDaily || comparison.data?.hasDaily) && <Notice tone="warning">{t('pages.analysis.dailyReadings')}</Notice>}
+            {(data.hasDaily || comparison.data?.hasDaily) && <Notice tone="warning">{t('pages.analysis.dailyLoadCoverage')}</Notice>}
             {!empty && !access.communityAccess && <PersonalProfile data={data} label={selectedLabel} />}
-            {(!empty || totals) && <QueryFeedback query={comparison} />}
+            {(!empty || totals) && (comparison.readingError
+                ? <Notice tone="warning"><strong>{earlierLabel}</strong> · {t(comparison.readingError)}</Notice>
+                : <QueryFeedback query={comparison} />)}
             {totals && comparison.data && (
                 <PeriodSummary
                     selected={{ range: period, label: selectedLabel, data }}
@@ -152,7 +157,7 @@ function AnalysisResults({ access, period, earlier, totals, onPrevious, trend }:
                     <LoadDuration data={data} />
                 </>
             )}
-            <section className="card analysis-card analysis-explore">
+            <section key="explore" className="card analysis-card analysis-explore">
                 {comparable && (
                     <Disclosure summary={t('pages.analysis.sources')} lazy>
                         <p className="muted">{t('pages.analysis.profile')}</p>
@@ -184,12 +189,12 @@ function QueryFeedback({ query, insideCard, trend }: { query: ReturnType<typeof 
         return <div role="status" aria-label={t('common.loading')}><PageSkeleton variant={insideCard ? 'lines' : 'card'} /></div>
     }
     if (!query.isError) return null
+    if (query.readingError) return <Notice tone="warning">{t(query.readingError)}</Notice>
     const limited = exceedsBudget(query.error)
     const sizeMessage = trend ? 'pages.analysis.trendLimit' : 'pages.analysis.tooLarge'
-    const message = query.data ? 'common.refreshError' : limited ? sizeMessage : 'pages.dashboard.failedAnalytics'
     return (
-        <Notice tone={query.data ? 'warning' : 'error'} onRetry={limited ? undefined : () => void query.refetch()} isRetrying={query.isFetching}>
-            {t(message)}
+        <Notice tone="error" onRetry={limited ? undefined : () => void query.refetch()} isRetrying={query.isFetching}>
+            {t(limited ? sizeMessage : 'pages.dashboard.failedAnalytics')}
         </Notice>
     )
 }

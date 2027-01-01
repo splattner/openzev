@@ -79,6 +79,7 @@ Durchschnitt der Intervalle, für die Preise vorliegen. Bei einem festen Produze
 übernimmt er den heutigen Durchschnittspreis nur, wenn für den ganzen Tag Preise vorliegen.
 Prüfen Sie, ob sich diese Preise für Ihre Jahresschätzung eignen.
 
+Tageswerte zeigen nicht, wann Produktion und Verbrauch zusammenfallen.
 Fehlt ein Preis oder die Eigenverbrauchsquote, behält der Rechner Ihre Einstellung bei.
 Bleibt der interne Energiepreis als Prozentsatz eingetragen, gilt dieser für den aktualisierten
 Netzstrompreis. Liefert der ZEV einen internen Energiepreis, wechselt der Rechner zu CHF/kWh.

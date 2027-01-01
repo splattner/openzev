@@ -31,7 +31,7 @@ ZEV.
 Bei stündlichem Verbrauch pro Teilnehmer oder ZEV enthält JSON zusätzlich
 `hourly_load_coverage`. Verwenden Sie für die mittlere Stundenleistung nur
 Zeilen mit `complete`. `partial` kennzeichnet lückenhafte oder überlappende
-Intervalle, `daily` einen Schweizer Kalendertag mit Tagessummen. Fehlt ein
+Intervalle. Wählen Sie bei Tagessummen Tage oder längere Zeitintervalle. Fehlt ein
 Zähler ganz, kann die Leistung trotzdem zu tief erscheinen.
 
 Tage, Wochen, Monate und Jahre folgen dem Schweizer Kalender; die Tage der Zeitumstellung haben
@@ -55,6 +55,13 @@ Daten Ihres eigenen Systems hinter dem Zähler (siehe [Eigene Energiedaten](20-e
 gehören nicht zu diesem Datensatz.
 
 ## Limits
+
+- `insufficient_resolution` (422) bedeutet, dass das Zeitraster kürzer als
+  ein Messintervall ist. Wählen Sie bei Tageswerten mindestens einen Tag.
+- `inconsistent_readings` (422) bedeutet, dass keine verlässliche Aufteilung
+  möglich ist. Prüfen Sie negative Werte und Zuordnungen. Alle Zähler müssen
+  pro Schweizer Kalendertag dasselbe Messintervall verwenden. Bei Tageswerten
+  muss auch der Startzeitpunkt übereinstimmen.
 
 Die Werte werden erst bei der Abfrage berechnet. Deshalb ist jede Anfrage begrenzt:
 

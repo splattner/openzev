@@ -205,6 +205,10 @@ timestamp, then summed, in both the dashboard and the annual report.
   (§4.1) before timestamp netting and participant attribution. Unassigned
   meters still feed the physical pool. Mismatches create no monthly buckets
   or participant shares.
+- The SQL checks the range of interval labels per Swiss day and requires
+  matching start instants for daily totals. It checks both years against the [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary).
+  Incompatible readings or invalid allocations return HTTP 422
+  `inconsistent_readings` after the existing access checks.
 - Any negative source `energy_kwh` in the selected or previous civil year
   raises `InvalidAllocationInputError`, including unassigned readings and
   negatives offset by positive readings at the same timestamp. The minimum
@@ -270,8 +274,10 @@ Both use the native `YearPicker` when a choice is available.
 - Query: `useQuery({ queryKey: queryKeys.invoices.annualReport(zevId, year), queryFn: () => fetchAnnualReport({ zev_id: zevId, year }) })`
 - Pending: `PageSkeleton variant="cardList"`. Error without a loaded report:
   `Notice tone="error"` (`role="alert"`) with `pages.reports.annualReport.error`
-  and **Retry** (`refetch`); a failed refresh keeps the report under the
-  catalogue's refresh warning (SPEC-2026-ui-patterns-and-component-catalog
+  and **Retry** (`refetch`). A 422 hides stale figures and downloads and shows
+  the translated reason. Only a successful response restores the rejected
+  report. A transient failure while a valid report is visible keeps the figures
+  under the catalogue's refresh warning (SPEC-2026-ui-patterns-and-component-catalog
   §10.2). `has_data === false`:
   `EmptyState` with `annualReport.noData` (`{ year }`) as title and
   `annualReport.noDataHint`, plus a link to `/metering/imports`
@@ -476,7 +482,11 @@ Behind-the-meter generation reuses the shared top-level namespace
 | `test_invoiced_participant_without_readings_keeps_a_row` | row present with savings |
 | `test_year_without_readings_reports_no_data` | `has_data` false, null rates, no participants, 12 months |
 
-**`AnnualReportValidationTests`** (2 tests):
+**`AnnualReportValidationTests`** (5 tests):
+`test_daily_readings_must_use_the_same_midnight` rejects conflicting daily starts.
+`test_interval_change_at_midnight_preserves_both_days` and
+`test_mixed_intervals_block_current_and_comparison_years_and_statements`
+cover interval changes, both report years and both statement paths.
 `test_negative_readings_are_rejected_even_when_timestamp_totals_are_positive`
 checks both directions in the selected and previous year;
 `test_negative_readings_outside_the_zev_and_report_years_are_ignored` checks

@@ -11,13 +11,6 @@ from decimal import Decimal
 from uuid import UUID
 
 from accounts.models import AppSettings
-from allocation.read_model import (
-    ParticipantSharesByDate,
-    community_totals_by_timestamp,
-    eligible_participant_shares,
-)
-from allocation.validity import period_window
-from allocation.windows import AssignmentWindows
 from config.logging import Event
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -43,7 +36,8 @@ from .pdf_render import render_pdf
 from .pdf_stats import (
     _build_energy_summary,
     _build_savings_data,
-    _compute_period_participant_stats,
+    PeriodStats,
+    live_chart_stats,
 )
 from .pdf_translations import INVOICE_TRANSLATIONS, PRODUCER_SETTLEMENT
 from .workflow import InvoicePaymentError
@@ -58,10 +52,16 @@ class InvoicePdfPeriodContext:
     """ZEV-period data shared by every invoice PDF in a batch."""
 
     scope: tuple[UUID, date, date]
-    shares_by_date: ParticipantSharesByDate
-    participant_stats: tuple[dict, list[dict]]
-    zev_totals_by_ts: tuple[dict, dict]
-    assignment_windows: AssignmentWindows
+    participant_stats: PeriodStats | None
+
+    def live_charts(self, invoice, tr) -> tuple[str | None, str | None]:
+        """Return flow and hourly charts only for a valid physical pool."""
+        if self.participant_stats is None:
+            return None, None
+        return (
+            _build_energy_flow_svg(invoice, tr, period_stats=self.participant_stats),
+            _build_hourly_profile_chart_svg(invoice, tr, period_stats=self.participant_stats),
+        )
 
     def validate_for(self, invoice) -> None:
         if self.scope != (invoice.zev_id, invoice.period_start, invoice.period_end):
@@ -69,27 +69,9 @@ class InvoicePdfPeriodContext:
 
 
 def build_invoice_pdf_period_context(invoice) -> InvoicePdfPeriodContext:
-    shares_by_date = eligible_participant_shares(
-        invoice.zev, invoice.period_start, invoice.period_end,
-    )
-    start_dt, end_dt = period_window(invoice.period_start, invoice.period_end)
-    zev_totals_by_ts = community_totals_by_timestamp(
-        invoice.zev, start_dt, end_dt,
-    )
-    assignment_windows = AssignmentWindows.for_zev(
-        invoice.zev, invoice.period_start, invoice.period_end,
-    )
     return InvoicePdfPeriodContext(
         scope=(invoice.zev_id, invoice.period_start, invoice.period_end),
-        shares_by_date=shares_by_date,
-        participant_stats=_compute_period_participant_stats(
-            invoice,
-            shares_by_date=shares_by_date,
-            zev_totals_by_ts=zev_totals_by_ts,
-            assignment_windows=assignment_windows,
-        ),
-        zev_totals_by_ts=zev_totals_by_ts,
-        assignment_windows=assignment_windows,
+        participant_stats=live_chart_stats(invoice),
     )
 
 
@@ -388,6 +370,7 @@ def _build_template_context(
         ):
             tr["producer_credit"] = PRODUCER_SETTLEMENT.get(lang, PRODUCER_SETTLEMENT["de"])
 
+    flow, hourly = period_context.live_charts(invoice, tr)
     return {
         "invoice": invoice,
         "vat_rate_percent": vat_rate_percent,
@@ -412,18 +395,8 @@ def _build_template_context(
             and not _normalize_text(invoice.notes)
         ),
         "energy_chart_svg": _build_energy_chart_svg(invoice, tr),
-        "energy_flow_svg": _build_energy_flow_svg(
-            invoice,
-            tr,
-            period_stats=period_context.participant_stats,
-        ),
-        "hourly_profile_chart_svg": _build_hourly_profile_chart_svg(
-            invoice,
-            tr,
-            shares_by_date=period_context.shares_by_date,
-            zev_totals_by_ts=period_context.zev_totals_by_ts,
-            assignment_windows=period_context.assignment_windows,
-        ),
+        "energy_flow_svg": flow,
+        "hourly_profile_chart_svg": hourly,
         "savings_data": savings_data,
         "energy_summary": energy_summary,
         "access_qr_svg": access_qr_svg,

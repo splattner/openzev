@@ -157,8 +157,7 @@ Hourly JSON consumption rows grouped by ZEV or participant also carry
 `hourly_load_coverage`. After visibility and participant filtering, each contributing
 meter must cover the four 15-minute slots of the UTC hour exactly once, using
 15-, 30- or 60-minute intervals, to report `complete`. A gap, overlap or misalignment
-reports `partial`. A daily reading overrides all hours of that Swiss date for that
-group with `daily`. A meter missing entirely cannot be detected. This field changes
+reports `partial`. Daily readings cause an hourly request to return 422. A meter missing entirely cannot be detected. This field changes
 neither recorded energy nor CSV columns.
 
 kWh are rounded half-up to 3 decimals. Rows are sorted by bucket, meter id, participant name,
@@ -170,9 +169,11 @@ single `detail` line.
 ### 5.3 How the rows are built (`analytics.dataset.build_series`)
 
 - Window: `allocation.validity.period_window(from, to)`; ZEV-wide per-timestamp totals from
-  `community_totals_by_timestamp` (physical, every meter, ADR 0013). Hourly ZEV
-  consumption computes the same sums while streaming `community_allocation_readings`
-  so that resolution is available before aggregation.
+  `metering.analysis_inputs.analysis_totals_by_timestamp`. Apply the
+  [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary) after access and suppression
+  checks. Only 15-minute readings support 15-minute buckets.
+  Hourly ZEV consumption applies the same checks with `DailyIntervals` while streaming
+  `community_allocation_readings` to retain per-meter coverage before aggregation.
 - `group_by=zev`: per timestamp `local = min(consumed, produced)`, grid `= consumed − local`,
   feed-in `= produced − local`, summed per bucket. Identical to the dashboard's ZEV totals.
   An explicit zero now produces a row, just as it does for attributed readings. Check membership
@@ -194,9 +195,6 @@ single `detail` line.
   and `year` follow the Swiss civil date, so a DST day is a 23- or 25-hour bucket (ADR 0026).
   Every grouping now accumulates and sorts by the UTC instant of the bucket start. The response
   restores its Swiss offset, so a single series can contain both `02:00+02:00` and `02:00+01:00`.
-- Readings that violate the split contracts (a negative `energy_kwh`) raise
-  `AllocationError`; the endpoint answers `422` `inconsistent_readings` instead of a `500`. A
-  negative reading anywhere in the community and range is refused, whatever the filters.
 
 ### 5.4 Supplementary data
 
@@ -206,7 +204,9 @@ with its own visibility rule; the row shape does not change.
 
 ### 5.5 Errors
 
-`{"detail": "…", "code": "…"}` for dataset errors:
+JSON dataset errors contain `detail`, `code` and optionally `params.reason`.
+For HTTP 422 the CSV renderer sends the detail as a single line without a
+header. The OpenAPI response describes `application/json` and `text/csv` separately.
 
 | Status | `code` | When |
 |---|---|---|
@@ -215,10 +215,18 @@ with its own visibility rule; the row shape does not change.
 | 400 | `too_many_rows` | more than `ANALYTICS_MAX_ROWS` output rows |
 | 403 | `participant_not_visible` | `participant` filter names somebody the caller may not see |
 | 403 | `aggregate_suppressed` | `group_by=zev` for a participant in a community below *k* |
-| 422 | `inconsistent_readings` | split contract violated |
+| 422 | `inconsistent_readings` | incompatible intervals on a Swiss day, negative contributor or invalid allocation |
+| 422 | `insufficient_resolution` | bucket shorter than the measured interval |
 
 Plus DRF `401` (no/invalid credentials), `403` (no access to the ZEV, token for another ZEV,
 creator lost access, ZEV disabled), `404` (unknown ZEV), `429` (throttle).
+
+A request applies the [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary)
+before participant or direction filters. Splitting at a Swiss date boundary
+preserves the per-day interval check, including across empty days.
+On PostgreSQL, standalone series, hourly profile and prefill rate calculations
+use a repeatable-read transaction so a concurrent import cannot change the
+pool between queries. An enclosing transaction keeps its own isolation level.
 
 ## 6. Privacy rules (participant visibility)
 
@@ -355,7 +363,7 @@ known 10 kWh consumed / 6 kWh produced per interval; `enable_tokens`).
 
 | Module | Count | Covers |
 |---|---|---|
-| `test_series.py` | 49 | ZEV totals split local/grid/feed-in, community meter shared by weight, parity with `dashboard-summary` `participant_stats`, meter + holder grouping, filters, filters split only the meters they need but never hide an inconsistent reading of another meter, unassigned energy kept with `participant = null`, hourly and 15-minute Swiss buckets, explicit zero vs absent direction for manager and participant (2 cases), both autumn occurrences in one series across two groupings and two resolutions (4 cases), 23/25-hour CSV days (2 cases), sparse readings and missing contributors, scoped daily and mixed resolutions on both clock changes, complete and overlapping intervals, `bucket_start` for DST days, month, week, year, autumn hour (10 cases), CSV header/rows, span, reading and row limits, 422 on inconsistent readings, invalid parameters (6 cases), required `from`/`to`, unknown ZEV, empty range |
+| `test_series.py` | 57 | Reading cap across interval changes, PostgreSQL snapshot isolation, mixed intervals, finer buckets, masked negatives and suppression precedence, ZEV totals split local/grid/feed-in, community meter shared by weight, parity with `dashboard-summary` `participant_stats`, meter + holder grouping, filters, filters split only the meters they need but never hide an inconsistent reading of another meter, unassigned energy kept with `participant = null`, hourly and 15-minute Swiss buckets, explicit zero vs absent direction for manager and participant (2 cases), both autumn occurrences in one series across two groupings and two resolutions (4 cases), 23/25-hour CSV days (2 cases), sparse readings and missing contributors, interval checks on both clock changes, complete and overlapping intervals, `bucket_start` for DST days, month, week, year, autumn hour (10 cases), CSV header/rows, span, reading and row limits, 422 on inconsistent readings, invalid parameters (6 cases), required `from`/`to`, unknown ZEV, empty range |
 | `test_policy.py` | 20 | threshold resolution (default, env, admin value over env, the floor for env and for a row written around the validators); the series follows the setting (default suppresses, lower shows, inclusive at *k*, managers never held back); admin read of value/default/floor, the default shown is the effective one, set and clear, refused values (6 cases), partial updates leave it alone, a participant cannot change it and does not see it, audit diff |
 | `test_scoping.py` | 17 | anonymous 401; manager own ZEV / other ZEV 403; admin any; viewer; stranger 403; participant own rows only; own meter named, shared meter not; foreign `participant` filter 403; shared meter not addressable; other-ZEV participant 403; ZEV totals suppressed below *k*, shown at *k*, never for managers; ended participant; disabled ZEV; manager-and-participant sees all |
 | `test_tokens.py` | 38 | MFA cutover, own participation, reset during last use and scope changes during reads; create + secret once + hash only; impersonation creation is refused and audited, revocation stays available with attribution; audit without secret; participant/manager/viewer creation rules; foreign ZEV; participant of another ZEV; expiry in the past; tokens/keys cannot mint tokens; flag off hides endpoints; ZEV token reads without naming the ZEV; other ZEV 403; participant token narrowing (own, manager-made); reaches nothing else; garbage/foreign tokens 401; session still works; `last_used_at`; revoke (+audit); expired; flag off stops tokens; creator losing access; participant leaving; inactive creator; disabled ZEV; per-token throttle; list/revoke visibility (manager, participant, admin) |

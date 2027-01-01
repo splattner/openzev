@@ -172,17 +172,9 @@ def iter_allocated_readings(
     ``metering_point_ids`` limits the yielded readings to those meters; the
     totals they are split against still cover the whole community.
 
-    ``with_split`` controls whether the per-reading split is computed. The
-    default (``True``) runs ``split_consumption``/``split_production`` — and
-    their fail-fast non-negative contracts — for every yielded reading, which is
-    what the invoice engine and the consumption PDF stats want. A consumer that
-    only needs holder-attributed totals (e.g. the PDF stats production loop,
-    which sums each holder's production and never reads ``.split``) passes
-    ``False``: the split is skipped, so a corrupt reading (a meter correction
-    or bad import with a negative ``energy_kwh``) is attributed to its holder
-    instead of raising for the whole community. The fail-fast contract on a
-    participant's *own* readings is still enforced by the invoice engine, which
-    iterates that participant's meters and calls ``split_production`` directly.
+    ``with_split=False`` skips allocation and its non-negative input checks.
+    Callers that need only holder totals must validate the pool separately,
+    as the invoice PDF statistics do before summing production.
     """
     if kind not in _KINDS:
         raise ValueError(f"kind must be CONSUMPTION or PRODUCTION, got {kind!r}")

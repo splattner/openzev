@@ -60,13 +60,10 @@ class ConsumptionProfileTool(Tool):
 
         has_behind_meter_generation = bool(data.get("has_behind_meter_generation"))
 
-        # ``hourly_profile: None`` means the participant holds no metering
-        # point with readings in the range — say so rather than returning
-        # 24 zero rows that read as "consumes nothing".
         profile = data.get("hourly_profile")
         if not profile:
             result["profile"] = None
-            result["note"] = "No consumption readings for this participant in the date range."
+            result["note"] = "No hourly profile is available. Readings are missing or daily totals."
             return result
 
         rows = []
