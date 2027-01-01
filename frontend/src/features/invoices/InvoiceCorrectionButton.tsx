@@ -1,32 +1,29 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faReceipt } from '@fortawesome/free-solid-svg-icons'
 import { correctInvoice } from '../../lib/api/invoices'
-import { formatApiError } from '../../lib/api/errors'
-import { useToast } from '../../lib/toast'
-import type { Invoice } from '../../types/api'
-import { CorrectInvoiceModal, type CorrectInvoiceValues } from './CorrectInvoiceModal'
+import type { CorrectInvoiceRequest, Invoice } from '../../types/api'
+import { CorrectInvoiceModal } from './CorrectInvoiceModal'
 import { appliedCreditChf, creditableChf } from './invoiceCredits'
 import { isAllowed } from './invoiceStatus'
+import { useCreditWrite } from './useCreditWrite'
 
-export function InvoiceCorrectionButton({ invoice, onChanged }: {
-    invoice: Invoice
-    onChanged: (invoice: Invoice) => void
-}) {
+export function InvoiceCorrectionButton({ invoice }: { invoice: Invoice }) {
     const { t } = useTranslation()
-    const { pushToast } = useToast()
     const [open, setOpen] = useState(false)
-    const mutation = useMutation({
-        mutationFn: (values: CorrectInvoiceValues) => correctInvoice(invoice.id, values),
-        onSuccess: ({ invoice: updated }) => {
-            setOpen(false)
-            pushToast(t('pages.invoiceDetail.credits.corrected'), 'success')
-            onChanged(updated)
+    const correction = useCreditWrite(
+        invoice,
+        (values: CorrectInvoiceRequest) => correctInvoice(invoice.id, values),
+        () => setOpen(false),
+        {
+            success: ({ credit }) => t(credit ? 'pages.invoiceDetail.credits.corrected' : 'pages.invoiceDetail.credits.reversedWithoutNote'),
+            failure: t('pages.invoiceDetail.credits.correctFailed'),
+            unconfirmed: t('pages.invoiceDetail.credits.correctionUnconfirmed'),
+            conflict: 'invoice_credits_changed',
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.correctFailed')), 'error'),
-    })
+    )
+
     if (!isAllowed(invoice, 'correct')) return null
     return (
         <>
@@ -36,12 +33,14 @@ export function InvoiceCorrectionButton({ invoice, onChanged }: {
             </button>
             <CorrectInvoiceModal
                 isOpen={open}
-                isPending={mutation.isPending}
+                isPending={correction.isPending}
+                warning={correction.warning}
                 creditableChf={creditableChf(invoice).toFixed(2)}
                 creditAppliedChf={appliedCreditChf(invoice).toFixed(2)}
+                creditCount={invoice.credits?.length ?? 0}
                 canAdjust={isAllowed(invoice, 'adjust')}
-                onClose={() => setOpen(false)}
-                onSubmit={(values) => mutation.mutate(values)}
+                onClose={correction.dismiss}
+                onSubmit={correction.submit}
             />
         </>
     )

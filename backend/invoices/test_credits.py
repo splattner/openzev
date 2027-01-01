@@ -1,12 +1,14 @@
 """Credit notes and the correction of paid invoices (#388, ADR 0037)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from html import unescape
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.core.files.base import ContentFile
-from django.test import TestCase
+from django.db import connection, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
@@ -30,6 +32,7 @@ from invoices.workflow import (
     record_payment,
 )
 from testing.helpers import authenticate as auth, clear_vat_rates
+from testing.postgres import blocked_call
 from zev.models import VatMode, ZevAccessGrant, ZevAccessRole
 
 INVOICES = "/api/v1/invoices/invoices"
@@ -314,7 +317,7 @@ class CreditApiTests(TestCase):
         auth(self.client, self.owner)
 
     def _correct(self, invoice, **body):
-        return self.client.post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json")
+        return self.client.post(f"{INVOICES}/{invoice.pk}/confirm-correction/", body, format="json")
 
     def _paid_charge_invoice(self, *, taxable_amount=None):
         clear_vat_rates()
@@ -356,7 +359,7 @@ class CreditApiTests(TestCase):
                          (Decimal("100.00"), Decimal("0.00"), Decimal("0.00")))
         self.assertEqual(invoice.vat_rate, Decimal("0.0810"))
 
-        response = self._correct(invoice, kind="adjustment", reason="Reimburse expenses", amount_chf="50.00")
+        response = self._correct(invoice, kind="adjustment", reason="Reimburse expenses", amount_chf="50.00", expected_credit_count=0)
 
         self.assertEqual(response.status_code, 201, response.data)
         credit = invoice.credits.get()
@@ -376,7 +379,7 @@ class CreditApiTests(TestCase):
         self.assertEqual((invoice.total_chf, invoice.pass_through_chf, invoice.vat_chf),
                          (Decimal("154.05"), Decimal("100.00"), Decimal("4.05")))
 
-        response = self._correct(invoice, kind="adjustment", reason="Invoice-wide discount", amount_chf="50.00")
+        response = self._correct(invoice, kind="adjustment", reason="Invoice-wide discount", amount_chf="50.00", expected_credit_count=0)
 
         self.assertEqual(response.status_code, 201, response.data)
         credit = invoice.credits.get()
@@ -408,8 +411,51 @@ class CreditApiTests(TestCase):
         invoice = _paid(self.zev, self.participant)
         self.assertEqual(self._correct(invoice, kind="reversal").status_code, 400)
         self.assertEqual(self._correct(invoice, kind="nonsense", reason="x").status_code, 400)
-        self.assertEqual(self._correct(invoice, kind="adjustment", reason="x").status_code, 400)
+        body = {"kind": "adjustment", "reason": "x", "amount_chf": "10.00"}
+        missing = self._correct(invoice, kind="adjustment", reason="x")
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(set(missing.data), {"amount_chf", "expected_credit_count"})
+        self.assertEqual(self._correct(invoice, kind="adjustment", reason="x", expected_credit_count=0).status_code, 400)
+        self.assertEqual(self._correct(invoice, **body).status_code, 400)
+        self.assertEqual(self.client.post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json").status_code, 400)
+        for invalid in (-1, True, 0.5):
+            self.assertEqual(self._correct(invoice, **body, expected_credit_count=invalid).status_code, 400)
+        self.assertEqual(self._correct(invoice, **{**body, "amount_chf": "9.999"}, expected_credit_count=0).status_code, 400)
         self.assertFalse(Credit.objects.exists())
+
+    def test_adjustment_retry_requires_review_even_if_another_payment_restores_the_cap(self):
+        invoice = _issued(self.zev, self.participant, InvoiceStatus.SENT)
+        record_payment(invoice, amount_chf=Decimal("30.00"), paid_on=django_timezone.localdate())
+        body = {"kind": "adjustment", "reason": "Discount", "amount_chf": "10.00"}
+        with mock.patch.object(generate_credit_pdf_task, "delay") as enqueue, self.captureOnCommitCallbacks(execute=True):
+            first = self._correct(invoice, **body, expected_credit_count=0)
+            self.assertEqual(first.status_code, 201, first.data)
+            record_payment(invoice, amount_chf=Decimal("10.00"), paid_on=django_timezone.localdate())
+            retry = self._correct(invoice, **body, expected_credit_count=0)
+            self.assertEqual(retry.status_code, 409)
+            self.assertEqual(retry.data["code"], "invoice_credits_changed")
+        enqueue.assert_called_once_with(first.data["credit"]["id"])
+        self.assertEqual(invoice.credits.count(), 1)
+        events = AuditEvent.objects.filter(action_type="invoice.correct", target_id=str(invoice.pk))
+        self.assertEqual(events.filter(status=AuditEventStatus.SUCCESS).count(), 1)
+        self.assertEqual(events.filter(status=AuditEventStatus.DENIED).count(), 1)
+        # A second identical credit is legitimate after reviewing the new note.
+        second = self._correct(invoice, **body, expected_credit_count=1)
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertEqual(second.data["credit"]["credit_number"], "CN-00002")
+
+    def test_failed_adjustment_audit_rolls_back_the_note_number_and_pdf(self):
+        invoice = _paid(self.zev, self.participant)
+        body = {"kind": "adjustment", "reason": "Discount", "amount_chf": "10.00", "expected_credit_count": 0}
+        with mock.patch.object(generate_credit_pdf_task, "delay") as enqueue, self.captureOnCommitCallbacks(execute=True):
+            with mock.patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")):
+                with self.assertRaisesMessage(RuntimeError, "audit failed"):
+                    self._correct(invoice, **body)
+        enqueue.assert_not_called()
+        self.assertFalse(invoice.credits.exists())
+        retry = self._correct(invoice, **body)
+        self.assertEqual(retry.status_code, 201, retry.data)
+        self.assertEqual(retry.data["credit"]["credit_number"], "CN-00001")
 
     def test_guard_failure_returns_400_and_audits_the_denial(self):
         invoice = _issued(self.zev, self.participant, InvoiceStatus.SENT)
@@ -421,7 +467,7 @@ class CreditApiTests(TestCase):
 
     def test_audit_event_carries_the_credit(self):
         invoice = _paid(self.zev, self.participant)
-        response = self._correct(invoice, kind="adjustment", reason="Overcharged", amount_chf="10.00")
+        response = self._correct(invoice, kind="adjustment", reason="Overcharged", amount_chf="10.00", expected_credit_count=0)
         self.assertEqual(response.status_code, 201, response.data)
         event = AuditEvent.objects.get(action_type="invoice.correct", target_id=str(invoice.pk))
         self.assertEqual(event.status, AuditEventStatus.SUCCESS)
@@ -436,12 +482,16 @@ class CreditApiTests(TestCase):
         invoice = _paid(self.zev, self.participant)
         auth(self.client, viewer)
         self.assertIn(self._correct(invoice, kind="reversal", reason="x").status_code, (403, 404))
+        adjustment = self._correct(invoice, kind="adjustment", reason="x", amount_chf="10.00", expected_credit_count=0)
+        self.assertIn(adjustment.status_code, (403, 404))
         self.assertFalse(Credit.objects.exists())
 
     def test_participant_cannot_correct(self):
         invoice = _paid(self.zev, self.participant)
         auth(self.client, self.tenant)
         self.assertIn(self._correct(invoice, kind="reversal", reason="x").status_code, (403, 404))
+        adjustment = self._correct(invoice, kind="adjustment", reason="x", amount_chf="10.00", expected_credit_count=0)
+        self.assertIn(adjustment.status_code, (403, 404))
         self.assertFalse(Credit.objects.exists())
 
     def test_disabled_zev_refuses_non_admins_but_not_admins(self):
@@ -464,7 +514,7 @@ class CreditApiTests(TestCase):
 
     def test_removing_a_payment_is_refused_once_a_credit_exists(self):
         invoice = _paid(self.zev, self.participant)
-        self._correct(invoice, kind="adjustment", reason="x", amount_chf="5.00")
+        self._correct(invoice, kind="adjustment", reason="x", amount_chf="5.00", expected_credit_count=0)
         payment = invoice.payments.get()
         response = self.client.delete(f"{INVOICES}/{invoice.pk}/payments/{payment.pk}/")
         self.assertEqual(response.status_code, 400)
@@ -543,6 +593,29 @@ class CreditApiTests(TestCase):
         credit = correct_invoice(_paid(self.zev, self.participant), kind=CreditKind.REVERSAL, reason="x")["credit"]
         self.assertEqual(self.client.delete(f"{CREDITS}/{credit.pk}/").status_code, 405)
         self.assertEqual(self.client.patch(f"{CREDITS}/{credit.pk}/", {"reason": "y"}, format="json").status_code, 405)
+
+
+@skipUnless(connection.vendor == "postgresql", "needs row locks")
+class ConcurrentAdjustmentTests(TransactionTestCase):
+    def test_concurrent_retries_issue_one_note_and_queue_one_pdf(self):
+        owner = make_user("adjustment_owner", UserRole.USER)
+        zev = make_zev(owner, "Concurrent adjustments")
+        invoice = _paid(zev, make_participant(zev))
+        body = {"kind": "adjustment", "reason": "Discount", "amount_chf": "10.00", "expected_credit_count": 0}
+
+        def submit():
+            client = APIClient()
+            client.force_authenticate(owner)
+            return client.post(f"{INVOICES}/{invoice.pk}/confirm-correction/", body, format="json")
+
+        with mock.patch.object(generate_credit_pdf_task, "delay") as enqueue, ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                self.assertEqual(submit().status_code, 201)
+                retry = blocked_call(pool, submit, 'FROM "invoices_invoice"')
+            self.assertEqual(retry.result(timeout=10).status_code, 409)
+        enqueue.assert_called_once_with(str(invoice.credits.get().pk))
+        events = AuditEvent.objects.filter(action_type="invoice.correct", target_id=str(invoice.pk))
+        self.assertCountEqual(events.values_list("status", flat=True), [AuditEventStatus.SUCCESS, AuditEventStatus.DENIED])
 
 
 class CreditPdfTests(TestCase):

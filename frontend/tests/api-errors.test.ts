@@ -140,6 +140,18 @@ it('translates credential and registration failures ahead of the English detail'
         .toBe('Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.')
 })
 
+it.each(['de', 'fr', 'it', 'en'])('translates payment and credit refusals in %s', async language => {
+    await i18n.changeLanguage(language)
+    for (const [code, key] of [
+        ['invoice_balance_changed', 'apiErrors.invoiceBalanceChanged'],
+        ['credit_rounds_to_zero', 'apiErrors.creditRoundsToZero'],
+        ['credit_balance_changed', 'apiErrors.creditBalanceChanged'],
+        ['invoice_credits_changed', 'apiErrors.invoiceCreditsChanged'],
+    ]) {
+        expect(formatApiError(failed({ code, detail: 'Fallback' }))).toBe(i18n.t(key))
+    }
+})
+
 it('says why the server refuses a second email', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'email_in_progress', detail: 'An email for this invoice is being sent.' })))

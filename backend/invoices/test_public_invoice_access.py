@@ -227,6 +227,26 @@ class PublicInvoicePayloadTests(PublicInvoiceTestCase):
 
         self.assertTrue(self._get().json()["is_paid"])
 
+    def test_partial_payment_does_not_change_the_public_invoice(self):
+        self.invoice.total_chf = Decimal("80.00")
+        self.invoice.credit_applied_chf = Decimal("12.33")
+        self.invoice.due_rounding_chf = Decimal("-0.02")
+        self.invoice.save()
+        issued = self._get().json()
+        self.assertEqual((issued["credit_applied_chf"], issued["amount_due_chf"]), ("12.33", "67.65"))
+        for field in ("paid_chf", "outstanding_chf", "payments"):
+            self.assertNotIn(field, issued)
+
+        manager = APIClient()
+        manager.force_authenticate(self.owner)
+        booked = manager.post(
+            f"{DETAIL_URL.format(pk=self.invoice.pk)}payments/",
+            {"amount_chf": "10.00", "note": "Private"}, format="json",
+        )
+        self.assertEqual(booked.status_code, 201, booked.data)
+        self.assertEqual((booked.data["paid_chf"], booked.data["outstanding_chf"]), ("10.00", "57.65"))
+        self.assertEqual(self._get().json(), issued)
+
     def test_carries_the_due_date_so_the_page_can_tell_due_from_overdue(self):
         self.invoice.due_date = date(2026, 3, 15)
         self.invoice.save()

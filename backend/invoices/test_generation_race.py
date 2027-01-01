@@ -177,7 +177,8 @@ def test_generation_waits_for_approval_before_checking_or_deleting_overlaps():
             approve_invoice(first)
             # Approval now holds the billing inputs before it locks the invoice.
             pending = blocked_call(
-                pool, lambda: _generate(participant.pk), f"pg_advisory_xact_lock({BILLING_INPUT_LOCK_NAMESPACE},",
+                pool, lambda: _generate(participant.pk), "pg_advisory_xact_lock(",
+                expected_namespace=BILLING_INPUT_LOCK_NAMESPACE,
             )
         with pytest.raises(ValueError, match="cannot be regenerated"):
             pending.result(timeout=10)

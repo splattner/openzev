@@ -235,13 +235,13 @@ test('Assign lines up on mid-width payment cards with different closing labels',
 
 test('settling an invoice keeps focus on its row when the menu becomes a button', async ({ page }) => {
   const sent: Invoice = {
-    ...invoice, status: 'sent', pdf_url: null, paid_chf: '10.00', outstanding_chf: '113.45',
+    ...invoice, status: 'sent', pdf_url: null, paid_chf: '10.00', outstanding_chf: '113.45', updated_at: '2026-03-01T08:00:00Z',
     allowed_actions: ['record_payment'],
   }
   const paid: Invoice = { ...sent, status: 'paid', paid_chf: '123.45', outstanding_chf: '0.00', allowed_actions: [] }
   const state: ApiState = { periodRows: [{ ...issuedRow, invoice: sent }] }
   await mockApi(page, state)
-  await page.route('**/api/v1/invoices/invoices/1/payments/', async route => {
+  await page.route('**/api/v1/invoices/invoices/1/confirm-payment/', async route => {
     state.periodRows = [{ ...issuedRow, invoice: paid }]
     await route.fulfill({ json: paid })
   })

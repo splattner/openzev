@@ -15,10 +15,11 @@ function formatDeduction(value: string) {
  * Renders nothing unless credit was applied.
  */
 export function InvoiceAppliedCreditsCard({ invoice }: {
-    invoice: Pick<Invoice, 'status' | 'total_chf' | 'credit_applied_chf' | 'amount_due_chf' | 'credit_applications'>
+    invoice: Pick<Invoice, 'status' | 'total_chf' | 'credit_applied_chf' | 'amount_due_chf' | 'due_rounding_chf' | 'credit_applications'>
 }) {
     const { t } = useTranslation()
     if (!hasCreditApplied(invoice)) return null
+    const rounding = Number(invoice.due_rounding_chf ?? 0)
     const applications = (invoice.credit_applications ?? []).filter((application) => application.released_at === null)
 
     return (
@@ -56,6 +57,12 @@ export function InvoiceAppliedCreditsCard({ invoice }: {
                                 <td className="numeric">{formatDeduction(application.amount_chf)}</td>
                             </tr>
                         ))}
+                        {rounding !== 0 && (
+                            <tr>
+                                <td>{t('pages.invoiceDetail.appliedCredits.rounding')}</td>
+                                <td className="numeric">{formatChfAmount(rounding)}</td>
+                            </tr>
+                        )}
                     </tbody>
                     <tfoot>
                         <tr>

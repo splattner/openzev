@@ -3,6 +3,7 @@ import { waitForCondition } from './helpers/waitForCondition'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { PublicInvoice } from '../src/types/api'
 
 /**
  * Render the public QR page without a session to catch payload mismatches and verify that the
@@ -51,7 +52,7 @@ import { PublicInvoicePage } from '../src/pages/PublicInvoicePage'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const invoice = (overrides = {}) => ({
+const invoice = (overrides: Partial<PublicInvoice> = {}): PublicInvoice => ({
     invoice_number: 'R-2026-001',
     zev_name: 'ZEV Musterweg',
     participant_name: 'Anna Muster',
@@ -60,7 +61,10 @@ const invoice = (overrides = {}) => ({
     period_end: '2026-01-31',
     status: 'sent',
     is_paid: false,
+    due_date: null,
     total_chf: '238.87',
+    credit_applied_chf: '0.00',
+    amount_due_chf: overrides.total_chf ?? '238.87',
     currency: 'CHF',
     energy_summary: null,
     items: [
@@ -215,6 +219,28 @@ describe('PublicInvoicePage rendering', () => {
         const { container, unmount } = await renderPage()
         expect(container.querySelector('.public-invoice-kpi:last-child .kpi-value')?.textContent).toBe('0\u00a0%')
         expect(container.textContent).toContain('Grid 50% - A')
+        unmount()
+    })
+
+    const credited = { credit_applied_chf: '12.33', amount_due_chf: '67.65' }
+    const payout = { total_chf: '-8.00', amount_due_chf: '-8.00' }
+    it.each([
+        [{ credit_applied_chf: '80.00', amount_due_chf: '0.00', due_date: '2001-01-01' }, 'pages.publicInvoice.nothingDue', '0.00', undefined],
+        [credited, 'invoice.payment.due', '67.65', 'pages.publicInvoice.billedAfterCredit'],
+        [{ ...credited, due_date: '2001-01-01' }, 'invoice.payment.overdue', '67.65', 'pages.publicInvoice.billedAfterCredit'],
+        [{ ...credited, status: 'paid', is_paid: true }, 'invoice.payment.paid', '67.65', undefined],
+        [{ ...credited, status: 'cancelled' }, 'invoice.status.cancelled', '0.00', undefined],
+        [{ total_chf: '0.00', amount_due_chf: '0.00' }, 'pages.publicInvoice.nothingDue', '0.00', undefined],
+        [payout, 'pages.publicInvoice.payout', '8.00', undefined],
+        [{ ...payout, status: 'paid', is_paid: true }, 'pages.publicInvoice.paidOut', '8.00', undefined],
+        [{}, 'invoice.payment.due', '80.00', 'pages.publicInvoice.billedAmount'],
+    ] as const)('pairs the recipient label with the issued amount for %j', async (fields, label, amount, caption) => {
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ language: 'de', total_chf: '80.00', ...fields })))
+        const { container, unmount } = await renderPage()
+        expect(container.querySelector('.public-invoice-status')?.textContent).toBe(label)
+        expect(container.querySelector('.public-invoice-amount')?.textContent).toBe(`CHF${amount}`)
+        expect(container.querySelector('.public-invoice-total > .muted')?.textContent).toBe(caption)
+        if (label === 'invoice.payment.overdue') expect(container.querySelector('.public-invoice-credit')?.textContent).toContain('80.00')
         unmount()
     })
 

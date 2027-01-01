@@ -8,7 +8,7 @@ import { Badge } from './Badge'
 import { openInvoicePdf } from '../lib/api/invoices'
 import { CHF_PREFIX, formatChfAmount } from '../lib/numbers'
 import type { Invoice } from '../types/api'
-import { hasCreditApplied } from '../features/invoices/invoiceCredits'
+import { showAmountDue } from '../features/invoices/invoiceCredits'
 import { isPartlyPaid, paymentState } from '../features/invoices/invoiceStatus'
 import { IssueText } from './IssueText'
 
@@ -83,7 +83,7 @@ export function InvoiceTotal({ invoice, currency = true }: {
     return (
         <>
             <InvoiceAmount value={invoice.total_chf} currency={currency} />
-            {hasCreditApplied(invoice) && (
+            {showAmountDue(invoice) && (
                 <small className="muted invoice-amount-due" style={{ display: 'block' }}>
                     {t('invoice.amountDue')}: <InvoiceAmount value={invoice.amount_due_chf} currency={currency} />
                 </small>

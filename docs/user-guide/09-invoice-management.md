@@ -985,6 +985,7 @@ records no payment.
 - **Partial credits** cannot exceed the payments received minus any earlier
   partial credits. If the invoice was settled by credit alone, reverse it
   and generate it again instead.
+  With five-Rappen rounding, the limit uses the amounts entered before rounding.
 
 ### Refunding a credit note
 

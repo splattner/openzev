@@ -37,6 +37,15 @@ export function refreshInvoiceViews(queryClient: QueryClient) {
     }
 }
 
+export function refreshCreditViews(client: QueryClient, invoice: Invoice) {
+    // Adjustments leave updated_at unchanged. Refetch instead of overwriting a newer response.
+    void client.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoice.id) })
+    void client.invalidateQueries({ queryKey: queryKeys.zev.participants(invoice.zev) })
+    void client.invalidateQueries({ queryKey: queryKeys.inbox.all })
+    void client.invalidateQueries({ queryKey: queryKeys.invoices.dashboard() })
+    refreshInvoiceViews(client)
+}
+
 export function refreshAfterInvoiceDelete(queryClient: QueryClient, invoiceId: string) {
     queryClient.removeQueries({ queryKey: queryKeys.invoices.detail(invoiceId) })
     refreshInvoiceViews(queryClient)

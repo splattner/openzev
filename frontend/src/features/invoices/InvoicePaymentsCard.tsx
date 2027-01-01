@@ -139,6 +139,7 @@ export function InvoicePaymentsCard({
             <RecordPaymentModal
                 isOpen={recording}
                 isPending={paymentPending}
+                updatedAt={invoice.updated_at}
                 outstandingChf={invoice.outstanding_chf}
                 onClose={() => setRecording(false)}
                 onSubmit={(values) => recordPayment(invoice.id, values, () => setRecording(false))}

@@ -37,7 +37,7 @@ vi.mock('../src/lib/api/invoices', () => ({
 const invoice: Invoice = {
     id: 'i1', invoice_number: 'INV-1', zev: 'z1', zev_name: 'Community A', participant: 'p1', participant_name: 'Anna',
     period_start: '2026-02-01', period_end: '2026-02-28', status: 'sent', total_chf: '100.00',
-    paid_chf: '0.00', outstanding_chf: '100.00', payments: [],
+    paid_chf: '0.00', outstanding_chf: '100.00', payments: [], updated_at: '2026-03-01T08:00:00.000123Z',
     allowed_actions: ['send_email', 'mark_paid', 'record_payment'],
 }
 
@@ -120,7 +120,7 @@ describe('InvoicePaymentsCard', () => {
         const { container, root } = await renderCard({ ...invoice, outstanding_chf })
         await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')?.click() })
         const form = document.querySelector('form')!
-        const input = form.querySelector<HTMLInputElement>('input[type="number"]')!
+        const input = form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
         expect(input.value).toBe('')
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '10')
@@ -142,11 +142,61 @@ describe('InvoicePaymentsCard', () => {
         await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')?.click() })
         const form = document.querySelector('form') as HTMLFormElement
         expect(form).toBeTruthy()
-        expect((form.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('100.00')
+        expect((form.querySelector('input[inputmode="decimal"]') as HTMLInputElement).value).toBe('100.00')
         await act(async () => { form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
         expect(recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount_chf: '100.00', note: '' }))
         expect(client.getQueryData(queryKeys.invoices.detail(invoice.id))).toEqual(settled)
         expect(onChanged).toHaveBeenCalledExactlyOnceWith()
+        act(() => root.unmount())
+        container.remove()
+    })
+
+    it('rejects fractional cents even on form submission and accepts local decimal input', async () => {
+        recordPayment.mockClear().mockResolvedValue(invoice)
+        const { container, root } = await renderCard(invoice)
+        await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')!.click() })
+        const form = document.querySelector<HTMLFormElement>('.form-modal form')!
+        const amount = form.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+        const enter = (value: string) => act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, value)
+            amount.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        await act(async () => { amount.focus() })
+        await enter('12,')
+        expect(amount.hasAttribute('aria-invalid')).toBe(false)
+        expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+        await act(async () => { amount.blur() })
+        expect(form.textContent).toContain('common.amountFormat')
+        for (const [invalid, message] of [
+            ['99.999', 'common.amountPrecision'], ['99,999', 'common.amountPrecision'],
+            ['1e1', 'common.amountFormat'], ['abc', 'common.amountFormat'], ['1’000.00', 'common.amountFormat'],
+            ['100.01', 'pages.invoiceDetail.payments.amountTooHigh'],
+            ['-1', 'common.amountPositive'], ['0', 'common.amountPositive'], ['', 'common.amountPositive'],
+        ]) {
+            await enter(invalid)
+            expect(amount.getAttribute('aria-invalid')).toBe('true')
+            expect(form.textContent).toContain(message)
+            expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+            await act(async () => { form.requestSubmit() })
+        }
+        expect(recordPayment).not.toHaveBeenCalled()
+        await enter('0,29')
+        await act(async () => { form.requestSubmit() })
+        expect(recordPayment).toHaveBeenCalledExactlyOnceWith('i1', expect.objectContaining({ expected_updated_at: invoice.updated_at, expected_outstanding_chf: '100.00', amount_chf: '0.29' }))
+        act(() => root.unmount())
+        container.remove()
+    })
+
+    it('closes a stale payment and reloads the balance', async () => {
+        recordPayment.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: 'invoice_balance_changed', detail: 'Check payments' } } })
+        const { container, root, client, onChanged } = await renderCard(invoice)
+        const detail = queryKeys.invoices.detail(invoice.id)
+        client.setQueryData(detail, invoice)
+        await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')!.click() })
+        await act(async () => { document.querySelector<HTMLFormElement>('.form-modal form')!.requestSubmit() })
+        expect(document.querySelector('.form-modal form')).toBeNull()
+        expect(client.getQueryState(detail)?.isInvalidated).toBe(true)
+        expect(onChanged).toHaveBeenCalledOnce()
         act(() => root.unmount())
         container.remove()
     })

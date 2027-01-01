@@ -7,18 +7,19 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { todayBusinessIso } from '../../lib/dates'
 import { formatChf, parseChf } from '../../lib/numbers'
-
-export type RecordPaymentValues = { amount_chf: string; paid_on: string; note: string }
+import type { RecordPaymentRequest } from '../../types/api'
+import { useInvoiceAmount } from './invoiceAmounts'
 
 type RecordPaymentModalProps = {
     isOpen: boolean
     isPending: boolean
     /** What is still owed; the amount defaults to it and may not exceed it. */
     outstandingChf?: string
+    updatedAt?: string
     /** Invoice label for list context. */
     invoiceNumber?: string
     onClose: () => void
-    onSubmit: (values: RecordPaymentValues) => void
+    onSubmit: (values: RecordPaymentRequest) => void
 }
 
 /** Books money received against a sent invoice, in full or in part (#388). */
@@ -32,27 +33,29 @@ export function RecordPaymentModal({ isOpen, ...rest }: RecordPaymentModalProps)
     )
 }
 
-function RecordPaymentForm({ isPending, outstandingChf, invoiceNumber, onClose, onSubmit }: Omit<RecordPaymentModalProps, 'isOpen'>) {
+function RecordPaymentForm({ isPending, outstandingChf: initialOutstanding, updatedAt, invoiceNumber, onClose, onSubmit }: Omit<RecordPaymentModalProps, 'isOpen'>) {
     const { t } = useTranslation()
     const today = todayBusinessIso()
+    const [{ reviewedAt, outstandingChf }] = useState({ reviewedAt: updatedAt, outstandingChf: initialOutstanding })
     const limit = parseChf(outstandingChf)
     const [amount, setAmount] = useState(() => limit?.toFixed(2) ?? '')
     const [paidOn, setPaidOn] = useState<string | null>(today)
     const [note, setNote] = useState('')
 
-    const value = Number(amount)
+    const stale = !reviewedAt || reviewedAt !== updatedAt || outstandingChf !== initialOutstanding
+    const { value, focusEvents, error } = useInvoiceAmount(amount, outstandingChf ?? '', 'invoiceDetail.payments')
     const amountError = limit === null
         ? t('pages.invoiceDetail.payments.outstandingUnavailable')
-        : !(value > 0)
-            ? t('pages.invoiceDetail.payments.amountPositive')
-            : value > limit
-                ? t('pages.invoiceDetail.payments.amountTooHigh', { amount: formatChf(limit) })
-                : null
+        : stale ? undefined : error
+    const disabled = limit === null || stale || !value || !paidOn
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault()
-        if (isPending || amountError || !paidOn) return
-        onSubmit({ amount_chf: value.toFixed(2), paid_on: paidOn, note: note.trim() })
+        if (isPending || stale || limit === null || outstandingChf === undefined || !value || !paidOn) return
+        onSubmit({
+            expected_updated_at: reviewedAt, expected_outstanding_chf: outstandingChf,
+            amount_chf: value, paid_on: paidOn, note: note.trim(),
+        })
     }
 
     return (
@@ -62,19 +65,20 @@ function RecordPaymentForm({ isPending, outstandingChf, invoiceNumber, onClose, 
                     {t('pages.invoiceDetail.payments.invoiceContext', { number: invoiceNumber })}
                 </p>
             ) : null}
-            {limit !== null && (
+            {stale ? (
+                <p role="alert" className="text-error m-0 grid-span-full">{t('apiErrors.invoiceBalanceChanged')}</p>
+            ) : limit !== null ? (
                 <p className="muted m-0 grid-span-full">
                     {t('pages.invoiceDetail.payments.outstandingHint', { amount: formatChf(limit) })}
                 </p>
-            )}
+            ) : null}
             <label>
                 <span>{t('pages.invoiceDetail.payments.amount')}</span>
                 <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="0.01"
-                    min="0.01"
-                    max={limit ?? undefined}
+                    {...focusEvents}
+                    disabled={isPending}
                     value={amount}
                     onChange={(event) => setAmount(event.target.value)}
                     aria-invalid={amountError ? true : undefined}
@@ -85,13 +89,14 @@ function RecordPaymentForm({ isPending, outstandingChf, invoiceNumber, onClose, 
             </label>
             <label>
                 <span>{t('pages.invoiceDetail.payments.paidOn')}</span>
-                <CivilDateInput value={paidOn} onChange={setPaidOn} maxDate={today} clearable={false} />
+                <CivilDateInput disabled={isPending} value={paidOn} onChange={setPaidOn} maxDate={today} clearable={false} />
             </label>
             <label className="grid-span-full">
                 <span>{t('pages.invoiceDetail.payments.note')}</span>
                 <input
                     type="text"
                     maxLength={500}
+                    disabled={isPending}
                     value={note}
                     placeholder={t('pages.invoiceDetail.payments.notePlaceholder')}
                     onChange={(event) => setNote(event.target.value)}
@@ -100,7 +105,7 @@ function RecordPaymentForm({ isPending, outstandingChf, invoiceNumber, onClose, 
             <FormModalFooter
                 onCancel={onClose}
                 isPending={isPending}
-                disabled={!!amountError || !paidOn}
+                disabled={disabled}
                 submitIcon={<FontAwesomeIcon icon={faMoneyBillWave} fixedWidth />}
                 submitLabel={t('pages.invoiceDetail.payments.record')}
             />

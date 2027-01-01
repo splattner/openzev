@@ -453,8 +453,9 @@ of the billing hub, route `/billing/payments`.
   Whole invoice numbers in free text rank ahead of exact outstanding amounts.
   Break ties by payer name (ignoring titles), due date and invoice number.
   Preselect a sole match. Show the outstanding amount below the selected
-  invoice. Reject fractional cents and guard against double clicks. Send the
-  same original balance on retry after a lost response. Report any remainder.
+  invoice. Accept a comma or point, reject fractional cents and guard against
+  double clicks. An offline assignment fails immediately. Only an explicit
+  retry resubmits the original balance after a lost response. Report any remainder.
 - Only writers see actions on open payments. Left-align the buttons under
   the actions heading in tables and on a full-width line below the outcome
   in cards. **Assign** comes first with a compact outline and lines up across
@@ -499,7 +500,8 @@ Requests use `src/lib/api/bankPayments.ts`. Components, the focus hook and
   `backend/backups/` cover section 9.
 - `frontend/tests/bank-payments.test.ts` (34 tests) covers paging, header and card sorting,
   choices, amount display and default amounts, several files with one failure, empty state,
-  booking in full and in part, double click, refusal, row action visibility
+  booking in full and in part, double click, explicit retry after reconnect,
+  refusal, row action visibility
   and order, focus after Escape, Cancel and row removal, warnings about
   deleting payer details, closing with a note and read-only access.
 - `frontend/screenshots/billing-presentation.spec.ts` checks that **Assign**

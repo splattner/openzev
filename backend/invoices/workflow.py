@@ -25,7 +25,7 @@ SELECT FOR UPDATE. SQLite ignores that clause, so only PostgreSQL exercises
 the row-lock guarantee. Email delivery takes the lock after SMTP completes.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
@@ -37,7 +37,7 @@ from notifications import producers as notification_producers
 from tariffs.dynamic import protocol
 from tariffs.dynamic.adapters import DynamicApiVersion
 from zev import access
-from zev.locks import lock_participant_links
+from zev.locks import lock_participant_links, lock_zev_key_share
 from zev.models import VatMode
 
 from .job_recovery import pending_pdf
@@ -60,9 +60,10 @@ class InvoiceWorkflowError(Exception):
     analysis tools.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, code: str | None = None) -> None:
         super().__init__(message)
         self.user_message: str = message
+        self.code = code
 
 
 class InvoiceApprovalError(InvoiceWorkflowError):
@@ -78,6 +79,10 @@ class InvoicePaymentError(InvoiceApprovalError):
 
     def __init__(self, message: str, code: str = "invalid_payment_data", **params):
         super().__init__(message, code, **params)
+
+
+class InvoiceConflict(InvoiceWorkflowError):
+    """The notes or balance reviewed by the manager changed."""
 
 
 def market_evidence():
@@ -308,6 +313,7 @@ def _mirror_status(invoice: Invoice, locked: Invoice) -> None:
 def record_payment(
     invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str = "", user=None, bank_transaction=None,
     cap_at_outstanding: bool = False, notify_paid: bool = True,
+    expected_outstanding_chf: Decimal | None = None, expected_updated_at: datetime | None = None,
 ) -> dict:
     """Book a payment against a sent invoice. Returns the ``before`` diff dict
     with the new ``payment`` under its own key.
@@ -321,20 +327,26 @@ def record_payment(
     An explicit amount must still fit when the lock is acquired.
     """
     with transaction.atomic():
+        if expected_updated_at is not None:
+            lock_zev_key_share(invoice.zev_id)
         locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
+        due = amount_due(locked)
+        outstanding = due - paid_chf(locked.pk)
+        # Removing another payment can restore the reviewed balance after a lost response.
+        if ((expected_outstanding_chf is not None and outstanding != expected_outstanding_chf)
+                or (expected_updated_at is not None and locked.updated_at != expected_updated_at)):
+            raise InvoiceConflict("The invoice changed. Check the payments.", code="invoice_balance_changed")
         if locked.status != InvoiceStatus.SENT:
             _mirror_status(invoice, locked)
             raise InvoiceWorkflowError(
                 "Invoice is already fully paid." if locked.status == InvoiceStatus.PAID
                 else "Only sent invoices can receive payments."
             )
-        due = amount_due(locked)
         if due <= 0:
             raise InvoiceWorkflowError(
                 "The credit applied covers this invoice. Mark it as paid instead."
                 if locked.total_chf > 0 else "This invoice has nothing to collect. Mark it as paid instead."
             )
-        outstanding = due - paid_chf(locked.pk)
         if cap_at_outstanding:
             amount_chf = min(amount_chf, outstanding)
         if amount_chf <= 0:
@@ -521,6 +533,7 @@ def _credited_totals(invoice_pk) -> dict[str, Decimal]:
 
 def correct_invoice(
     invoice: Invoice, *, kind: str, reason: str, amount_chf: Decimal | None = None, user=None,
+    expected_credit_count: int | None = None,
 ) -> dict:
     """Correct an invoice that received money by issuing a credit note.
 
@@ -529,8 +542,8 @@ def correct_invoice(
     back) and the ``released_chf`` of credit freed again.
 
     * ``reversal``: credits the cash received, less any earlier partial credit,
-      cancels the invoice and releases the credit that was applied to it, so
-      the participant gets back exactly what they paid and used. An invoice
+      subject to the community's rounding rule. It cancels the invoice and
+      releases the credit that was applied to it. An invoice
       settled entirely by credit is cancelled and releases its credit without
       issuing a credit note. The period can then be regenerated.
     * ``adjustment``: credits ``amount_chf`` (up to the cash received and not
@@ -546,7 +559,12 @@ def correct_invoice(
         # Credit numbering locks the ZEV after the invoice. Anonymisation takes
         # those rows in reverse order, under the exclusive participant-link lock.
         lock_participant_links(invoice.zev_id, shared=True)
+        lock_zev_key_share(invoice.zev_id)
         locked = Invoice.objects.select_for_update(of=("self",)).select_related("zev", "participant__party").get(pk=invoice.pk)
+        # Notes are never removed, so their count identifies what the manager reviewed.
+        if (kind == CreditKind.ADJUSTMENT and expected_credit_count is not None
+                and locked.credits.count() != expected_credit_count):
+            raise InvoiceConflict("Credit notes changed. Check them before correcting again.", code="invoice_credits_changed")
         received = paid_chf(locked.pk)
         if locked.status not in (InvoiceStatus.SENT, InvoiceStatus.PAID):
             _mirror_status(invoice, locked)
@@ -587,7 +605,9 @@ def correct_invoice(
         rounding = rounding_difference(amount, rounding_step(locked.zev)) if amount > 0 else Decimal("0")
         if amount > 0 and amount + rounding <= 0:
             if kind == CreditKind.ADJUSTMENT:
-                raise InvoiceWorkflowError("The credit rounds to CHF 0.00. Enter at least CHF 0.03.")
+                raise InvoiceWorkflowError(
+                    "The credit rounds to CHF 0.00. Enter at least CHF 0.03.", code="credit_rounds_to_zero",
+                )
             # The remaining credit rounds to zero.
             amount, rounding = Decimal("0"), Decimal("0")
 
@@ -622,7 +642,10 @@ def correct_invoice(
     return {"status": before_status, "credit": credit, "released_chf": released}
 
 
-def refund_credit(credit: Credit, *, refunded_on, note: str = "", user=None) -> dict:
+def refund_credit(
+    credit: Credit, *, expected_remaining_chf: Decimal, expected_refunded_chf: Decimal,
+    refunded_on, note: str = "", user=None,
+) -> dict:
     """Pay out what remains of a credit instead of setting it against an
     invoice. Returns ``{"amount": Decimal}`` for the audit event.
 
@@ -631,8 +654,13 @@ def refund_credit(credit: Credit, *, refunded_on, note: str = "", user=None) -> 
     is not refundable until that draft is deleted or cancelled.
     """
     with transaction.atomic():
+        # Restore and purge take the ZEV before its credits. The audit needs the ZEV too.
+        lock_zev_key_share(credit.zev_id)
         locked = Credit.objects.select_for_update().get(pk=credit.pk)
-        remaining = credit_remaining(locked.pk)
+        remaining = credit_remaining(locked.pk).quantize(_CENT)
+        # A released draft can restore the same remainder, so compare the refunded total too.
+        if remaining != expected_remaining_chf or locked.refunded_chf != expected_refunded_chf:
+            raise InvoiceConflict("The credit balance changed. Check the amount paid out.", code="credit_balance_changed")
         if remaining <= 0:
             raise InvoiceWorkflowError("Nothing remains to refund.")
         if refunded_on > timezone.localdate():
