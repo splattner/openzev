@@ -32,7 +32,8 @@ Neue Personen können sich selbst registrieren und ihren ZEV ohne Beteiligung ei
 2. Geben Sie Ihre **E-Mail-Adresse** ein. Sie dient als Anmeldename.
 3. Wählen Sie **Bestätigungslink anfordern**.
 
-Der Dialog zeigt bei einer erfolgreichen Anfrage dieselbe Bestätigung. Eine offene Registrierung
+Der Dialog zeigt bei jeder angenommenen Anfrage dieselbe Bestätigung.
+Die E-Mail kann einige Minuten später eintreffen. Eine offene Registrierung
 kann einen neuen Bestätigungslink erhalten. openZEV sendet normalerweise höchstens einen Link pro
 Adresse alle 15 Minuten. Bestehende Konten erhalten keine Registrierungs-E-Mail.
 

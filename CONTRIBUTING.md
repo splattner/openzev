@@ -89,9 +89,11 @@ VITE_DEV_PROXY_TARGET=http://localhost:8000 npm run dev
 Vite normally proxies API requests to the Compose service `backend`. The
 override above points it at the local Django server.
 
-For invoice emails, PDF generation and dynamic tariff refreshes, run Valkey
-or Redis. Start the Celery worker and a single Beat scheduler in separate
-terminals with the backend environment active.
+For signup and password reset emails, invoice emails, PDF generation and dynamic
+tariff refreshes, run Valkey or Redis. Use the same `CACHE_URL` and `SECRET_KEY`
+for Django and Celery to decrypt queued requests. Start the Celery
+worker and a single Beat scheduler in separate terminals with the backend
+environment active.
 
 ```bash
 cd backend

@@ -89,9 +89,10 @@ the same container), a Celery worker, one Celery Beat scheduler, PostgreSQL and
 Valkey on one host. Only the loopback-bound port `127.0.0.1:8080` is published;
 PostgreSQL and Valkey are reachable only on the compose network. The images are
 signed with cosign and come with an SBOM.
-Keep the shared Valkey cache supplied by Compose: registration reservations and
-throttles must be shared across backend workers; an in-memory cache is local to
-each process.
+
+Keep the shared Valkey cache supplied by Compose. The API and Celery workers
+use it for signup and password reset requests, reservations and rate limits.
+They need the same `CACHE_URL` and `SECRET_KEY`.
 
 ### 1. Download the release files
 
@@ -646,6 +647,13 @@ Both application images now omit the MySQL driver.
 If the PostgreSQL major version and mount are unchanged, [adopt the existing database](12-troubleshooting.md#upgrade-an-existing-compose-database).
 Changing `OPENZEV_VERSION` alone leaves old stacks using the administrator.
 
+**Signup and password reset emails.** Older Celery workers discard the new
+delivery task. Pause requests to `/api/v1/auth/register/` and
+`/api/v1/auth/password-reset/` at the proxy during the Compose or Helm update.
+Resume once migrations have finished and all workers are current. Check the
+workers' SMTP settings, `FRONTEND_URL` and registration override against the
+API configuration.
+
 **Invoice email recovery.** Before upgrading across `invoices.0036`, let queued
 invoice jobs finish. The first recovery check also looks at older invoices.
 If the latest email log shows a send at or after approval at least 30 minutes
@@ -955,7 +963,8 @@ Then:
 4. **Self-registration is on by default.** Anyone who can reach the sign-in page
    can register, verify their email and create a community as its issuer and manager.
    To limit sign-up, turn it off under **Platform → Settings → Functions**,
-   or set `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
+   or set `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env` and recreate
+   the application and worker containers.
 
 Before opening access to others, check a second administrator can sign in.
 For lost credentials, follow the [recovery procedure](11-roles-and-permissions.md#locked-out).

@@ -345,7 +345,7 @@ export const it = {
             title: 'Reimposta la password',
             description: 'Inserisca l’indirizzo e-mail del suo account per richiedere un link per reimpostare la password.',
             submit: 'Invia il link',
-            success: 'Se è possibile reimpostare la password per e-mail, le abbiamo inviato un link valido per un’ora. Attenda 15 minuti prima di richiederne un altro.',
+            success: 'Se può reimpostare la password per e-mail, controlli la posta tra qualche minuto. Il link è valido per un’ora. Attenda 15 minuti prima di richiederne un altro.',
             back: 'Torna all\'accesso',
         },
         reset: {

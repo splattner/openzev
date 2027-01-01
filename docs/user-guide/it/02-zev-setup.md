@@ -30,7 +30,8 @@ I nuovi utenti possono registrarsi e creare il loro RCP senza il coinvolgimento 
 2. Inserisca il suo **Indirizzo e-mail**. È il suo nome di accesso.
 3. Selezioni **Richiedi il link di verifica**.
 
-La finestra di dialogo mostra la stessa conferma per tutte le richieste riuscite. Per una
+La finestra di dialogo mostra la stessa conferma per tutte le richieste accettate.
+L’e-mail può impiegare qualche minuto ad arrivare. Per una
 registrazione in sospeso è possibile ricevere un nuovo link. Di norma openZEV invia al massimo un
 link per indirizzo ogni 15 minuti. Gli account già attivi non ricevono l’e-mail di registrazione.
 

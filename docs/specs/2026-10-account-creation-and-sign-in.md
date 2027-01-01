@@ -217,9 +217,10 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
 - Email change (`me/email-change/` → `confirm-email-change/`) needs the current password, a
   signed 24-hour link to the new address that dies when the password or address changes, and
   notifies the old address.
-- `POST /auth/register/` always answers 201 with the same text, whether or not the address
-  is usable; a 15-minute per-address mail cooldown is held in the cache and the request
-  fails closed (`RegistrationUnavailable`) if the cache is down.
+- Valid, admitted `POST /auth/register/` requests answer 201 with the same text
+  for every address. The request fails closed (`RegistrationUnavailable`) on
+  a cache outage. Signup and password reset use separate 15-minute per-address
+  cooldowns and the [same asynchronous delivery rules](2026-03-community-and-access.md#52a-signup-and-password-reset-mail).
 
 ### 5.7 OAuth
 
@@ -314,14 +315,16 @@ into the attacker's account.
 
 - Gated by the `zev_self_registration_enabled` feature flag (default on); the login page
   reads `GET /auth/registration-enabled/`.
-- Re-registering a pending address resends a link and retires earlier ones after delivery.
+- The worker rechecks the flag and account state before creating a pending
+  account and issuing its first link. Re-registering a pending address resends a link and retires earlier ones after delivery.
   An address that already has an active account, an invitation, or any consumed token gets
   the same neutral answer and no mail.
 
 ### 5.9 Recovery
 
 - **Forgot password** ([#1006](https://github.com/splattner/openzev/issues/1006)):
-  `POST /auth/password-reset/` sends a signed one-hour link to an active account
+  `POST /auth/password-reset/` queues a request. The worker issues a signed
+  one-hour link to an unchanged active account
   with an email address and either a usable password or a requirement to sign in
   independently (`zev.services.requires_independent_login`). This includes an
   invitee or self-registrant who activated the account without setting a password.
@@ -441,7 +444,7 @@ The uniqueness rules are covered by `accounts/test_unique_email.py` (constraint,
 `accounts.0026`) and `zev/test_participant_account_email.py`. The paths above are covered by
 `accounts/tests.py`, `test_oauth.py`, `test_passkeys.py`, `test_mfa.py`,
 `test_mfa_enforcement.py`, `test_api_keys.py`, `test_impersonation.py`,
-`test_session_hardening.py`, `test_registration_concurrency.py`,
+`test_session_hardening.py`, `test_registration_concurrency.py`, `test_link_mail.py`, `test_password_reset.py`,
 `test_admin_account_actions.py`, `zev/test_login_protection.py`, `zev/test_onboarding.py`
 and `zev/test_access_api.py`.
 

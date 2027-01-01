@@ -56,7 +56,7 @@ test('a verified signup can reset by email, sign in and create a ZEV after a pro
   await page.getByRole('link', { name: 'Reset your password' }).click()
   await page.locator('input[type=email]').fill(email)
   await page.getByRole('button', { name: 'Send reset link' }).click()
-  await expect(page.locator('form [role=status]')).toContainText('we sent you a link')
+  await expect(page.locator('form [role=status]')).toContainText('check your inbox in a few minutes')
 
   await page.goto('/reset-password#token=reset')
   await page.locator('[name=newPassword]').fill(password)

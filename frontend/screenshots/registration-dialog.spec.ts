@@ -87,6 +87,20 @@ test('password limits preserve retry guidance and access to recovery', async ({ 
   expect(errors).toEqual([])
 })
 
+test('password reset gives inbox guidance without claiming delivery', async ({ page }) => {
+  const errors: string[] = []
+  await openLogin(page, false, errors)
+  await page.route('**/api/v1/auth/password-reset/', route => route.fulfill({ status: 202, json: { detail: 'Accepted' } }))
+  await page.getByRole('link', { name: 'Forgot your password?' }).click()
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Email address' }).fill('recovery@example.test')
+  await page.getByRole('button', { name: 'Send reset link' }).click()
+  await expect(page.locator('form [role="status"]')).toHaveText(
+    'If you can reset your password by email, check your inbox in a few minutes. The link works for one hour. Wait 15 minutes before requesting another.',
+  )
+  expect(errors).toEqual([])
+})
+
 test('public registration retains a pending request across dismissal', async ({ page }, testInfo) => {
   const registrationPath = '/api/v1/auth/register/'
   const address = 'signup@example.test'

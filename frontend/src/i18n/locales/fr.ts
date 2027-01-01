@@ -345,7 +345,7 @@ export const fr = {
             title: 'Réinitialiser votre mot de passe',
             description: 'Saisissez l’adresse e-mail de votre compte pour demander un lien de réinitialisation du mot de passe.',
             submit: 'Envoyer le lien',
-            success: 'Si vous pouvez réinitialiser votre mot de passe par e-mail, nous vous avons envoyé un lien valable une heure. Attendez 15 minutes avant d’en demander un autre.',
+            success: 'Si vous pouvez réinitialiser votre mot de passe par e-mail, consultez votre boîte de réception dans quelques minutes. Le lien est valable une heure. Attendez 15 minutes avant d’en demander un autre.',
             back: 'Retour à la connexion',
         },
         reset: {

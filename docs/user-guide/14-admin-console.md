@@ -339,10 +339,14 @@ Email verification, OAuth callbacks and link use log separate events.
 Older sign-ins may only have one of those events.
 
 For email-change delivery failures, filter action type `auth.email_change.failed`
-and status **Failed**; the event metadata identifies `mail_failed`. Operators
-should monitor these events and the registration issuance/send/cleanup error
-logs, since public confirmation responses deliberately do not report mail failure.
-Alert on registration cache-unavailable `503` responses as well.
+and status **Failed**. The event metadata identifies `mail_failed`.
+
+Signup and password reset confirmations give no delivery status. Monitor API
+logs for `Could not queue account link`. Cache outages return `503` for signup
+and the usual `202` for password reset. Alert on queue delays approaching five
+minutes and repeated missing or expired requests from `accounts.tasks.deliver_account_link`.
+Keep worker capacity available during backups and invoice runs. If no email
+arrives, ask the person to try again 15 minutes after the last request.
 
 ### Download a filtered audit log
 
@@ -754,10 +758,12 @@ Example:
 FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false
 ```
 
-After changing environment variables, restart the backend service (and frontend if needed):
+Apply changes to `.env` to both the application and the Celery worker. A
+restart keeps the old values. Run the following in the release directory to
+recreate the affected containers.
 
 ```bash
-docker compose restart backend frontend
+docker compose up -d
 ```
 
 ### Example: Disable ZEV Self Registration

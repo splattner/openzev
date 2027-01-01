@@ -91,7 +91,7 @@ Invoice routes are not in the OpenAPI contract yet.
 - `totp_not_configured` means that setup cannot start because the MFA keys are missing or malformed.
   Its English `detail` names the setting for API clients. The translated message does not.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
-  throttle or mail reservation cache fails. Success responses stay unchanged.
+  throttle, mail reservation or encrypted job cache fails. Success responses stay unchanged.
 
 A [Forecast.solar source](2026-10-live-energy-data.md#5-api-contracts) whose plant has no roof planes or whose
 building has no coordinates is refused with HTTP 400 and `forecast_setup_missing`.
@@ -238,7 +238,7 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | Tests | Contract checked |
 |---|---|
 | `accounts/tests.py` · `PasswordLoginAuditTests` (7) | `test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong` compares the 401, header and audit for wrong passwords and unknown emails. `test_an_unknown_username_is_audited_with_the_attempted_identifier` and `test_an_inactive_account_login_is_audited_as_a_failure` check the same code. `test_missing_password_and_malformed_email_keep_field_errors` checks both 400 field lists. |
-| `accounts/tests.py` · `RegistrationTests` (34) | `test_cache_outages_return_a_controlled_error_before_issuance` checks the 503 for both failures. |
+| `accounts/tests.py` · `RegistrationTests` (35) | `test_cache_outages_return_a_controlled_error_before_issuance` checks the coded 503 for throttle and reservation failures. `test_link_mail.py::test_failed_cache_write_does_not_publish_or_leak_a_reservation` covers the job cache write. |
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (4) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
 | `accounts/test_mfa.py` · `UnreadableTotpSecretTests` (4) | Both 503 codes for a missing, wrong and malformed key, and the uncoded 400 without a valid challenge. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |

@@ -329,10 +329,15 @@ Bei älteren Anmeldungen ist unter Umständen nur eines dieser Ereignisse protok
 
 Um fehlgeschlagene Zustellungen bei E-Mail-Änderungen zu finden, filtern Sie nach **Aktionscode**
 `auth.email_change.failed` und dem Status **Fehlgeschlagen**. Die Metadaten nennen `mail_failed`.
-Öffentliche Bestätigungsantworten geben bewusst keine Auskunft über Versandfehler. Betreiber sollten
-daher diese Ereignisse und die Fehlerprotokolle für das Erstellen, Versenden und Bereinigen von
-Registrierungslinks überwachen. Richten Sie auch eine Warnung für `503`-Antworten ein, die auf einen
-nicht verfügbaren Registrierungs-Cache zurückgehen.
+
+Die Bestätigung bei Registrierung und Passwortzurücksetzung sagt nichts über den
+Versand aus. Achten Sie in den API-Logs auf `Could not queue account link`. Bei
+Cache-Ausfällen meldet die Registrierung `503`, die Passwortzurücksetzung wie gewohnt
+`202`. Richten Sie einen Alarm ein, wenn die Wartezeit in der Queue fünf Minuten
+erreicht oder `accounts.tasks.deliver_account_link` wiederholt fehlende oder abgelaufene
+Anfragen meldet. Halten Sie auch bei Backups und Rechnungsläufen Worker-Kapazität frei.
+Bleibt die E-Mail aus, bitten Sie die betroffene Person, es 15 Minuten nach der letzten
+Anfrage erneut zu versuchen.
 
 ### Gefiltertes Audit-Log herunterladen
 
@@ -770,11 +775,12 @@ Beispiel:
 FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false
 ```
 
-Nach dem Ändern von Umgebungsvariablen starten Sie den Backend-Dienst (und bei Bedarf das Frontend)
-neu:
+Übernehmen Sie Änderungen an `.env` für die Anwendung und den Celery-Worker. Bei einem
+Neustart bleiben die alten Werte erhalten. Erstellen Sie die betroffenen Container im
+Release-Verzeichnis neu.
 
 ```bash
-docker compose restart backend frontend
+docker compose up -d
 ```
 
 ### Beispiel: Selbstregistrierung deaktivieren

@@ -11,7 +11,7 @@ from django.db import connection, connections, transaction
 from rest_framework.test import APIClient
 
 from accounts.models import EmailVerificationToken, User, UserRole
-from testing.helpers import authenticate, make_user
+from testing.helpers import authenticate, delivered_token, make_user
 
 
 @pytest.mark.django_db(transaction=True)
@@ -98,18 +98,21 @@ def test_delivery_does_not_reverse_a_completed_transition(action):
     old = EmailVerificationToken.objects.create(user=user, token="old-link")
     admin = make_user("send_admin", UserRole.ADMIN)
 
-    def send(account, token, *, language):
+    def send(message, **kwargs):
         assert not connection.in_atomic_block
-        assert EmailVerificationToken.objects.filter(pk=token.pk).exists()
+        token = user.email_verification_tokens.exclude(pk=old.pk).get()
+        mail.outbox.append(message)
+        value = delivered_token(token)
         client = APIClient()
         if action == "cancel":
             authenticate(client, admin)
             response = client.patch(f"/api/v1/auth/users/{user.pk}/", {"is_active": False}, format="json")
         else:
-            response = client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+            response = client.post("/api/v1/auth/verify-email/", {"token": value}, format="json")
         assert response.status_code == 200, response.data
+        return 1
 
-    with patch("accounts.views._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail.EmailMessage.send", autospec=True, side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
     assert response.status_code == 201
     user.refresh_from_db()
@@ -123,19 +126,24 @@ def test_late_delivery_cleanup_preserves_a_newer_link():
     cache.clear()
     issued = []
 
-    def send(user, token, *, language):
+    def send(message, **kwargs):
         assert not connection.in_atomic_block
-        issued.append(token)
+        token = EmailVerificationToken.objects.latest("pk")
+        mail.outbox.append(message)
+        value = delivered_token(token)
+        issued.append((token.pk, value))
         if len(issued) == 1:
             # The earlier request's lease expired while its SMTP operation was in flight.
             cache.clear()
-            response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
+            response = APIClient().post("/api/v1/auth/register/", {"email": message.to[0]}, format="json")
             assert response.status_code == 201
+        return 1
 
-    with patch("accounts.views._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail.EmailMessage.send", autospec=True, side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": "late@example.com"}, format="json")
     assert response.status_code == 201
     assert len(issued) == 2
-    assert list(EmailVerificationToken.objects.values_list("pk", flat=True)) == [issued[-1].pk]
-    response = APIClient().post("/api/v1/auth/verify-email/", {"token": issued[-1].token}, format="json")
+    latest_pk, latest_value = issued[-1]
+    assert list(EmailVerificationToken.objects.values_list("pk", flat=True)) == [latest_pk]
+    response = APIClient().post("/api/v1/auth/verify-email/", {"token": latest_value}, format="json")
     assert response.status_code == 200

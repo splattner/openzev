@@ -1,5 +1,6 @@
 """Real cookie, bearer, API-key and mocked provider flows at the MFA boundary."""
 
+import re
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
@@ -194,9 +195,9 @@ class PrivilegedMfaTests(TestCase):
                     self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}, format="json").status_code, 200)
                 self.assertEqual(client.get(ME).data["privileged_mfa"], "sign_in")
                 self.assert_gated(client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json"))
-                with patch("accounts.emails.send_password_reset_link") as send:
-                    self.assertEqual(client.post(BASE + "password-reset/", {"email": user.email}).status_code, 202)
-                reset = send.call_args.args[1].split("#token=")[1]
+                before = len(mail.outbox)
+                self.assertEqual(client.post(BASE + "password-reset/", {"email": user.email}).status_code, 202)
+                reset = re.search(r"/reset-password#token=(\S+)", mail.outbox[before].body).group(1)
                 result = client.post(BASE + "password-reset/confirm/", {
                     "token": reset, "new_password": PASSWORD,
                 }, format="json")

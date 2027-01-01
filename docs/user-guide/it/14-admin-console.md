@@ -352,10 +352,15 @@ solo uno di questi eventi.
 
 Per individuare gli invii non riusciti dopo una richiesta di cambio dell’indirizzo e-mail, filtri
 per codice azione `auth.email_change.failed` e stato **Non riuscito**. I metadati riportano
-`mail_failed`. Chi gestisce l’istanza dovrebbe monitorare questi eventi e i log degli errori di
-creazione, invio e pulizia delle registrazioni. Per ragioni di riservatezza, le conferme pubbliche
-non segnalano gli errori di posta. Configuri avvisi anche per le risposte `503` dovute
-all’indisponibilità della cache di registrazione.
+`mail_failed`.
+
+La conferma di registrazione o di reimpostazione della password non indica se l’e-mail
+è stata inviata. Cerchi `Could not queue account link` nei log dell’API. Se la cache non
+è disponibile, la registrazione restituisce `503` e la reimpostazione della password
+il consueto `202`. Imposti un avviso se l’attesa in coda si avvicina a cinque minuti
+o se `accounts.tasks.deliver_account_link` segnala più volte richieste mancanti o
+scadute. Riservi capacità per queste attività anche durante i backup e la fatturazione.
+Se l’e-mail non arriva, chieda alla persona di riprovare 15 minuti dopo l’ultima richiesta.
 
 ### Scaricare il registro di audit filtrato
 
@@ -794,7 +799,7 @@ Esempio:
 FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false
 ```
 
-Per applicare una modifica a `.env` occorre ricreare i container interessati. Un semplice
+Per applicare una modifica a `.env` ricrei i container dell’applicazione e del worker Celery. Un semplice
 riavvio con `docker compose restart` mantiene i valori precedenti. Nella cartella della release
 esegua:
 

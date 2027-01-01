@@ -101,7 +101,8 @@ Link eine andere Passphrase versuchen, solange der Link gültig ist.
 Das Setzen eines neuen Passworts meldet Sie auf allen Geräten ab. Melden Sie sich erneut mit dem
 neuen Passwort an. Falls Sie einen zweiten Faktor eingerichtet haben, verwenden Sie ihn wie gewohnt.
 
-Die Bestätigung ist für jede Adresse gleich. Kommt keine E-Mail an, prüfen Sie Adresse und
+Die Bestätigung ist für jede Adresse gleich.
+Kommt nach einigen Minuten keine E-Mail an, prüfen Sie Adresse und
 Spam-Ordner. Haben Sie in den letzten 15 Minuten bereits einen Link angefordert, nutzen Sie diesen
 oder warten vor einer neuen Anfrage. Haben Sie das Konto noch nicht aktiviert, nutzen Sie die
 ursprüngliche Bestätigungs- oder Einladungs-E-Mail.

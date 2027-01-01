@@ -103,7 +103,8 @@ con lo stesso link prima che scada.
 Quando imposta una nuova password, tutte le sessioni vengono chiuse su tutti i dispositivi. Acceda
 di nuovo con la nuova password e con il consueto secondo fattore, se previsto.
 
-La conferma è la stessa per ogni indirizzo. Se non riceve l’e-mail, verifichi l’indirizzo e
+La conferma è la stessa per ogni indirizzo.
+Se dopo qualche minuto non riceve l’e-mail, verifichi l’indirizzo e
 controlli la cartella della posta indesiderata. Se ha già richiesto un link negli ultimi 15
 minuti, usi quel link o attenda prima di richiederne un altro. Se non ha ancora attivato
 l’account, usi l’e-mail di verifica o di invito originale.

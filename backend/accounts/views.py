@@ -6,22 +6,16 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import AuthenticationFailed, ParseError, PermissionDenied, ValidationError
 from rest_framework.views import APIView
-import hashlib
 import logging
-import secrets
 import pyotp
-from django.conf import settings
 from django.contrib.auth.hashers import check_password
-from django.core.cache import cache
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.middleware.csrf import get_token
 from django.views.decorators.vary import vary_on_cookie
 from redis.exceptions import RedisError
-from django.db.models import Exists, OuterRef, Prefetch, Q
-from django.utils.text import slugify
+from django.db.models import Exists, OuterRef, Prefetch
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
-from django.core.mail import EmailMessage
 from django.http import Http404
 from django.utils import timezone
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
@@ -29,11 +23,9 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
-from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, privileged_mfa, reauth
+from . import email_change, link_mail, magic_links, mfa, mfa_crypto, notifications, privileged_mfa, reauth
 from config.api_errors import ApiErrorSerializer
 from config.logging import Event
-from config.safe_format import render_with_fallback
-from config.cache import delete_if_value
 from .api_keys import default_api_key_expiry, generate_key, hash_secret
 from .models import (
     ApiKey,
@@ -87,7 +79,6 @@ from audit.services import build_diff, record_audit_event
 from zev import access as zev_access
 from zev import onboarding as zev_onboarding
 from zev.models import Participant, TeamMembership
-from invoices.email_context import build_verification_email_context
 
 logger = logging.getLogger(__name__)
 
@@ -930,119 +921,6 @@ def feature_flag_update(request, pk: int):
 
 
 REGISTER_RESPONSE_DETAIL = "If that address can be used, check your inbox."
-# Per-address mail cooldown, independent of caller IP.
-REGISTER_MAIL_INTERVAL_SECONDS = 15 * 60
-
-
-def _reserve_mail_slot(key: str) -> str | None:
-    """Return a reservation nonce, or None if reserved."""
-    nonce = secrets.token_hex(8)
-    return nonce if cache.add(key, nonce, REGISTER_MAIL_INTERVAL_SECONDS) else None
-
-
-def _release_mail_slot(key: str, nonce: str) -> None:
-    """Release only the matching reservation."""
-    try:
-        delete_if_value(key, nonce)
-    except (RedisError, OSError):
-        logger.exception("Could not release a registration mail reservation")
-
-
-def _send_verification_email(user, token, *, language) -> None:
-    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
-
-    templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
-    defaults = templates["email_verification"]
-    override = EmailTemplate.objects.filter(template_key="email_verification").first()
-    verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email#token={token.token}"
-    context = build_verification_email_context(verify_url=verify_url)
-
-    def render(field):
-        return render_with_fallback(
-            getattr(override, field) if override else defaults[field],
-            defaults[field],
-            context,
-            on_error=lambda _exc: logger.warning("Invalid email template; using default."),
-        )
-
-    EmailMessage(
-        subject=render("subject"),
-        body=render("body"),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[user.email],
-    ).send(fail_silently=False)
-
-
-def _is_pending_self_registration(user) -> bool:
-    """Pending signup: inactive, no password, signup history only. Call under the user lock."""
-    tokens = user.email_verification_tokens
-    Purpose = EmailVerificationToken.Purpose
-    return (
-        not user.is_active
-        and not user.has_usable_password()
-        and tokens.filter(purpose=Purpose.SIGNUP).exists()
-        and not tokens.filter(Q(purpose=Purpose.INVITATION) | Q(consumed_at__isnull=False)).exists()
-    )
-
-
-def _create_pending_user(email: str):
-    """Create the inactive account; retries a username taken by a concurrent registration.
-
-    Returns ``(user, created)``; ``created`` is false when a concurrent
-    registration for the same address got there first.
-    """
-    local = slugify(email.split("@", 1)[0]).replace("-", ".") if "@" in email else ""
-    base = local or "owner"
-    for _ in range(3):
-        username, suffix = base, 1
-        while User.objects.filter(username=username).exists():
-            suffix += 1
-            username = f"{base}{suffix}"
-        try:
-            with transaction.atomic():
-                return User.objects.create_user(
-                    username=username,
-                    email=email,
-                    role=UserRole.USER,
-                    may_create_zev=True,
-                    is_active=False,
-                    must_change_password=True,
-                ), True
-        except IntegrityError:
-            concurrent = User.objects.select_for_update().filter(email__iexact=email).first()
-            if concurrent is not None:
-                return concurrent, False
-            if not User.objects.filter(username=username).exists():
-                raise
-    raise IntegrityError(f"Could not find a free username for a new registration ({base!r})")
-
-
-def _prepare_signup_link(email: str):
-    """Create a signup credential atomically, serialized with verification and cancellation."""
-    with transaction.atomic():
-        user = User.objects.select_for_update().filter(email__iexact=email).first()
-        created = user is None
-        if created:
-            user, created = _create_pending_user(email)
-        if not created and not _is_pending_self_registration(user):
-            return None
-        previous_ids = list(user.email_verification_tokens.filter(
-            purpose=EmailVerificationToken.Purpose.SIGNUP, consumed_at__isnull=True,
-        ).values_list("pk", flat=True))
-        token = EmailVerificationToken.objects.create(user=user, token=secrets.token_urlsafe(48))
-    return user, token, previous_ids
-
-
-def _retire_previous_signup_links(user, token, previous_ids) -> None:
-    """Retire earlier links after delivery; preserve later issuances and completed transitions."""
-    if not previous_ids:
-        return
-    with transaction.atomic():
-        locked = User.objects.select_for_update().filter(pk=user.pk).first()
-        if locked is None or locked.is_active:
-            return
-        if locked.email_verification_tokens.filter(pk=token.pk, consumed_at__isnull=True).exists():
-            locked.email_verification_tokens.filter(pk__in=previous_ids, consumed_at__isnull=True).delete()
 
 
 @extend_schema(
@@ -1053,7 +931,7 @@ def _retire_previous_signup_links(user, token, previous_ids) -> None:
 @permission_classes([AllowAny])
 @throttle_classes([AuthRegisterThrottle])
 def register(request):
-    """Create a pending account, or resend a pending signup link, with a uniform status and body."""
+    """Request a signup link with a uniform status and body."""
     if not FeatureFlag.is_enabled(FeatureFlag.ZEV_SELF_REGISTRATION_ENABLED):
         return Response(
             {"detail": "Self-registration is currently disabled."},
@@ -1069,39 +947,12 @@ def register(request):
     except serializers.ValidationError as exc:
         return Response({"email": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
 
-    response = Response({"detail": REGISTER_RESPONSE_DETAIL}, status=status.HTTP_201_CREATED)
-    key = "register-mail:" + hashlib.sha256(email.lower().encode()).hexdigest()
     try:
-        nonce = _reserve_mail_slot(key)
-    except (RedisError, OSError):
-        logger.exception("Could not reserve a registration mail slot")
+        link_mail.enqueue(request, email, purpose=link_mail.SIGNUP)
+    except (RedisError, OSError) as exc:
+        logger.error(Event.LINK_QUEUE_FAILED, extra={"error_code": "link_cache", "exception_class": type(exc)})
         raise RegistrationUnavailable from None
-    if nonce is None:
-        return response
-
-    try:
-        prepared = _prepare_signup_link(email)
-    except Exception:
-        logger.exception("Could not issue a registration link")
-        _release_mail_slot(key, nonce)
-        return response
-    if prepared is None:
-        return response
-
-    user, token, previous_ids = prepared
-    try:
-        # The token remains on failure so the signup can be retried immediately.
-        _send_verification_email(user, token, language=emails.request_language(request))
-    except Exception as exc:
-        logger.error(Event.REGISTRATION_LINK_FAILED, extra={"exception_class": type(exc)})
-        _release_mail_slot(key, nonce)
-        return response
-    try:
-        _retire_previous_signup_links(user, token, previous_ids)
-    except Exception:
-        # Delivery already happened: retain its cooldown even if cleanup fails.
-        logger.exception("Registration link sent, but earlier links could not be retired")
-    return response
+    return Response({"detail": REGISTER_RESPONSE_DETAIL}, status=status.HTTP_201_CREATED)
 
 
 @sign_in_schema(request=inline_serializer("VerifyEmailRequest", fields={"token": serializers.CharField()}))
