@@ -28,7 +28,7 @@
 # they exit while the database is not ready or not yet migrated. A configuration
 # error repeats in `docker compose logs app` until it is fixed.
 x-python: &python
-  image: ghcr.io/splattner/openzev-fullstack:${OPENZEV_VERSION:-v1.33.0} # x-release-please-version
+  image: ghcr.io/splattner/openzev-fullstack:${OPENZEV_VERSION:-v1.34.0} # x-release-please-version
 
 x-settings: &settings
   DATABASE_URL: postgres://openzev_runtime@db:5432/openzev
