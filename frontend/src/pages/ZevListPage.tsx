@@ -285,8 +285,8 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         setEditError(null)
         const errors = validateZevForm(editForm)
         if (errors.length) {
-            setEditFieldErrors(Object.fromEntries(errors.map(({ field, messageKey }) =>
-                [field, t(`pages.zevSettings.validation.${messageKey}`)])))
+            setEditFieldErrors(Object.fromEntries(errors.map(({ field, messageKey, limit }) =>
+                [field, t(`pages.zevSettings.validation.${messageKey}`, { value: limit })])))
             focusZevField(errors[0].field)
             return
         }
@@ -881,6 +881,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     <section className="card page-stack">
                         <ZevEmailTemplateFields
+                            language={editForm.invoice_language ?? 'de'}
                             subjectTemplate={editForm.email_subject_template ?? ''}
                             bodyTemplate={editForm.email_body_template ?? ''}
                             fieldErrors={editFieldErrors}

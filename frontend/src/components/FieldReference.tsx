@@ -241,6 +241,10 @@ export function FieldReference({ groups, content, onInsert }: FieldReferenceProp
                 placeholder={t('admin.fieldSearchPlaceholder')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                    // This live filter can sit inside a community settings form.
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+                }}
             />
             {visibleGroups.length === 0 && (
                 <p className="muted field-reference__empty">{t('admin.noMatchingFields')}</p>

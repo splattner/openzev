@@ -23,6 +23,16 @@ export function mountFieldStates() {
         <TextInput label="Field with icons" defaultValue="Value" leftSection="L" rightSection="R" />
         <DatePickerInput label="Invalid date" defaultValue="2026-09-20" error="Invalid date value" />
         <Textarea label="Multiline field" rows={4} defaultValue={'First\nSecond\nThird\nFourth'} />
+        <Textarea label="Invalid notes" error="Invalid value" />
+        <Textarea label="Disabled notes" disabled />
+        <fieldset>
+          <legend><input aria-label="Enabled legend field" /></legend>
+          <input aria-label="Saving native field" />
+          <TextInput label="Saving Mantine field" />
+          <textarea aria-label="Saving native notes" />
+          <Textarea label="Saving Mantine notes" />
+          <textarea className="template-editor" aria-label="Template source" rows={24} />
+        </fieldset>
       </div>
     </MantineProvider>,
   )

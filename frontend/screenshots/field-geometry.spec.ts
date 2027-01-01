@@ -158,60 +158,6 @@ test('zev create wizard fields match', async ({ page }) => {
   expectUniform('wizard', natives, mantine)
 })
 
-test('field states and icon spacing survive native CSS', async ({ page }) => {
-  await navigateTo(page, '/zev-settings/general')
-  await page.evaluate(async (fixturePath) => {
-    const { mountFieldStates } = await import(/* @vite-ignore */ fixturePath)
-    mountFieldStates()
-  }, '/screenshots/fixtures/field-states.tsx')
-  const fixture = page.locator('#field-state-fixture')
-  const neutral = fixture.getByRole('textbox', { name: 'Neutral field', exact: true })
-  const native = fixture.getByRole('textbox', { name: 'Native reference', exact: true })
-  await expect(neutral).toBeVisible()
-  const colors = await neutral.evaluate(el => {
-    const probe = document.createElement('span')
-    el.parentElement!.appendChild(probe)
-    const resolve = (token: string) => {
-      probe.style.color = `var(${token})`
-      return getComputedStyle(probe).color
-    }
-    const result = {
-      border: resolve('--border-strong'),
-      focus: resolve('--mantine-primary-color-filled'),
-      error: resolve('--mantine-color-error'),
-      success: resolve('--mantine-color-success'),
-      disabled: resolve('--mantine-color-disabled'),
-    }
-    probe.remove()
-    return result
-  })
-  await expect(neutral).toHaveCSS('border-color', colors.border)
-  await native.focus()
-  await page.keyboard.press('Tab')
-  await expect(neutral).toBeFocused()
-  await expect(neutral).toHaveCSS('border-color', colors.focus)
-  const invalid = fixture.getByRole('textbox', { name: 'Invalid field', exact: true })
-  await expect(invalid).toHaveCSS('border-color', colors.error)
-  await invalid.focus()
-  await expect(invalid).toHaveCSS('border-color', colors.error)
-  await expect(fixture.getByRole('textbox', { name: 'Successful field', exact: true })).toHaveCSS('border-color', colors.success)
-  await expect(fixture.getByRole('textbox', { name: 'Disabled field', exact: true })).toHaveCSS('background-color', colors.disabled)
-  await expect(fixture.locator('button[data-dates-input]')).toHaveCSS('border-color', colors.error)
-  const insets = await fixture.getByRole('textbox', { name: 'Field with icons', exact: true }).evaluate(el => {
-    const css = getComputedStyle(el)
-    const sectionWidth = (position: string) => el.parentElement!
-      .querySelector(`[data-position="${position}"]`)!.getBoundingClientRect().width
-    return {
-      left: parseFloat(css.paddingLeft), right: parseFloat(css.paddingRight),
-      leftSection: sectionWidth('left'), rightSection: sectionWidth('right'),
-    }
-  })
-  expect(insets.left).toBeGreaterThanOrEqual(insets.leftSection)
-  expect(insets.right).toBeGreaterThanOrEqual(insets.rightSection)
-  const multiline = await fixture.getByRole('textbox', { name: 'Multiline field', exact: true }).boundingBox()
-  expect(multiline!.height).toBeGreaterThan(80)
-})
-
 for (const language of ['en', 'de']) {
   test(`settings fields fit at 400px (${language})`, async ({ page }) => {
     await page.addInitScript(lang => localStorage.setItem('openzev.language', lang), language)

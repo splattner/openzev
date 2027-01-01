@@ -208,6 +208,35 @@ class EmailTemplateAdminTests(TestCase):
         self.assertNotIn("fields", delete_resp.data)
         self.assertEqual(delete_resp.data["subject"], default_subject)
         self.assertFalse(EmailTemplate.objects.filter(template_key="invoice_email").exists())
+        german = self.client.get(url, {"language": "de"}).data
+        self.assertEqual(german["subject"], "Rechnung {invoice_number} – {zev_name}")
+        self.assertTrue(german["body"].startswith("Guten Tag"))
+
+    def test_explicit_override_equal_to_the_english_default_still_applies_to_other_languages(self):
+        url = "/api/v1/invoices/invoices/email-template/invoice_email/"
+        english = EMAIL_TEMPLATE_DEFAULTS["invoice_email"]
+        self.assertEqual(self.client.patch(url, english, format="json").status_code, 200)
+
+        german = self.client.get(url, {"language": "de"}).data
+        self.assertTrue(german["is_customized"])
+        self.assertEqual(german["subject"], english["subject"])
+        self.assertEqual(german["body"], english["body"])
+
+    def test_subject_limit_is_checked_before_storing_or_auditing_an_override(self):
+        url = "/api/v1/invoices/invoices/email-template/invoice_email/"
+        subject = "📄" * 500
+        saved = self.client.patch(url, {"subject": subject, "body": "Saved body"}, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.data["subject"], subject)
+
+        rejected = self.client.patch(url, {"subject": subject + "x", "body": "New body"}, format="json")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.data["code"], "email_template_subject_too_long")
+        self.assertEqual(rejected.data["params"], {"limit": 500})
+        self.assertIn("500", rejected.data["detail"])
+        override = EmailTemplate.objects.get(template_key="invoice_email")
+        self.assertEqual((override.subject, override.body), (subject, "Saved body"))
+        self.assertEqual(AuditEvent.objects.filter(action_type="template.email.update").count(), 1)
 
     def test_unknown_template_key_is_404_on_every_method(self):
         url = "/api/v1/invoices/invoices/email-template/not_a_template/"

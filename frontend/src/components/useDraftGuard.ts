@@ -96,7 +96,7 @@ type NavigationDraft = {
 
 type RouterDraft = {
   ask: NavigationDraft['ask']
-  isActive: () => boolean
+  isActive: BlockerFunction
   bypass: RefObject<boolean>
 }
 
@@ -167,7 +167,8 @@ export function useDraftNavigationScope(pageDraft?: NavigationDraft & { addition
 export function useRouterDraftBlock(draft: RouterDraft) {
   const guard = useRef(draft)
   useLayoutEffect(() => { guard.current = draft }, [draft])
-  const shouldBlock = useCallback(() => guard.current.isActive() && !guard.current.bypass.current, [])
+  const shouldBlock = useCallback<BlockerFunction>((navigation) =>
+    guard.current.isActive(navigation) && !guard.current.bypass.current, [])
   useDraftBlocker(shouldBlock, draft.ask)
 }
 
@@ -178,7 +179,7 @@ export function useRegisterDraftNavigation(draft: RouterDraft) {
     guard.current = draft
   }, [draft])
   const registeredDraft = useRef<NavigationDraft>({
-    shouldBlock: () => guard.current.isActive() && !guard.current.bypass.current,
+    shouldBlock: (navigation) => guard.current.isActive(navigation) && !guard.current.bypass.current,
     ask: (proceed, reset, additionalMessage) => guard.current.ask(proceed, reset, additionalMessage),
   })
   useLayoutEffect(() => register?.(registeredDraft.current), [register])

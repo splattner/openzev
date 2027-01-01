@@ -1,30 +1,21 @@
 import { useTranslation } from 'react-i18next'
 import { AppTabs } from '../components/AppTabs'
 import { usePageNavigation } from '../lib/usePageNavigation'
-import { AdminPdfTemplatesPage, type PdfTemplateTab } from './AdminPdfTemplatesPage'
+import { AdminPdfTemplatesPage } from './AdminPdfTemplatesPage'
 import { AdminEmailTemplatesPage } from './AdminEmailTemplatesPage'
-import { EMAIL_TEMPLATE_KEYS, type EmailTemplateKey } from '../lib/emailTemplateFields'
+import { EMAIL_TEMPLATE_KEYS } from '../lib/emailTemplateFields'
+import { PDF_TEMPLATE_TABS, selectedTemplate, type AdminTemplatesTab } from '../lib/adminTemplateTabs'
 import { PageHeader } from '../components/PageHeader'
-
-export type AdminTemplatesTab = 'pdf' | 'email'
-
-type TemplateKey = PdfTemplateTab | EmailTemplateKey
-
-const pdfTemplates: PdfTemplateTab[] = ['invoice', 'contract', 'annual_statement', 'credit_note']
-const emailTemplates: EmailTemplateKey[] = [...EMAIL_TEMPLATE_KEYS]
 
 /** The route selects PDF or email. The template query parameter selects the document. */
 export function AdminTemplatesHubPage({ tab = 'pdf' }: { tab?: AdminTemplatesTab }) {
     const { t } = useTranslation()
     const { searchParams, updateParams } = usePageNavigation()
-    const requested = searchParams.get('template')
-    const pdf = pdfTemplates.find((key) => key === requested) ?? 'invoice'
-    const email = emailTemplates.find((key) => key === requested) ?? 'invoice_email'
-    const selected: TemplateKey = tab === 'pdf' ? pdf : email
+    const selected = selectedTemplate(tab, searchParams)
 
     function handleTabChange(value: string | null) {
         if (!value || value === selected) return
-        const category = pdfTemplates.some((key) => key === value) ? 'pdf' : 'email'
+        const category = PDF_TEMPLATE_TABS.some((key) => key === value) ? 'pdf' : 'email'
         updateParams(params => params.set('template', value), { pathname: `/admin/templates/${category}` })
     }
 
@@ -43,7 +34,7 @@ export function AdminTemplatesHubPage({ tab = 'pdf' }: { tab?: AdminTemplatesTab
                             {t('pages.adminTemplates.tabs.pdf')}
                         </span>
                         <AppTabs.List aria-labelledby="template-tabs-group-pdf">
-                            {pdfTemplates.map((key) => (
+                            {PDF_TEMPLATE_TABS.map((key) => (
                                 <AppTabs.Tab key={key} value={key}>
                                     {t(`pages.adminTemplates.items.${key}`)}
                                 </AppTabs.Tab>
@@ -55,7 +46,7 @@ export function AdminTemplatesHubPage({ tab = 'pdf' }: { tab?: AdminTemplatesTab
                             {t('pages.adminTemplates.tabs.email')}
                         </span>
                         <AppTabs.List aria-labelledby="template-tabs-group-email">
-                            {emailTemplates.map((key) => (
+                            {EMAIL_TEMPLATE_KEYS.map((key) => (
                                 <AppTabs.Tab key={key} value={key}>
                                     {t(`pages.adminTemplates.items.${key}`)}
                                 </AppTabs.Tab>
@@ -64,14 +55,14 @@ export function AdminTemplatesHubPage({ tab = 'pdf' }: { tab?: AdminTemplatesTab
                     </div>
                 </div>
 
-                {pdfTemplates.map((key) => (
+                {PDF_TEMPLATE_TABS.map((key) => (
                     <AppTabs.Panel key={key} value={key}>
-                        <AdminPdfTemplatesPage embedded template={key} />
+                        <AdminPdfTemplatesPage template={key} />
                     </AppTabs.Panel>
                 ))}
-                {emailTemplates.map((key) => (
+                {EMAIL_TEMPLATE_KEYS.map((key) => (
                     <AppTabs.Panel key={key} value={key}>
-                        <AdminEmailTemplatesPage embedded template={key} />
+                        <AdminEmailTemplatesPage template={key} />
                     </AppTabs.Panel>
                 ))}
             </AppTabs>

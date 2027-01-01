@@ -39,6 +39,15 @@ async function chooseFirstDay(page: Page, dialog: Locator) {
   await expect(calendar).toBeHidden()
 }
 
+async function captureDownloads(page: Page) {
+  const downloads: Record<string, string>[] = []
+  await page.route('**/api/v1/invoices/invoices/tariff-overview/**', route => {
+    downloads.push(Object.fromEntries(new URL(route.request().url()).searchParams))
+    return route.fulfill({ contentType: 'application/pdf', body: 'sample' })
+  })
+  return downloads
+}
+
 test('viewer can compare profiles by keyboard and preview the current overview', async ({ page }) => {
   await setup(page, 'viewer')
   await page.setViewportSize({ width: 400, height: 900 })
@@ -63,20 +72,22 @@ test('viewer can compare profiles by keyboard and preview the current overview',
   await expect(dialog).toContainText('Dated utility')
   await expect(dialog).toContainText('H3 2026 variable')
   await dialog.getByRole('combobox').selectOption('H4')
-  const downloads: Record<string, string>[] = []
-  await page.route('**/api/v1/invoices/invoices/tariff-overview/**', route => {
-    downloads.push(Object.fromEntries(new URL(route.request().url()).searchParams))
-    return route.fulfill({ contentType: 'application/pdf', body: 'sample' })
-  })
+  const downloads = await captureDownloads(page)
   await dialog.getByRole('button', { name: 'Download PDF' }).click()
   await expect.poll(() => downloads[0]).toEqual({ zev_id: site.id, scope: 'valid', as_of: '2026-10-01' })
   await expect(panel).toContainText('H3 2026 variable')
-  // Download closes the dialog after the note is saved. Wait for that before reopening the menu.
   await expect(dialog).toHaveCount(0)
+})
+
+test('viewer can download all tariff versions directly on mobile', async ({ page }) => {
+  await setup(page, 'viewer')
+  await page.setViewportSize({ width: 400, height: 900 })
+  const downloads = await captureDownloads(page)
+  await page.goto('/tariffs')
   await page.getByRole('button', { name: 'Tariff overview (PDF)' }).click()
-  // A click retry during the opening animation can scroll the item under the sticky mobile bar.
-  await page.getByRole('menuitem', { name: 'All versions' }).click({ scroll: 'none' })
-  await expect.poll(() => downloads[1]).toEqual({ zev_id: site.id, scope: 'all' })
+  await page.getByRole('menuitem', { name: 'All versions' }).click()
+  await expect.poll(() => downloads).toEqual([{ zev_id: site.id, scope: 'all' }])
+  await expect(page.getByRole('dialog', { name: 'Tariff overview (PDF)' })).toHaveCount(0)
 })
 
 test('contract review precedes the first write and can change profile without assigning it', async ({ page }) => {

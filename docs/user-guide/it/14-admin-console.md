@@ -602,12 +602,14 @@ openZEV usa otto modelli di e-mail.
 | **E-mail di avviso di accesso** | Informa chi dispone già di credenziali indipendenti che ha ottenuto l’accesso a una comunità. |
 | **E-mail documento consegnato** | Se durante la consegna di un documento il gestore seleziona **Avvisa anche i partecipanti per e-mail**, il messaggio contiene un link a **I miei documenti**, senza allegati (si veda [Documenti consegnati](09-invoice-management.md#documenti-consegnati)). |
 
-L’e-mail con il link di accesso, l’invito e l’avviso relativi all’accesso alla comunità e la
-notifica di consegna di un documento usano la lingua della fattura della comunità. Gli inviti al
-team usano la lingua scelta dal mittente in openZEV. Gli inviti ai partecipanti e le e-mail
-di verifica della registrazione sono in italiano se chi avvia l’operazione usa openZEV in italiano,
-altrimenti in inglese. L’editor mostra il modello predefinito in inglese. Un modello personalizzato
-sostituisce tutte le traduzioni del messaggio.
+Per impostazione predefinita, le e-mail con la fattura o il link di accesso, l’invito e l’avviso
+relativi all’accesso alla comunità e la notifica di consegna di un documento usano la lingua di
+fatturazione della comunità. Gli inviti al team usano la lingua scelta dal mittente in openZEV.
+Gli inviti ai partecipanti e le e-mail di verifica della registrazione sono in italiano se chi
+avvia l’operazione usa openZEV in italiano, altrimenti in inglese.
+
+Se modifica solo l’oggetto di un modello predefinito, anche il testo inglese
+diventa quello predefinito per tutte le lingue.
 
 Anche le e-mail per reimpostare la password, quelle relative al cambio di indirizzo e-mail e gli
 avvisi di sicurezza seguono la lingua di chi avvia l’operazione (italiano, altrimenti inglese).
@@ -631,7 +633,7 @@ comunità.
 ### Modifica di un modello
 
 1. Selezioni la scheda del modello da modificare, ad esempio **E-mail fattura**.
-2. Modifichi i campi **Oggetto** e **Messaggio**.
+2. Modifichi l’**Oggetto** o il **Messaggio**. Il limite di 500 caratteri per l’oggetto comprende i segnaposto.
 3. Faccia clic su **Salva**.
 
 L’editor usa un carattere a spaziatura fissa per agevolare la lettura e la modifica dei
