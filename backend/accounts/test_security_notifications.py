@@ -71,11 +71,11 @@ class ComposeTests(TestCase):
             if audience == notifications.ADMIN:
                 self.assertNotIn("203.0.113.7", body)
             else:
-                self.assertIn("Adresse IP : 203.0.113.7", body)
+                self.assertIn("Adresse IP\u00a0: 203.0.113.7", body)
             self.assertIn("désactiver ces avis", body)
             self.assertEqual("changez votre mot de passe" in body, audience == notifications.SELF)
             if event.startswith(("passkey_", "login_")) or event == "api_key_created":
-                self.assertIn("« Portable »", body.replace("\u00a0", " "))
+                self.assertIn("«\u00a0Portable\u00a0»", body)
             if audience == notifications.RECOVERY:
                 self.assertIn("générez de nouveaux codes", body)
                 self.assertIn("restants\u00a0: 3", body)

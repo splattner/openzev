@@ -336,8 +336,8 @@ class MeteringAlertTests(TestCase):
         message = mail.outbox[0]
         self.assertIn("Journées sans relevé", message.subject)
         self.assertIn("Du 01.01.2026 au 27.01.2026", message.body)
-        self.assertIn("Points de mesure concernés : 1", message.body)
-        self.assertIn("tous points confondus : 27", message.body)
+        self.assertIn("Points de mesure concernés\u00a0: 1", message.body)
+        self.assertIn("tous points confondus\u00a0: 27", message.body)
         self.assertIn("Qualité des données", message.body)
 
     def test_revocation_between_commit_and_delivery_skips_mail(self):

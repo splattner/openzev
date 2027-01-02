@@ -128,7 +128,7 @@ class TeamTests(TestCase):
         self.assertTrue(response.data["email_sent"])
         notice = mail.outbox[-1]
         self.assertEqual(notice.to, [self.staff.email])
-        self.assertIn("l’équipe « Agency »", notice.body)
+        self.assertIn("l’équipe «\u00a0Agency\u00a0»", notice.body)
         self.assertIn("clés API", notice.body)
         self.assertIn("jetons de flux de prix", notice.body)
         self.assertIn("/account?tab=teams", notice.body)
