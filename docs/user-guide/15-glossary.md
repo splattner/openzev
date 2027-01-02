@@ -26,7 +26,7 @@ German for common-area electricity: stairwell lighting, lift, laundry, shared he
 Frequency at which invoices are generated: monthly, quarterly, semi-annual, or annual. Set in [ZEV Settings](02-zev-setup.md#billing-interval).
 
 **Bidirectional Meter**
-A metering point that measures both consumption and production (feed-in). Common for homes with their own solar panels on one meter.
+A bidirectional meter measures electricity drawn and fed in separately at a metering point. For solar panels behind the meter, only surplus generation registers as feed-in.
 
 ## C
 
@@ -236,7 +236,7 @@ The legal value quota of a property share under Art. 712e ZGB. openZEV does **no
 Zusammenschluss zum Eigenverbrauch (self-consumption community) under Swiss law: members share locally produced energy. In a ZEV they sit behind one grid connection; in a virtual ZEV (vZEV) they keep their own connections. See [ZEV Setup](02-zev-setup.md).
 
 **ZEV Scope**
-Data isolation boundary for a ZEV. Managers and viewers reach only the ZEVs they have access to. Participants see only their own data within their ZEV.
+Data isolation boundary for a ZEV. Managers and viewers reach only the ZEVs they have access to. Participants see their own data and, when the privacy threshold is met, community totals.
 
 ---
 
@@ -250,8 +250,8 @@ the billing period and adds any fixed fees. See [How Energy Allocation and Billi
 
 ### Data Privacy
 
-Data access is scoped by role and ZEV: participants see only their own data,
-managers and viewers only the communities they have access to, and admins everything. See
+Participants see their own data and, when the privacy threshold is met, community totals.
+Managers and viewers see only communities they can access. Administrators see all data. See
 [Roles and Permissions](11-roles-and-permissions.md).
 
 ### Audit Trail

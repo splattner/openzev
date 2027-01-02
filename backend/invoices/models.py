@@ -909,7 +909,7 @@ INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "subject": "Facture {invoice_number} – {zev_name}",
         "body": (
             "Bonjour {participant_name},\n\n"
-            "Veuillez trouver ci-joint votre facture d'énergie pour la "
+            "Vous trouverez en pièce jointe votre facture d’électricité pour la "
             "période du {period_start} au {period_end}.\n\n"
             "Montant à payer : CHF {amount_due_chf}\n\n"
             "Cordialement,\n{zev_name}"
@@ -965,9 +965,9 @@ DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "subject": "Nouveau document de {zev_name} : {title}",
         "body": (
             "Bonjour {participant_name},\n\n"
-            "{zev_name} vous a remis un document : {title}.\n\n"
-            "Vous le trouverez sous « Mes documents », où vous pouvez le "
-            "télécharger :\n\n"
+            "{zev_name} vous a remis le document « {title} ».\n\n"
+            "Vous pouvez le consulter et le télécharger dans « Mes documents » "
+            "en suivant ce lien :\n\n"
             "{inbox_url}\n\n"
             "Cordialement,\n{zev_name}"
         ),
@@ -1036,6 +1036,34 @@ REQUEST_EMAIL_DEFAULTS_IT = {
     },
 }
 
+REQUEST_EMAIL_DEFAULTS_FR = {
+    "participant_onboarding": {
+        "subject": "Invitation à rejoindre {zev_name} sur openZEV",
+        "body": (
+            "Bonjour {participant_name},\n\n"
+            "{inviter_name} vous a ajouté à la liste des participants de {zev_name} sur openZEV. "
+            "Ce lien vous permet d’accéder à votre compte sans mot de passe :\n\n"
+            "{link_url}\n\n"
+            "Jusqu’au {expiry_date}, vous pouvez réutiliser ce lien pour consulter vos décomptes "
+            "et votre consommation. Si vous préférez vous connecter avec un mot de passe, "
+            "vous pourrez en définir un après avoir ouvert le lien.\n\n"
+            "Cordialement,\nopenZEV"
+        ),
+    },
+    "email_verification": {
+        "subject": "Confirmez votre adresse e-mail pour openZEV",
+        "body": (
+            "Bonjour,\n\n"
+            "Merci de votre inscription à openZEV. Pour confirmer votre adresse e-mail, "
+            "ouvrez le lien suivant dans les 24 heures :\n\n"
+            "{verify_url}\n\n"
+            "Si vous n’êtes pas à l’origine de cette inscription, ignorez cet e-mail.\n\n"
+            "Cordialement,\nopenZEV"
+        ),
+    },
+}
+
+REQUEST_EMAIL_DEFAULTS = {"fr": REQUEST_EMAIL_DEFAULTS_FR, "it": REQUEST_EMAIL_DEFAULTS_IT}
 
 DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your openZEV sign-in link"
 DEFAULT_MAGIC_LINK_EMAIL_BODY = (
@@ -1049,13 +1077,8 @@ DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "Best regards,\nopenZEV"
 )
 
-# The sign-in mail is the one template whose recipient's language is known:
-# it is always sent to a participant of one ZEV, in answer to them scanning the
-# QR on a document written in that ZEV's ``invoice_language``. An English mail
-# arriving seconds after an Italian invoice is the most conspicuous instance of
-# a limitation the other three templates share and cannot fix — the invitation
-# has a ZEV too, but the verification mail is sent before any ZEV is known.
-#
+# The shipped sign-in mail follows the invoice language of the community
+# whose document the participant scanned.
 # A saved override still wins for every language: one row, one text. That is
 # the existing contract for ``EmailTemplate`` and this does not change it, so
 # customising the template opts out of translation. The admin console says so
@@ -1083,13 +1106,13 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "subject": "Votre lien de connexion openZEV",
         "body": (
             "Bonjour {participant_name},\n\n"
-            "Voici votre lien de connexion pour {zev_name}. Il ouvre vos "
-            "décomptes et votre consommation sans mot de passe :\n\n"
+            "Ce lien vous permet de consulter vos décomptes et votre consommation "
+            "dans {zev_name} sans mot de passe :\n\n"
             "{link_url}\n\n"
             "Le lien est valable {valid_minutes} minutes et ne peut être "
-            "utilisé qu'une seule fois.\n\n"
-            "Si vous ne l'avez pas demandé, vous pouvez ignorer cet e-mail — "
-            "rien n'a changé sur votre compte.\n\n"
+            "utilisé qu’une seule fois.\n\n"
+            "Si vous n’avez pas demandé ce lien, ignorez cet e-mail. "
+            "Votre compte reste inchangé.\n\n"
             "Cordialement,\nopenZEV"
         ),
     },
@@ -1133,7 +1156,7 @@ TEAM_INVITATION_DEFAULTS = {
     },
     "fr": {
         "subject": "Invitation à rejoindre {team_name} sur openZEV",
-        "body": "Vous êtes invité à rejoindre {team_name}. Créez votre compte dans les {valid_days} jours.\n\n{link_url}",
+        "body": "Pour rejoindre l’équipe {team_name}, créez votre compte dans un délai de {valid_days} jours.\n\n{link_url}",
     },
     "it": {
         "subject": "Invito al team {team_name} su openZEV",
@@ -1177,14 +1200,14 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "body": (
             "Bonjour,\n\n"
             "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
-            "avec le rôle {role_name}.\n\n"
+            "avec les droits de {role_name}.\n\n"
             "Ouvrez ce lien pour créer votre compte et choisir un mot de "
             "passe :\n\n"
             "{link_url}\n\n"
             "Le lien est valable {valid_days} jours et ne peut être utilisé "
-            "qu'une seule fois.\n\n"
+            "qu’une seule fois.\n\n"
             "Si vous ne vous attendiez pas à cet e-mail, vous pouvez "
-            "l'ignorer.\n\n"
+            "l’ignorer.\n\n"
             "Cordialement,\nopenZEV"
         ),
     },
@@ -1232,7 +1255,7 @@ ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "body": (
             "Bonjour,\n\n"
             "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
-            "avec le rôle {role_name}. Connectez-vous avec votre compte "
+            "avec les droits de {role_name}. Connectez-vous avec votre compte "
             "existant :\n\n"
             "{link_url}\n\n"
             "Cordialement,\nopenZEV"

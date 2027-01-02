@@ -39,8 +39,8 @@ gleichen Teilen auf die Teilnehmer (Standard) oder nach Zuteilungsgewicht. Siehe
 ## B
 
 **Bidirektionaler Zähler**
-Ein Messpunkt, der sowohl Verbrauch als auch Produktion (Einspeisung) misst. Üblich bei Haushalten
-mit eigener Solaranlage an einem Zähler.
+Ein bidirektionaler Zähler misst Bezug und Einspeisung am Messpunkt getrennt. Liegt die Solaranlage
+hinter dem Zähler, erfasst dieser nur den Überschuss als Einspeisung.
 
 ## C
 
@@ -297,7 +297,8 @@ einem virtuellen ZEV (vZEV) behalten sie ihre eigenen Anschlüsse. Siehe
 **ZEV-Geltungsbereich**
 openZEV trennt die Daten der einzelnen ZEVs. Personen mit der Rolle **Verwaltung** oder
 **Einsicht** sehen nur Daten der Gemeinschaften, für die sie eine Zugriffsberechtigung haben.
-Teilnehmer sehen innerhalb ihres ZEV nur ihre eigenen Daten.
+Teilnehmer sehen ihre eigenen Daten und bei Erreichen der Datenschutzschwelle auch die Gesamtwerte
+ihres ZEV.
 
 **Zusatzkosten**
 Einmalige Kosten wie Porto oder eine Reparatur. Sie erscheinen unter *Weitere Kosten* auf den
@@ -333,9 +334,9 @@ Fixgebühren. Siehe
 
 ### Datenschutz
 
-Der Datenzugriff hängt von der Rolle und der Gemeinschaft ab. Teilnehmer sehen nur ihre eigenen
-Daten. Wer eine Gemeinschaft verwaltet oder Einsichtsrechte hat, sieht die Daten dieser
-Gemeinschaft. Admins haben Zugriff auf alle Gemeinschaften. Siehe
+Der Datenzugriff hängt von der Rolle und der Gemeinschaft ab. Teilnehmer sehen ihre eigenen
+Daten und bei Erreichen der Datenschutzschwelle auch die Gesamtwerte ihres ZEV. Wer eine Gemeinschaft
+verwaltet oder Einsichtsrechte hat, sieht die Daten dieser Gemeinschaft. Admins haben Zugriff auf alle Gemeinschaften. Siehe
 [Rollen und Berechtigungen](11-roles-and-permissions.md).
 
 ### Audit-Pfad

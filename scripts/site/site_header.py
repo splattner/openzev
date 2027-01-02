@@ -7,7 +7,7 @@ from pathlib import Path
 REPO = "https://github.com/splattner/openzev"
 DEFAULT = "de"
 LANGS = {"de": "Deutsch", "fr": "Français", "it": "Italiano", "en": "English"}
-GUIDES = {"en": "docs/", "de": "docs/de/", "it": "docs/it/"}
+GUIDES = {"en": "docs/", "de": "docs/de/", "fr": "docs/fr/", "it": "docs/it/"}
 INSTALL = "01-getting-started/"
 HEADER_KEYS = {"navigation", "languages", "overview", "handbook", "installation", "source"}
 

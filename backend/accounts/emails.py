@@ -15,6 +15,13 @@ def request_language(request):
 
 
 def setup_code(request, code):
+    if request_language(request) == "fr":
+        return (
+            "Confirmez votre première méthode de connexion locale à openZEV",
+            f"Saisissez ce code uniquement dans openZEV pour définir votre premier mot de passe ou votre première clé d’accès\u00a0: {code}\n"
+            "Ce code expire cinq minutes après le début de la vérification, même si vous en demandez un nouveau. "
+            "Si vous n’êtes pas à l’origine de cette démarche, contactez votre administrateur.",
+        )
     if request_language(request) == "it":
         return (
             "Confermi il primo metodo di accesso locale a openZEV",
@@ -47,11 +54,12 @@ _TEAM_NOTICES = {
         "wenden Sie sich an die Administration.",
     ),
     "fr": (
-        "Vous avez rejoint une équipe openZEV",
-        "Un administrateur vous a ajouté à l’équipe « {name} ». Vous bénéficiez désormais de ses accès aux communautés.",
-        "Vos sessions ont été fermées sur tous les appareils. Les clés API, les jetons de flux de prix et les liens "
-        "de connexion des participants ne fonctionnent plus.",
-        "Pour consulter ou quitter l’équipe, ouvrez Compte → Équipes. Si cet ajout est inattendu, "
+        "Ajout à une équipe openZEV",
+        "Un administrateur vous a ajouté à l’équipe «\u00a0{name}\u00a0». "
+        "Vous bénéficiez des droits d’accès de cette équipe.",
+        "Vos sessions ont été fermées sur tous les appareils. Vos clés API, vos jetons de flux de prix et les liens qui "
+        "vous permettaient de vous connecter en tant que participant ne sont plus valables.",
+        "Pour consulter ou quitter l’équipe, ouvrez Compte → Équipes. Si vous ne vous attendiez pas à cet ajout, "
         "contactez votre administrateur.",
     ),
     "it": (
@@ -83,12 +91,21 @@ def mask_address(email: str) -> str:
 
 
 def send_email_change_confirmation(new_email: str, confirm_url: str, *, language="en") -> None:
-    EmailMessage(
-        subject=(
-            "Confermi il nuovo indirizzo e-mail per openZEV" if language == "it"
-            else "Confirm your new openZEV email address"
-        ),
-        body=(
+    if language == "fr":
+        subject = "Confirmez votre nouvelle adresse e-mail pour openZEV"
+        body = (
+            "Bonjour,\n\n"
+            "Une demande de changement d’adresse e-mail a été faite pour un compte openZEV. "
+            "Pour confirmer le changement, ouvrez le lien suivant dans les 24 heures\u00a0:\n\n"
+            f"{confirm_url}\n\n"
+            "Après confirmation, vos sessions seront fermées sur tous vos appareils. "
+            "Vous pourrez vous reconnecter avec cette adresse.\n\n"
+            "Si vous n’avez pas demandé ce changement, ignorez cet e-mail. Votre adresse restera inchangée.\n\n"
+            "Cordialement,\nopenZEV"
+        )
+    elif language == "it":
+        subject = "Confermi il nuovo indirizzo e-mail per openZEV"
+        body = (
             "Buongiorno,\n\n"
             "È stato richiesto di usare questo indirizzo per un account openZEV.\n"
             "Per confermare la modifica, apra il link seguente.\n\n"
@@ -97,7 +114,10 @@ def send_email_change_confirmation(new_email: str, confirm_url: str, *, language
             "e potrà accedere di nuovo con questo indirizzo.\n\n"
             "Se non ha richiesto la modifica, ignori questa e-mail. Non cambierà nulla.\n\n"
             "Cordiali saluti\nopenZEV"
-        ) if language == "it" else (
+        )
+    else:
+        subject = "Confirm your new openZEV email address"
+        body = (
             "Hello,\n\n"
             "Someone asked to use this address for an openZEV account.\n"
             "To confirm the change, open the link below:\n\n"
@@ -106,7 +126,10 @@ def send_email_change_confirmation(new_email: str, confirm_url: str, *, language
             "out everywhere and can sign in again with this address.\n\n"
             "If you did not ask for this, ignore this email — nothing will change.\n\n"
             "Best regards,\nopenZEV"
-        ),
+        )
+    EmailMessage(
+        subject=subject,
+        body=body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[new_email],
     ).send(fail_silently=False)
@@ -114,26 +137,39 @@ def send_email_change_confirmation(new_email: str, confirm_url: str, *, language
 
 def send_email_change_notice(old_email: str, new_email: str, *, language="en") -> None:
     """Tell the *previous* address, which is what makes a hijack visible."""
-    EmailMessage(
-        subject=(
-            "L’indirizzo e-mail del suo account openZEV è cambiato" if language == "it"
-            else "Your openZEV email address was changed"
-        ),
-        body=(
+    if language == "fr":
+        subject = "L’adresse e-mail de votre compte openZEV a changé"
+        body = (
+            "Bonjour,\n\n"
+            f"La nouvelle adresse e-mail de votre compte openZEV est {mask_address(new_email)}. "
+            "Vos sessions ont été fermées sur tous vos appareils.\n\n"
+            "Si vous avez demandé ce changement, vous n’avez rien à faire. "
+            "Dans le cas contraire, contactez immédiatement votre administrateur.\n\n"
+            "Cordialement,\nopenZEV"
+        )
+    elif language == "it":
+        subject = "L’indirizzo e-mail del suo account openZEV è cambiato"
+        body = (
             "Buongiorno,\n\n"
             f"Il nuovo indirizzo e-mail del suo account openZEV è {mask_address(new_email)}. "
             "Le sue sessioni sono state chiuse su tutti i dispositivi.\n\n"
             "Se ha richiesto la modifica, non deve fare nulla. In caso contrario, "
             "contatti subito il suo amministratore.\n\n"
             "Cordiali saluti\nopenZEV"
-        ) if language == "it" else (
+        )
+    else:
+        subject = "Your openZEV email address was changed"
+        body = (
             "Hello,\n\n"
             f"The email address of your openZEV account was changed to {mask_address(new_email)}. "
             "You have been signed out everywhere.\n\n"
             "If this was you, no action is needed. If it was not, contact your "
             "administrator right away.\n\n"
             "Best regards,\nopenZEV"
-        ),
+        )
+    EmailMessage(
+        subject=subject,
+        body=body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[old_email],
     ).send(fail_silently=True)
@@ -142,9 +178,22 @@ def send_email_change_notice(old_email: str, new_email: str, *, language="en") -
 def password_reset_message(email: str, reset_url: str, *, language="en") -> EmailMessage:
     from .password_reset import LIFETIME_SECONDS
 
-    return EmailMessage(
-        subject="Reimposti la password di openZEV" if language == "it" else "Reset your openZEV password",
-        body=(
+    if language == "fr":
+        subject = "Réinitialisez votre mot de passe openZEV"
+        body = (
+            "Bonjour,\n\n"
+            "Nous avons reçu une demande de réinitialisation du mot de passe du compte openZEV associé "
+            "à cette adresse. Pour choisir un nouveau mot de passe, ouvrez le lien suivant :\n\n"
+            f"{reset_url}\n\n"
+            f"Ce lien à usage unique est valable {LIFETIME_SECONDS // 60} minutes. "
+            "Vos sessions seront fermées sur tous vos appareils. Vous pourrez ensuite vous reconnecter "
+            "avec votre nouveau mot de passe.\n\n"
+            "Si vous n’avez pas fait cette demande, ignorez cet e-mail. Votre mot de passe restera inchangé.\n\n"
+            "Cordialement,\nopenZEV"
+        )
+    elif language == "it":
+        subject = "Reimposti la password di openZEV"
+        body = (
             "Buongiorno,\n\n"
             "È stata richiesta la reimpostazione della password dell’account openZEV associato "
             "a questo indirizzo. Per scegliere una nuova password, apra il link seguente.\n\n"
@@ -154,7 +203,10 @@ def password_reset_message(email: str, reset_url: str, *, language="en") -> Emai
             "con la nuova password.\n\n"
             "Se non ha richiesto la reimpostazione, ignori questa e-mail. La password rimarrà invariata.\n\n"
             "Cordiali saluti\nopenZEV"
-        ) if language == "it" else (
+        )
+    else:
+        subject = "Reset your openZEV password"
+        body = (
             "Hello,\n\n"
             "Someone asked to reset the password of the openZEV account for this address.\n"
             "To choose a new password, open the link below:\n\n"
@@ -163,7 +215,10 @@ def password_reset_message(email: str, reset_url: str, *, language="en") -> Emai
             "You will be signed out everywhere and can then sign in with the new password.\n\n"
             "If you did not ask for this, ignore this email — your password stays as it is.\n\n"
             "Best regards,\nopenZEV"
-        ),
+        )
+    return EmailMessage(
+        subject=subject,
+        body=body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[email],
     )

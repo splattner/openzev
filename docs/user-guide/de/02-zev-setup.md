@@ -42,7 +42,8 @@ unter **Plattform → Einstellungen → Funktionen** ausschalten).
 
 **Schritt 2: E-Mail bestätigen**
 
-1. Öffnen Sie die Bestätigungs-E-Mail («Verify your openZEV account»)
+1. Öffnen Sie die Bestätigungs-E-Mail. Der Standardbetreff lautet «Verify your openZEV account». Nutzen
+   Sie openZEV auf Französisch oder Italienisch, ist er übersetzt. Die Administration kann den Betreff anpassen.
 2. Klicken Sie auf den Bestätigungslink (24 Stunden gültig)
 3. openZEV führt Sie zu **Passwort festlegen**. Meldet es einen unvollständigen Link, öffnen Sie den
    ursprünglichen Link direkt aus der E-Mail.

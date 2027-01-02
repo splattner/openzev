@@ -13,6 +13,7 @@ on:
             - "docs/user-guide/**"
             - "mkdocs.yml"
             - "mkdocs.de.yml"
+            - "mkdocs.fr.yml"
             - "mkdocs.it.yml"
             - ".github/workflows/publish-site.yml"
     workflow_call:
@@ -63,6 +64,7 @@ jobs:
                   pip install -r scripts/site/requirements-docs.txt
                   mkdocs build --strict
                   mkdocs build -f mkdocs.de.yml --strict
+                  mkdocs build -f mkdocs.fr.yml --strict
                   mkdocs build -f mkdocs.it.yml --strict
 
             - name: Stage the site
@@ -72,6 +74,7 @@ jobs:
                   cp -R source/docs/site/. _site/
                   cp -R source/build/site-docs _site/docs
                   cp -R source/build/site-docs-de _site/docs/de
+                  cp -R source/build/site-docs-fr _site/docs/fr
                   cp -R source/build/site-docs-it _site/docs/it
                   # The Helm repository: the index and every chart package it lists.
                   cp pages/index.yaml pages/openzev-*.tgz _site/

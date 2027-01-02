@@ -379,3 +379,5 @@ def test_a_broken_template_falls_back_to_the_default_in_the_invoice_language(mai
     send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
 
     assert mailoutbox[0].subject.startswith("Facture ")
+    assert "votre facture d’électricité" in mailoutbox[0].body
+    assert "Montant à payer : CHF" in mailoutbox[0].body

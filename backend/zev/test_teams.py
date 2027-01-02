@@ -123,6 +123,16 @@ class TeamTests(TestCase):
         self.assertEqual(self.lead_api.patch(lead_url, {"role": "member"}).status_code, 200)
         self.assertEqual(self.lead_api.delete(staff_url).status_code, 403)
 
+    def test_french_membership_notice_names_team_and_retired_credentials(self):
+        response = self.lead_api.post(self.members, {"email": self.staff.email}, HTTP_ACCEPT_LANGUAGE="fr-CH")
+        self.assertTrue(response.data["email_sent"])
+        notice = mail.outbox[-1]
+        self.assertEqual(notice.to, [self.staff.email])
+        self.assertIn("l’équipe «\u00a0Agency\u00a0»", notice.body)
+        self.assertIn("clés API", notice.body)
+        self.assertIn("jetons de flux de prix", notice.body)
+        self.assertIn("/account?tab=teams", notice.body)
+
     def test_existing_accounts_get_a_notice_and_only_first_promotion_retires_credentials(self):
         self.assertEqual(mail.outbox[-1].to, [self.lead.email])
         self.assertIn("Agency", mail.outbox[-1].body)

@@ -598,7 +598,7 @@ Der Befehl gibt seine Meldungen auf Englisch aus.
 
 | Meldung enthält | Bedeutung | Was zu tun ist |
 |---|---|---|
-| *not a backup* | Es ist ein Transfer-Archiv einer Gemeinschaft, keine Sicherung | Importieren Sie es stattdessen als [ZEV-Archiv](17-zev-transfer.md) |
+| *not a backup* | Es ist ein Transfer-Archiv einer Gemeinschaft, keine Sicherung | Klicken Sie unter **Plattform → Übersicht → ZEVs** auf [**ZEV importieren**](17-zev-transfer.md#importieren). |
 | *single community* | Es ist die Sicherung einer einzelnen Gemeinschaft | Für eine ganze Instanz braucht es eine Instanzsicherung; stellen Sie diese Gemeinschaft unter **Datensicherung → Gemeinschaft wiederherstellen** wieder her |
 | *newer version of openZEV* | Die Sicherung stammt aus einer neueren Version als dieser | Aktualisieren Sie openZEV und stellen Sie dann wieder her |
 | *has not applied migrations* | Die Datenbankstruktur ist älter als jene der Sicherung | Führen Sie `python manage.py migrate` oder den Compose-Job `migrate` aus |

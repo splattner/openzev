@@ -15,6 +15,7 @@ site_dir: build/site-docs-de
 
 exclude_docs: |
   /*.md
+  /fr/
   /it/
 
 theme:

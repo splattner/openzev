@@ -328,6 +328,16 @@ class RegistrationTests(TestCase):
 		self.assertIn("/verify-email#token=", mail.outbox[-1].body)
 		self.assertNotIn("<class", mail.outbox[-1].body)
 
+	def test_signup_link_uses_french_for_a_swiss_french_request(self):
+		response = APIClient().post(
+			"/api/v1/auth/register/", {"email": "lecteur@example.com"}, HTTP_ACCEPT_LANGUAGE="fr-CH",
+		)
+		self.assertEqual(response.status_code, 201)
+		message = mail.outbox[-1]
+		self.assertIn("Confirmez votre adresse e-mail", message.subject)
+		self.assertIn("24 heures", message.body)
+		self.assertIn("/verify-email#token=" + delivered_token(EmailVerificationToken.objects.get()), message.body)
+
 	def test_register_accepts_email_only_and_generates_username(self):
 		client = APIClient()
 

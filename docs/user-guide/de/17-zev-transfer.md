@@ -14,8 +14,9 @@ andere. Um nur Tarife zu übertragen, wählen Sie **Tarife**.
   Tarife und Zusatzkosten). Wählen Sie für eine vollständige Kopie samt Abrechnungshistorie auch
   Messwerte und Rechnungen, und zusätzlich die Rechnungs-PDFs, wenn Sie die ausgestellten Originale
   statt eines Nachdrucks benötigen.
-- **Eine neue Gemeinschaft aus einer bestehenden aufbauen** — exportieren Sie Tarife und
-  Messpunktstruktur, importieren Sie sie und erfassen Sie die Teilnehmer danach von Hand.
+- **Eine neue Gemeinschaft aus einer bestehenden aufbauen** — exportieren Sie die Tarife,
+  importieren Sie sie und erfassen Sie danach die Teilnehmer und Messpunkte von Hand. Um Messpunkte
+  und Zuweisungen zu übertragen, müssen Sie auch die Teilnehmer exportieren.
 
 Ein Import erstellt einen **neuen ZEV** mit neuen internen Kennungen. Lesezeichen,
 Audit-Log-Einträge und Verweise in anderen Systemen zeigen weiterhin auf das Original. Um Daten an
@@ -191,9 +192,9 @@ Zuweisungen** ab. Um Zähler und Messwerte zu behalten, importieren Sie in eine 
 
 ### Formatversionen
 
-Jedes Archiv hält fest, mit welcher Formatversion es geschrieben wurde. Stammt ein Archiv aus einer
-neueren openZEV-Version als jener der Zielinstanz, wird es **vollständig abgelehnt** statt nur
-teilweise verstanden:
+Jedes Archiv enthält die Versionsnummer seines Formats. Unterstützt die Zielinstanz diese
+Formatversion nicht, lehnt openZEV das gesamte Archiv ab. Eine ältere Instanz, die nur Version 1
+lesen kann, meldet beispielsweise Folgendes.
 
 ```
 Unsupported archive format version 2. This instance reads version(s): 1.
@@ -257,11 +258,12 @@ Archive lassen sich gut komprimieren, weil sich Messwerte stark wiederholen. Als
 Gemeinschaft mit drei Zählern und vier Monaten 15-Minuten-Daten (34'848 Messwerte) ergibt in etwa
 einer Sekunde ein Archiv von 180 KB; der Import dauert rund sieben Sekunden.
 
-Eine grosse Gemeinschaft mit mehreren Jahren Daten braucht entsprechend länger, und Ihr Browser
-wartet, solange der Export läuft. Läuft die Anfrage bei sehr grossen Datenmengen in eine
-Zeitüberschreitung, teilen Sie den Export in mehrere Archive auf — die Strukturbereiche sind der
-Standard, Messwerte können Sie danach exportieren — und importieren Sie diese in getrennten
-Schritten.
+Je mehr Zähler und Messjahre eine Gemeinschaft hat, desto länger dauert der Export. Lassen Sie
+die Seite während des Exports geöffnet. Bitten Sie bei einer Zeitüberschreitung den Administrator,
+vor dem nächsten Versuch die Zeitlimits von Server und Proxy zu prüfen.
+
+> **Jeder Import erstellt einen neuen ZEV.** Sie können eine Gemeinschaft nicht durch den Import
+> weiterer Archive ergänzen. Bereits verwendete Zähler-IDs verhindern den nächsten Import.
 
 ## Verwandte Themen
 

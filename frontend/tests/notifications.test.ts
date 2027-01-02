@@ -1,4 +1,6 @@
+import i18next from 'i18next'
 import { describe, expect, it } from 'vitest'
+import { fr } from '../src/i18n/locales/fr'
 import { isKnownNotificationType, notificationLink, notificationText } from '../src/lib/notifications'
 import { consumeOAuthDestination, rememberOAuthDestination, signInDestination } from '../src/lib/signInDestination'
 import type { AppSettings, Notification } from '../src/types/api'
@@ -74,6 +76,23 @@ describe('notificationLink', () => {
 })
 
 describe('notificationText', () => {
+    it('shows Swiss dates and preserves the document title in French', async () => {
+        const i18n = i18next.createInstance()
+        await i18n.init({ lng: 'fr-CH', resources: { fr: { translation: fr } }, interpolation: { escapeValue: false } })
+        const t = i18n.getFixedT('fr-CH')
+        expect(notificationText(t, make({
+            type: 'metering.data',
+            payload: { meter_id: 'CH-1', first_day: '2026-04-01', last_day: '2026-04-30' },
+        }))).toBe('Nouveaux relevés pour le point de mesure CH-1 du 01.04.2026 au 30.04.2026.')
+        expect(notificationText(t, make({
+            type: 'metering.gap', audience: 'manager',
+            payload: { period_start: '2026-03-01', period_end: '2026-03-03', affected_points: 2, missing_days: 5 },
+        }))).toMatch(/01\.03\.2026 au 03\.03\.2026.*points de mesure concernés : 2.*journées sans relevé.*: 5/i)
+        expect(notificationText(t, make({
+            type: 'document.delivered', payload: { title: 'Décompte annuel 2025' },
+        }))).toBe('Nouveau document : Décompte annuel 2025')
+    })
+
     it('renders a known type through its translation key with the payload', () => {
         const calls: Array<[string, unknown]> = []
         const t = ((key: string, options?: unknown) => { calls.push([key, options]); return key }) as never

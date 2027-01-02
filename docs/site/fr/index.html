@@ -54,7 +54,7 @@
     "codeRepository": "https://github.com/splattner/openzev",
     "license": "https://github.com/splattner/openzev/blob/main/LICENCE.md"
   },
-  "relatedLink": "https://www.openzev.ch/docs/"
+  "relatedLink": "https://www.openzev.ch/docs/fr/"
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
@@ -70,7 +70,7 @@
     <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a> <span lang="fr" aria-current="page">FR</span> <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a> <a lang="en" hreflang="en" href="../en/" aria-label="English (EN)">EN</a>
   </nav>
   <nav class="menu" aria-label="Navigation principale">
-    <span aria-current="page">Aperçu</span> <a href="../docs/" hreflang="en">Manuel (EN)</a> <a href="../docs/01-getting-started/" hreflang="en">Installation (EN)</a>
+    <span aria-current="page">Aperçu</span> <a href="../docs/fr/">Manuel</a> <a href="../docs/fr/01-getting-started/">Installation</a>
     <a href="https://github.com/splattner/openzev" aria-label="Code source sur GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
 </header>
@@ -81,22 +81,22 @@
       <h1>Facturer l’électricité <span>en RCP ou RCPv</span></h1>
       <p>openZEV est une application web libre pour les RCP en Suisse. Vous importez les relevés et fixez les tarifs. L’application calcule le coût de l’électricité solaire et du réseau pour chaque ménage et établit sa QR-facture.</p>
       <p class="note">L’application fonctionne sur votre serveur. Le projet ne fournit pas d’hébergement.</p>
-      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Lancer la démo en local (en anglais)<span aria-hidden="true"> →</span></a></p>
+      <p class="actions"><a href="../docs/fr/01-getting-started/#démo-et-développement-en-local" hreflang="fr">Lancer la démo en local<span aria-hidden="true"> →</span></a></p>
     </div>
-    <nav class="guide" aria-label="Manuel (EN)">
-      <noscript><a href="../docs/" hreflang="en">Manuel (EN) →</a></noscript>
-      <form role="search" action="../docs/" method="get">
-        <input type="search" name="q" aria-label="Rechercher en anglais" placeholder="Rechercher en anglais" required>
+    <nav class="guide" aria-label="Manuel">
+      <noscript><a href="../docs/fr/" hreflang="fr">Manuel →</a></noscript>
+      <form role="search" action="../docs/fr/" method="get">
+        <input type="search" name="q" aria-label="Rechercher dans le manuel" placeholder="Rechercher dans le manuel" required>
         <button type="submit" aria-label="Rechercher" title="Rechercher">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         </button>
       </form>
       <ul>
-        <li><a href="../docs/02-zev-setup/" hreflang="en">Configurer le RCP</a></li>
-        <li><a href="../docs/05-metering-import/" hreflang="en">Importer les données de mesure</a></li>
-        <li><a href="../docs/07-tariff-configuration/" hreflang="en">Définir les tarifs</a></li>
-        <li><a href="../docs/09-invoice-management/" hreflang="en">Établir les factures</a></li>
-        <li><a href="../docs/13-feasibility-calculator/" hreflang="en">Estimer la rentabilité</a></li>
+        <li><a href="../docs/fr/02-zev-setup/" hreflang="fr">Configurer le RCP</a></li>
+        <li><a href="../docs/fr/05-metering-import/" hreflang="fr">Importer les données de mesure</a></li>
+        <li><a href="../docs/fr/07-tariff-configuration/" hreflang="fr">Définir les tarifs</a></li>
+        <li><a href="../docs/fr/09-invoice-management/" hreflang="fr">Établir les factures</a></li>
+        <li><a href="../docs/fr/13-feasibility-calculator/" hreflang="fr">Estimer la rentabilité</a></li>
       </ul>
     </nav>
   </div>
@@ -109,7 +109,7 @@
     <figcaption>
       <strong>Quelles factures restent à payer ?</strong>
       <p>Dans cet exemple, le RCP Sonnenhof a envoyé deux factures. Celle de l’appartement reste à payer en totalité, celle de la borne de recharge en partie.</p>
-      <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
+      <a href="../docs/fr/09-invoice-management/#enregistrer-les-paiements" hreflang="fr">Enregistrer un paiement</a>
     </figcaption>
   </figure>
 
@@ -118,7 +118,7 @@
       <h2>La première facturation</h2>
       <div>
         <p>Un regroupement dans le cadre de la consommation propre (RCP) a besoin des relevés de l’installation solaire et de chaque ménage. Dans un RCP virtuel (RCPv), le gestionnaire de réseau fournit les courbes de charge de chaque point de mesure. Pour la facturation, openZEV ne relève pas directement les compteurs.</p>
-        <p class="note">Le manuel en anglais utilise les sigles ZEV pour le RCP et vZEV pour le RCPv.</p>
+        <p class="note"></p>
       </div>
     </div>
 
@@ -129,9 +129,9 @@
           <p>Vous associez chaque point de mesure à un ménage pour une période donnée. Si l’attribution prend fin le 31 mars, cette journée est encore facturée au ménage sortant. Le nouveau ménage paie dès le 1er avril.</p>
           <p>La QR-facture nécessite un IBAN et les adresses complètes de l’émetteur et du destinataire.</p>
           <div class="links">
-            <a href="../docs/03-participant-management/#adding-a-participant" hreflang="en">Ajouter des participants</a>
-            <a href="../docs/04-metering-points/#assignment-validity-periods" hreflang="en">Attribuer les points de mesure</a>
-            <a href="../docs/02-zev-setup/#payment-recipient" hreflang="en">Configurer les coordonnées de paiement</a>
+            <a href="../docs/fr/03-participant-management/#ajouter-un-participant" hreflang="fr">Ajouter des participants</a>
+            <a href="../docs/fr/04-metering-points/#périodes-de-validité-des-affectations" hreflang="fr">Attribuer les points de mesure</a>
+            <a href="../docs/fr/02-zev-setup/#bénéficiaire-du-paiement" hreflang="fr">Configurer les coordonnées de paiement</a>
           </div>
         </div>
       </li>
@@ -141,10 +141,10 @@
           <p>Pour un fichier CSV ou Excel (.xlsx), vous vérifiez l’aperçu avant de confirmer l’importation. openZEV importe les fichiers SDAT-CH (E66) valides dès leur dépôt. Pour les envois réguliers, vous pouvez configurer la réception par FTPES ou SFTP.</p>
           <p>La production et la consommation doivent être mesurées au même pas de temps, par exemple toutes les 15 minutes. openZEV signale les lacunes par point de mesure sans estimer les valeurs manquantes.</p>
           <div class="links">
-            <a href="../docs/05-metering-import/#file-format" hreflang="en">Formats CSV et Excel</a>
-            <a href="../docs/05-metering-import/#sdat-ch-format" hreflang="en">Importer un fichier SDAT-CH</a>
-            <a href="../docs/05-metering-import/#sdat-inbox" hreflang="en">Vérifier les envois SDAT</a>
-            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Repérer les lacunes</a>
+            <a href="../docs/fr/05-metering-import/#format-du-fichier" hreflang="fr">Formats CSV et Excel</a>
+            <a href="../docs/fr/05-metering-import/#format-sdat-ch" hreflang="fr">Importer un fichier SDAT-CH</a>
+            <a href="../docs/fr/05-metering-import/#réception-sdat" hreflang="fr">Vérifier les envois SDAT</a>
+            <a href="../docs/fr/06-metering-analysis/#consulter-la-qualité-des-données" hreflang="fr">Repérer les lacunes</a>
           </div>
         </div>
       </li>
@@ -154,10 +154,10 @@
           <p>Vous fixez les tarifs de l’électricité solaire et de celle du réseau. À chaque intervalle de mesure, openZEV répartit la production solaire disponible au prorata de la consommation de chaque ménage. Le tarif du réseau s’applique au solde.</p>
           <p>En un quart d’heure, le RCP consomme 4 kWh et en produit 3. Un ménage qui consomme 2 kWh représente la moitié de la demande. Sa part d’électricité solaire est donc de 1,5 kWh. Les 0,5 kWh restants proviennent du réseau.</p>
           <div class="links">
-            <a href="../docs/08-billing-allocation-explained/" hreflang="en">Voir le détail du calcul</a>
-            <a href="../docs/07-tariff-configuration/#importing-tariffs-from-your-grid-operator" hreflang="en">Importer les tarifs du GRD</a>
-            <a href="../docs/07-tariff-configuration/#dynamic-tariffs" hreflang="en">Tarifs dynamiques</a>
-            <a href="../docs/07-tariff-configuration/#tariff-versions" hreflang="en">Planifier un changement de tarif</a>
+            <a href="../docs/fr/08-billing-allocation-explained/" hreflang="fr">Voir le détail du calcul</a>
+            <a href="../docs/fr/07-tariff-configuration/#importer-les-tarifs-du-gestionnaire-de-réseau" hreflang="fr">Importer les tarifs du GRD</a>
+            <a href="../docs/fr/07-tariff-configuration/#tarifs-dynamiques" hreflang="fr">Tarifs dynamiques</a>
+            <a href="../docs/fr/07-tariff-configuration/#versions-dun-tarif" hreflang="fr">Planifier un changement de tarif</a>
           </div>
         </div>
         <figure class="flow">
@@ -174,10 +174,10 @@
           <p>Vérifiez les brouillons et recalculez-les après toute correction. Une fois la facture approuvée, vous pouvez générer le PDF et le télécharger. Si vous envoyez la facture par e-mail, openZEV génère le PDF automatiquement.</p>
           <p>Saisissez les versements ou importez un fichier camt.054 de votre banque. openZEV utilise la référence pour retrouver la facture, même en cas de paiement partiel. Vous vérifiez les excédents et les doublons possibles.</p>
           <div class="links">
-            <a href="../docs/09-invoice-management/#reviewing-invoices" hreflang="en">Vérifier les brouillons</a>
-            <a href="../docs/09-invoice-management/#generating-and-managing-pdfs" hreflang="en">Générer un PDF</a>
-            <a href="../docs/09-invoice-management/#sending-invoices-by-email" hreflang="en">Envoyer par e-mail</a>
-            <a href="../docs/09-invoice-management/#importing-payments-from-the-bank" hreflang="en">Importer un fichier camt.054</a>
+            <a href="../docs/fr/09-invoice-management/#vérifier-les-factures" hreflang="fr">Vérifier les brouillons</a>
+            <a href="../docs/fr/09-invoice-management/#générer-et-gérer-les-pdf" hreflang="fr">Générer un PDF</a>
+            <a href="../docs/fr/09-invoice-management/#envoyer-les-factures-par-e-mail" hreflang="fr">Envoyer par e-mail</a>
+            <a href="../docs/fr/09-invoice-management/#importer-les-paiements-de-la-banque" hreflang="fr">Importer un fichier camt.054</a>
           </div>
         </div>
         <figure class="invoice">
@@ -196,9 +196,9 @@
     <div>
       <p>Chaque participant peut consulter ses relevés et télécharger les factures et décomptes annuels que vous lui avez transmis. Il n’a pas accès aux factures des autres ménages.</p>
       <div class="links">
-        <a href="../docs/03-participant-management/#participant-account-access" hreflang="en">Inviter des participants</a>
-        <a href="../docs/09-invoice-management/#participant-view-my-documents" hreflang="en">Consulter ses documents</a>
-        <a href="../docs/09-invoice-management/#delivered-documents" hreflang="en">Transmettre les décomptes annuels</a>
+        <a href="../docs/fr/03-participant-management/#accès-au-compte-du-participant" hreflang="fr">Inviter des participants</a>
+        <a href="../docs/fr/09-invoice-management/#vue-du-participant-dans-mes-documents" hreflang="fr">Consulter ses documents</a>
+        <a href="../docs/fr/09-invoice-management/#documents-remis" hreflang="fr">Transmettre les décomptes annuels</a>
       </div>
     </div>
   </section>
@@ -212,7 +212,7 @@
           <li>Gérer plusieurs RCP et définir pour chacun les rôles, l’émetteur des factures et les représentants.</li>
           <li>Répartir les frais des communs, tenir compte de la production derrière le compteur et appliquer la TVA selon le régime choisi.</li>
           <li>Importer les tarifs publiés selon l’art. 7b (AES), appliquer des tarifs saisonniers ou dynamiques et rétribuer l’injection au prix de marché de référence de l’OFEN.</li>
-          <li>Examiner les relevés corrigés après facturation, émettre une note de crédit ou annuler une facture en entier.</li>
+          <li>Examiner les relevés corrigés après facturation, émettre un avoir ou annuler une facture en entier.</li>
           <li>Produire des QR-factures au format PDF/A-3b (QRR ou SCOR), des contrats de participation et des relevés fiscaux pour les producteurs.</li>
         </ul>
       </div>
@@ -224,10 +224,10 @@
           <li>Consulter le journal d’audit pour suivre les modifications. La connexion peut se faire avec une clé d’accès ou un second facteur.</li>
         </ul>
         <div class="links">
-          <a href="../docs/18-backups/" hreflang="en">Sauvegardes</a>
-          <a href="../docs/17-zev-transfer/" hreflang="en">Archive de transfert</a>
-          <a href="../docs/16-api-keys/" hreflang="en">Clés API</a>
-          <a href="../docs/19-ai-assistants/" hreflang="en">Assistants IA (MCP)</a>
+          <a href="../docs/fr/18-backups/" hreflang="fr">Sauvegardes</a>
+          <a href="../docs/fr/17-zev-transfer/" hreflang="fr">Archive de transfert</a>
+          <a href="../docs/fr/16-api-keys/" hreflang="fr">Clés API</a>
+          <a href="../docs/fr/19-ai-assistants/" hreflang="fr">Assistants IA (MCP)</a>
         </div>
         <h3>Limites</h3>
         <ul>
@@ -245,18 +245,18 @@
   <section id="quickstart" class="install">
     <div>
       <h2>Installer openZEV</h2>
-      <p>openZEV est un logiciel libre (AGPL-3.0). Pour un accès public, il vous faut un nom de domaine et HTTPS. L’envoi par e-mail nécessite un accès SMTP. Les instructions sont en anglais.</p>
+      <p>openZEV est un logiciel libre (AGPL-3.0). Pour un accès public, il vous faut un nom de domaine et HTTPS. L’envoi par e-mail nécessite un accès SMTP.</p>
     </div>
     <div>
       <dl>
-        <dt><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Démo locale</a></dt>
-        <dd>Le script fourni avec le code source crée un RCP fictif avec Docker Compose. Les mots de passe sont publics. La démo est réservée aux données de test.</dd>
-        <dt><a href="../docs/01-getting-started/#production-with-docker-compose" hreflang="en">Docker Compose</a></dt>
+        <dt><a href="../docs/fr/01-getting-started/#démo-et-développement-en-local" hreflang="fr">Démo locale</a></dt>
+        <dd>Le script fourni avec le code source crée un RCP fictif avec Docker Compose. Les mots de passe étant publics, la démo est réservée aux données de test.</dd>
+        <dt><a href="../docs/fr/01-getting-started/#mise-en-production-avec-docker-compose" hreflang="fr">Docker Compose</a></dt>
         <dd>Le fichier Compose et le modèle de configuration d’une même version permettent d’installer openZEV, PostgreSQL et Valkey sur un seul serveur. Avant le démarrage, créez trois fichiers de mots de passe pour PostgreSQL.</dd>
-        <dt><a href="../docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">Kubernetes (Helm)</a></dt>
+        <dt><a href="../docs/fr/01-getting-started/#mise-en-production-sur-kubernetes-helm" hreflang="fr">Kubernetes (Helm)</a></dt>
         <dd>Le chart Helm nécessite un cluster Kubernetes qui puisse accéder à PostgreSQL et à Valkey ou Redis.</dd>
       </dl>
-      <a href="../docs/01-getting-started/#creating-the-first-admin-account" hreflang="en">Créer le premier compte d’administration</a>
+      <a href="../docs/fr/01-getting-started/#créer-le-premier-compte-administrateur" hreflang="fr">Créer le premier compte d’administration</a>
     </div>
   </section>
 </main>

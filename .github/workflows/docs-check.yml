@@ -11,6 +11,7 @@ on:
             - "docs/user-guide/**"
             - "mkdocs.yml"
             - "mkdocs.de.yml"
+            - "mkdocs.fr.yml"
             - "mkdocs.it.yml"
             - "scripts/site/**"
             - ".github/workflows/docs-check.yml"
@@ -39,5 +40,6 @@ jobs:
                   pip install -r scripts/site/requirements-docs.txt
                   mkdocs build --strict
                   mkdocs build -f mkdocs.de.yml --strict
+                  mkdocs build -f mkdocs.fr.yml --strict
                   mkdocs build -f mkdocs.it.yml --strict
                   python scripts/site/check_guide.py

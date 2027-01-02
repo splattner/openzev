@@ -85,24 +85,24 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "fr": {
-        "fixed_share_vat": "Pour la part fixe du producteur, le prix du réseau utilisé dans la moyenne journalière inclut déjà la TVA en amont applicable. Les composantes du réseau sont indiquées hors TVA.",
+        "fixed_share_vat": "Pour la part fixe du producteur, le prix du réseau utilisé dans la moyenne journalière inclut déjà la TVA applicable payée au fournisseur. Les composantes du réseau sont indiquées hors TVA.",
         "document_label": "Aperçu des tarifs",
         "all_versions": "Toutes les versions",
         "vat_label": "TVA",
         "vat_not_registered": "Non assujetti à la TVA",
         "vat_registered": "Assujetti à la TVA",
         "vat_inclusive": "TVA incluse",
-        "vat_note_registered": "Tous les prix s'entendent hors TVA.",
+        "vat_note_registered": "Tous les prix s’entendent hors TVA.",
         "vat_note_inclusive": (
-            "Les prix indiqués sont nets. La TVA est ajoutée sur la facture, "
-            "car elle est déjà comprise dans les prestations en amont."
+            "Les prix indiqués sont nets. Sur la facture, les prix des composantes concernées "
+            "intègrent la TVA payée au fournisseur. Aucune ligne de TVA distincte ne figure sur la facture."
         ),
         "valid_open": "dès le {date}",
         "illustrative_grid_price": "Prix indicatif selon les tarifs du réseau au {date}",
-        "grid_reference_date": "Date de référence des tarifs du réseau {date}",
+        "grid_reference_date": "Tarifs du réseau au {date}",
         "valid_span": "{start} – {end}",
-        "no_tariffs": "Aucun tarif n'est configuré pour cette date.",
-        "unit_rp": "cts/kWh",
+        "no_tariffs": "Aucun tarif n’est configuré pour cette date.",
+        "unit_rp": "ct./kWh",
         "unit_chf_month": "CHF/mois",
         "unit_chf_year": "CHF/an",
         "unit_percent": "%",
@@ -111,7 +111,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "dynamic_unavailable_label": "Prix dynamique indisponible",
         "dynamic_reference_dates": " ({start} – {end})",
         "dynamic_minimum": ", au minimum {price} {unit}",
-        "premium_reference_dates": " ({quarter} : {start} – {end})",
+        "premium_reference_dates": " ({quarter}\u00a0: {start} – {end})",
         "premium_formula": (
             ", prix du marché + max(0, {price} {unit} − prix de marché de référence du trimestre)"
         ),
@@ -124,10 +124,10 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "Le prix effectif suit la plage en vigueur au moment de la consommation."
         ),
         "dynamic_future_label": "Prix dynamique",
-        "footnote_dynamic_future": "Tarif dynamique : le prix varie en continu selon les prix publiés par le fournisseur. La facturation applique le prix en vigueur au moment de la consommation ou de l'injection. Aucun prix n'est donc affiché pour une date future.",
-        "footnote_premium_future": "Ce tarif suit le prix du marché, complété par la prime du trimestre concerné. Pour une date future, ces valeurs ne sont pas encore connues : aucun prix n'est donc affiché.",
+        "footnote_dynamic_future": "Tarif dynamique\u00a0: le prix varie en continu selon les prix publiés par le fournisseur. La facturation applique le prix en vigueur au moment de la consommation ou de l’injection. Aucun prix n’est donc affiché pour une date future.",
+        "footnote_premium_future": "Ce tarif suit le prix du marché, complété par la prime du trimestre concerné. Pour une date future, ces valeurs ne sont pas encore connues\u00a0: aucun prix n’est donc affiché.",
         "footnote_dynamic_average": (
-            "Ce tarif est facturé sur la base d'un prix dynamique. Le prix "
+            "Ce tarif est facturé sur la base d’un prix dynamique. Le prix "
             "indiqué est la moyenne pondérée par la durée des intervalles sur "
             "30 jours au plus pendant la validité du tarif, et non un tarif fixe."
         ),
@@ -136,8 +136,8 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "La moyenne ne tient compte que des intervalles disponibles."
         ),
         "footnote_dynamic_unavailable": (
-            "Aucun prix dynamique n'a été récupéré pour la période indiquée. "
-            "Aucun prix de remplacement n'est donc affiché."
+            "Aucun prix dynamique n’a été récupéré pour la période indiquée. "
+            "Aucun prix de remplacement n’est donc affiché."
         ),
         "footnote_premium_average": (
             "Moyenne pondérée dans le temps sur les dates indiquées, prime du "
@@ -152,16 +152,16 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "manquent pour ce tarif."
         ),
         "billing_modes": {
-            "energy": "Selon l'énergie",
+            "energy": "Par énergie (kWh)",
             "demand": "Pic mensuel (15 min), minimum éventuel, par kWh réseau",
-            "fixed_share": "Énergie locale",
-            "percentage_of_energy": "Pourcentage des tarifs d'énergie",
-            "monthly_fee": "Redevance mensuelle",
-            "yearly_fee": "Redevance annuelle",
-            "per_metering_point_monthly_fee": "Redevance mensuelle par point de mesure",
-            "per_metering_point_yearly_fee": "Redevance annuelle par point de mesure",
-            "shared_monthly_fee": "Redevance mensuelle partagée",
-            "shared_yearly_fee": "Redevance annuelle partagée",
+            "fixed_share": "Part fixe du producteur",
+            "percentage_of_energy": "Pourcentage du prix total de l’électricité du réseau",
+            "monthly_fee": "Frais mensuels",
+            "yearly_fee": "Frais annuels répartis par mois",
+            "per_metering_point_monthly_fee": "Frais mensuels par point de mesure",
+            "per_metering_point_yearly_fee": "Frais annuels par point de mesure répartis par mois",
+            "shared_monthly_fee": "Frais mensuels répartis entre les participants",
+            "shared_yearly_fee": "Frais annuels répartis entre les participants, par mois",
         },
     },
     "it": {

@@ -525,6 +525,22 @@ class EmailChangeTests(TestCase):
         self.assertEqual(self.client.get(ME).status_code, 200)
         self.assertTrue(AuditEvent.objects.filter(action_type="auth.email_change.requested").exists())
 
+    def test_french_confirmation_link_and_masked_notice(self):
+        language = {"HTTP_ACCEPT_LANGUAGE": "fr-CH"}
+        response = self.client.post(
+            EMAIL_CHANGE, {"new_email": "nouveau@example.org", "current_password": "pass1234"}, **language,
+        )
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("Confirmez votre nouvelle adresse", mail.outbox[-1].subject)
+        self.assertIn("24 heures", mail.outbox[-1].body)
+        response = APIClient().post(EMAIL_CONFIRM, {"token": _confirmation_link()}, **language)
+        self.assertEqual(response.status_code, 200)
+        notice = mail.outbox[-1]
+        self.assertEqual(notice.to, [self.user.email])
+        self.assertIn("a changé", notice.subject)
+        self.assertIn("n***@example.org", notice.body)
+        self.assertNotIn("nouveau@example.org", notice.body)
+
     def test_confirming_changes_the_address_signs_everyone_out_and_tells_the_old_mailbox(self):
         self._request()
         token = _confirmation_link()

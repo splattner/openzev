@@ -4,4 +4,5 @@ Allow: /
 Sitemap: https://www.openzev.ch/sitemap.xml
 Sitemap: https://www.openzev.ch/docs/sitemap.xml
 Sitemap: https://www.openzev.ch/docs/de/sitemap.xml
+Sitemap: https://www.openzev.ch/docs/fr/sitemap.xml
 Sitemap: https://www.openzev.ch/docs/it/sitemap.xml

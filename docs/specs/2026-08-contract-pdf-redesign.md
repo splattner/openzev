@@ -35,6 +35,13 @@ updates described in §2 and §7 are called out explicitly rather than shipped
 as visual polish; they should receive a human legal review (Swiss EnG/EnV,
 FADP) before release.
 
+The French edition uses RCPv throughout. It cites LEne arts. 16–18 and
+OEne arts. 14–18, distinguishing the use of connection lines from the
+contractual liability provision in section 7. The French summary refers
+to the contract for the price ceiling and liability. Section 7 refers to
+the applicable law for basic supply. Previously issued snapshots remain
+unchanged.
+
 ## 2. Scope
 
 ### In scope

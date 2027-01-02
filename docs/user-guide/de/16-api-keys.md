@@ -18,7 +18,7 @@ und lässt sich unabhängig widerrufen.
 1. Öffnen Sie **Konto → Token & Schlüssel**.
 2. Wählen Sie **Neuer API-Schlüssel**.
 3. Benennen Sie Skript oder Aufgabe, z. B. `nightly consumption export`.
-4. Wählen Sie ein Ablaufdatum. Standard ist ein Jahr.
+4. Wählen Sie 30 Tage, 90 Tage, ein Jahr (Standard) oder eine unbegrenzte Laufzeit.
 5. Aktivieren Sie **Nur-Lese-Schlüssel**, wenn das Skript nur liest (siehe unten).
 6. Wählen Sie **Schlüssel erstellen**.
 7. Bestätigen Sie Ihre Identität mit einem vorhandenen Passkey oder Ihrem Passwort
@@ -42,7 +42,8 @@ curl -H "Authorization: Api-Key ozv_3f9a1c04b7e2_kR8vN2pQ..." \
      https://your-openzev.example.com/api/v1/zev/zevs/
 ```
 
-Ein vollständiges Beispiel — die für Sie sichtbaren ZEVs und die Rechnungen eines davon:
+Für dieses Beispiel braucht Ihr Konto Zugriff auf die Rechnungen des ersten ZEV in der Liste.
+Teilnehmer erhalten Rechnungskopien in ihrem Posteingang.
 
 ```bash
 #!/usr/bin/env bash
@@ -65,14 +66,11 @@ api "invoices/invoices/" \
       '.results[] | select(.zev == $zev) | "\(.invoice_number)  \(.status)  CHF \(.total_chf)"'
 ```
 
-Beachten Sie, dass die Filterung in `jq` erfolgt, nicht im Query-String. Die Listen-Endpunkte
-liefern alles zurück, was Ihr Konto sehen darf, und **ignorieren unbekannte Query-Parameter**, statt
-sie abzulehnen — `?zev_id=...` sieht also aus, als würde es funktionieren, liefert aber
-stillschweigend ungefilterte Ergebnisse. Filtern Sie clientseitig oder schränken Sie per Seitenabruf
-ein.
+Das Beispiel zeigt die erste Seite der zugänglichen ZEVs und filtert die erste Rechnungsseite lokal
+mit `jq`. Für die serverseitige Filterung nach dem ersten ZEV verwenden Sie `api "invoices/invoices/?zev_id=$ZEV_ID"`.
 
-Antworten sind auf 50 Einträge paginiert (`count`, `next`, `previous`, `results`); folgen Sie
-`next`, wenn Sie mehr erwarten.
+Jede Seite enthält bis zu 50 Einträge (`count`, `next`, `previous`, `results`). Folgen Sie `next`, bis
+der Wert `null` ist, um alle Seiten abzurufen.
 
 Ein API-Schlüssel wird auch von einem KI-Assistenten genutzt, um Ihre openZEV-Daten zu lesen — siehe
 [KI-Assistenten (MCP)](19-ai-assistants.md), wenn Sie Claude, Cursor oder n8n Fragen zu einem ZEV
@@ -106,9 +104,8 @@ ein, falls Ihr Betreiber es aktiviert hat: Skripte von Dritten könnten ihn dort
 
 ## Was ein Schlüssel darf und was nicht
 
-Ein Schlüssel **handelt mit Ihren Berechtigungen**. Der Schlüssel eines Teilnehmers sieht nur dessen
-Daten; der Schlüssel einer Verwaltung sieht die ZEVs, auf die sie Zugriff hat. Ein Schlüssel gewährt
-nie Rechte, die Sie nicht bereits besitzen.
+Ein API-Schlüssel gewährt höchstens die Berechtigungen Ihres Kontos. Bestimmte Aktionen sind nur in
+einer interaktiven Sitzung möglich.
 
 ### Nur-Lese-Schlüssel
 
@@ -143,7 +140,7 @@ Die Regel hinter der Liste: Ein Schlüssel darf Zugangsdaten oder Sitzungen nich
 bleibt ein geleakter Schlüssel ein widerrufbares Zugangsmerkmal statt einer dauerhaften
 Kontoübernahme.
 
-Lesen bleibt offen, wo es nützlich ist — `GET auth/me/` funktioniert für jeden Schlüssel.
+Lesen bleibt offen, wo es nützlich ist — `GET auth/me/` funktioniert für jeden gültigen Schlüssel.
 `GET auth/users/` ist die instanzweite Benutzerliste und auf Admin-Schlüssel beschränkt; ein
 Nicht-Admin-Schlüssel wird dort abgelehnt.
 
@@ -167,16 +164,16 @@ dieselbe Sekundenzahl. Warten Sie so lange vor dem nächsten Versuch. Fehlen bei
 
 ## Ablaufdatum
 
-Jeder Schlüssel zeigt sein Ablaufdatum in der Liste und wird in den letzten 14 Tagen als **Läuft
-bald ab** markiert. Ein abgelaufener Schlüssel wird wie ein widerrufener mit `401` abgelehnt.
+Die Liste zeigt das Ablaufdatum oder eine unbegrenzte Laufzeit. In den letzten 14 Tagen erscheint
+**Läuft bald ab**. Ein abgelaufener Schlüssel wird wie ein widerrufener mit `401` abgelehnt.
 
 Es gibt keine automatische Verlängerung: Erstellen Sie einen neuen Schlüssel, stellen Sie das Skript
 um und widerrufen dann den alten. In dieser Reihenfolge entsteht keine Lücke.
 
 ## Schlüssel widerrufen
 
-Wählen Sie **Widerrufen** neben dem Schlüssel. Dies wirkt sofort ab der **nächsten Anfrage** —
-nichts ist zwischengespeichert.
+Prüfen Sie in der Liste, wann der Schlüssel zuletzt verwendet wurde. Wählen Sie **Widerrufen** neben
+dem Schlüssel und bestätigen Sie. Der Widerruf gilt ab der **nächsten Anfrage**.
 
 Widerrufen Sie einen Schlüssel, wenn:
 - das zugehörige Skript ausser Betrieb genommen wird
@@ -184,9 +181,8 @@ Widerrufen Sie einen Schlüssel, wenn:
   Chat gesendet
 - eine Person mit Zugriff darauf ausscheidet
 
-Ein Widerruf lässt sich nicht rückgängig machen. Klären Sie deshalb vorher, welche Skripte den
-Schlüssel verwenden. Die Spalte **Zuletzt verwendet** zeigt, wann er zuletzt zum Einsatz kam.
-Jede weitere Anfrage mit diesem Schlüssel schlägt mit `401` fehl.
+Ein Widerruf lässt sich nicht rückgängig machen. Jede weitere Anfrage mit diesem Schlüssel schlägt
+mit `401` fehl.
 
 ### Ein Administrator kann Ihren Schlüssel widerrufen
 

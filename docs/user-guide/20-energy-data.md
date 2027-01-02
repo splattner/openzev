@@ -468,9 +468,10 @@ After every sync openZEV compares your export and import with the grid
 operator's meter for the newest days present in both. This is only a check — the
 meter always wins and nothing is corrected. The result shows on the source:
 
-- **Matches the meter** — the difference is below 10 %.
-- **Differs from the meter** — more than that. A typical cause is the wrong unit
-  (Wh sent as kWh) in a push client.
+- **Matches the meter** — neither the import nor the export difference exceeds the configured
+  threshold (10 % by default), and no timestamp shift was detected.
+- **Differs from the meter** — at least one difference exceeds the threshold or the timestamps
+  appear shifted. Check whether your push client sent Wh instead of kWh.
 - **The timestamps look shifted** — your values fit the meter better one or two
   quarter hours earlier or later, which usually means the interval start and end
   were mixed up.

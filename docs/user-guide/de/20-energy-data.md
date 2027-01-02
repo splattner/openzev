@@ -486,9 +486,10 @@ Netzbetreibers, und zwar für die neuesten Tage, die in beiden vorhanden sind. D
 Kontrolle — massgebend ist immer der Zähler, und nichts wird korrigiert. Das Ergebnis steht bei der
 Quelle:
 
-- **Stimmt mit dem Zähler überein** — die Abweichung liegt unter 10 %.
-- **Weicht vom Zähler ab** — die Abweichung ist grösser. Eine typische Ursache ist eine falsche
-  Einheit bei einem Push-Client (Wh statt kWh).
+- **Stimmt mit dem Zähler überein** — die Abweichungen bei Bezug und Einspeisung liegen höchstens
+  beim eingestellten Grenzwert (standardmässig 10 %). Es wurde keine Zeitverschiebung erkannt.
+- **Weicht vom Zähler ab** — mindestens eine Abweichung überschreitet den Grenzwert oder die
+  Zeitstempel scheinen verschoben. Prüfen Sie, ob Ihr Push-Client Wh statt kWh gesendet hat.
 - **Die Zeitstempel scheinen verschoben** — Ihre Werte passen eine oder zwei Viertelstunden früher
   oder später besser zum Zähler. Meist wurden Beginn und Ende des Intervalls verwechselt.
 - **Zu wenig zum Vergleichen** — weniger als zwei Tage sind in beiden vorhanden, zum Beispiel weil

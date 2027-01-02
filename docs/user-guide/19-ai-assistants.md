@@ -32,7 +32,7 @@ can tell (`404`, whether or not they are signed in).
 4. Choose **Create key** and copy the value. openZEV shows it only once.
 
 Only admins and accounts that manage or view a community can use the MCP
-endpoint. A participant's key is refused with `403`.
+endpoint. If the account has only the participant role, openZEV returns `403`.
 
 ## Connecting a client
 
@@ -67,9 +67,12 @@ Most desktop clients (Claude Desktop via a local HTTP-to-stdio bridge, Cursor,
 
 ### n8n
 
-Add an **MCP Client** node, set its **Endpoint** to
-`https://your-openzev.example.com/api/v1/mcp/`, and set **Authentication** to
-a header credential: `Authorization: Bearer ozv_3f9a1c04b7e2_kR8vN2pQ...`.
+Add an **MCP Client** node. Under **Server Transport**, choose *Streamable HTTP*.
+Set **MCP Endpoint URL** to `https://your-openzev.example.com/api/v1/mcp/`.
+Under **Authentication**, choose header authentication and enter
+`Authorization: Bearer ozv_3f9a1c04b7e2_kR8vN2pQ...`.
+
+Labels may vary by n8n version.
 
 ## What you can ask
 
@@ -78,7 +81,7 @@ Ask a question in plain language. The assistant can use these tools.
 | Tool | Answers |
 | --- | --- |
 | `list_zevs` | Which ZEVs can I see? (call this first to get a ZEV's id) |
-| `list_participants` | Who is in this ZEV, since when, and which metering points are they assigned to? (names and dates only — no email, phone, address or IBAN) |
+| `list_participants` | Who is in this ZEV, since when, and which metering points are they assigned to? The tool returns names, dates, participant IDs, assignments, meter IDs and types, whether an account exists and onboarding status. It excludes email and postal addresses, phone numbers and IBANs. |
 | `period_readiness` | Can this billing period be invoiced, and what is blocking it? |
 | `find_invoices` | Which invoices match this participant / period / status? |
 | `explain_invoice` | Break one invoice down into its line items, and compare it with the participant's previous invoice |

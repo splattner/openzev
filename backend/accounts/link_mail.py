@@ -254,9 +254,9 @@ def _prepare(job):
 
 
 def _verification_message(user, token, *, language) -> EmailMessage:
-    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
+    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS, EmailTemplate
 
-    templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
+    templates = REQUEST_EMAIL_DEFAULTS.get(language, EMAIL_TEMPLATE_DEFAULTS)
     defaults = templates["email_verification"]
     override = EmailTemplate.objects.filter(template_key="email_verification").first()
     verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email#token={token.token}"

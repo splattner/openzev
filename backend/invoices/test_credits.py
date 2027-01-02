@@ -616,7 +616,7 @@ class CreditPdfTests(TestCase):
             from invoices.credit_pdf import generate_credit_pdf
             generate_credit_pdf(credit)
             html = render.call_args.args[0]
-        self.assertIn("Note de crédit", html)
+        self.assertIn("Avoir", html)
         self.assertIn("Wrong readings", html)
         self.assertIn(credit.credit_number.split("-")[0] + "-", html)
 

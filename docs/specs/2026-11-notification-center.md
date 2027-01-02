@@ -369,7 +369,7 @@ this UI knows how to render (§4.2).
 - `test_metering_alerts.py` replays daily, weekly and monthly deliveries with complete, absent and
   overdue meters. It also covers grace, DST, validity, query count, manager selection, revocation,
   opt-in, address and key changes, coalescing, concurrent scans on PostgreSQL, rollback, operator
-  alerts and email redaction.
+  alerts, email redaction and French delivery in the community’s invoice language.
 - `test_visibility.py`: a manager sees manager notices of their ZEV and not of another; a viewer does not;
   a participant sees their own and not a colleague's; an ended participant link hides older notices and a
   restored one shows them again; a revoked grant hides; a disabled ZEV hides; a manager-and-participant
@@ -393,7 +393,8 @@ this UI knows how to render (§4.2).
   no second mark for a read one, mark all read, community names, Escape, pagination,
   filter reset and retry focus.
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
-- `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys, payloads, date formats, unknown type fallback,
+- `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys, payloads, date formats,
+  French metering alerts and document titles, unknown type fallback,
   links, community switching, denied targets and the retry when communities fail to load.
 - `tests/sign-in-destination.test.ts`: a signed-out alert link opens the right community and dates
   after password and OAuth sign-in without saving the community as the account preference.

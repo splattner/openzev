@@ -176,14 +176,14 @@ test('VAT create and edit use the same compact form and guard the draft', async 
     await page.goto('/admin/system-settings?tab=vat')
     await expect(page.getByRole('cell', { name: "7.70\u00a0% En vigueur aujourd'hui", exact: true })).toBeVisible()
 
-    const add = page.getByRole('button', { name: 'Ajouter un taux TVA' })
+    const add = page.getByRole('button', { name: 'Ajouter un taux de TVA' })
     await expect(page.getByRole('spinbutton')).toHaveCount(0)
     await add.click()
     const modal = page.locator('.form-modal')
     const form = modal.locator('form')
     const rateField = form.getByRole('spinbutton')
     const controls = rateField.or(form.locator('button[data-dates-input]'))
-    await expect(modal).toHaveAccessibleName('Ajouter un taux TVA')
+    await expect(modal).toHaveAccessibleName('Ajouter un taux de TVA')
     await expect(rateField).toHaveValue('8.1')
     await expect(controls).toHaveCount(3)
 
@@ -198,12 +198,12 @@ test('VAT create and edit use the same compact form and guard the draft', async 
 
     await rateField.click()
     await rateField.fill('8.10001')
-    await modal.getByRole('button', { name: 'Créer le taux TVA' }).click()
+    await modal.getByRole('button', { name: 'Créer le taux de TVA' }).click()
     await expect(rateField).toHaveAccessibleDescription(/quatre décimales/)
     await expect(rateField).toBeFocused()
 
     await rateField.fill('101')
-    await modal.getByRole('button', { name: 'Créer le taux TVA' }).click()
+    await modal.getByRole('button', { name: 'Créer le taux de TVA' }).click()
     await expect(rateField).toHaveAttribute('aria-invalid', 'true')
     await expect(rateField).toBeFocused()
     await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
@@ -215,7 +215,7 @@ test('VAT create and edit use the same compact form and guard the draft', async 
     await expect(add).toBeFocused()
 
     await page.getByRole('button', { name: /^Modifier.*7\.70\s%/ }).click()
-    await expect(modal).toHaveAccessibleName('Modifier le taux TVA')
+    await expect(modal).toHaveAccessibleName('Modifier le taux de TVA')
     await expect(rateField).toHaveValue('7.7')
     await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
     await expect(modal).toHaveCount(0)

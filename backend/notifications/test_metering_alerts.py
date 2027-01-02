@@ -328,6 +328,18 @@ class MeteringAlertTests(TestCase):
         self.assertIn("Apra Qualità dei dati", message.body)
         self.assertIn("disattivare", message.body)
 
+    def test_french_alert_uses_the_community_language_and_local_dates(self):
+        self.zev.invoice_language = "fr"
+        self.zev.save(update_fields=["invoice_language"])
+        self.opt_in()
+        self.scan()
+        message = mail.outbox[0]
+        self.assertIn("Journées sans relevé", message.subject)
+        self.assertIn("Du 01.01.2026 au 27.01.2026", message.body)
+        self.assertIn("Points de mesure concernés\u00a0: 1", message.body)
+        self.assertIn("tous points confondus\u00a0: 27", message.body)
+        self.assertIn("Qualité des données", message.body)
+
     def test_revocation_between_commit_and_delivery_skips_mail(self):
         self.opt_in()
         with self.captureOnCommitCallbacks(execute=True):
