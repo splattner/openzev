@@ -39,7 +39,7 @@ lxml==6.2.1
 openpyxl==3.1.5
 packaging==26.4
 paramiko==5.1.0  # direct: SDAT reception over SFTP
-pillow==13.0.0
+pillow==13.1.0
 prometheus-client==0.27.0  # direct: private metrics exporter
 prompt_toolkit==3.0.53
 psycopg2-binary==2.9.13
